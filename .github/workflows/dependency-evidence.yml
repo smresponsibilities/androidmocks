@@ -31,13 +31,13 @@ jobs:
         run: |
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
-          ./gradlew --no-daemon --no-build-cache --write-locks --write-verification-metadata sha256 :app:dependencies :core-model:dependencies :core-model:test :app:lintDebug :app:assembleDebug
+          ./gradlew --no-daemon --no-build-cache --write-locks --write-verification-metadata sha256 :app:dependencies :core-model:dependencies :core-model:test :app:assembleDebug
           test -s app/gradle.lockfile
           test -s core-model/gradle.lockfile
           test -s gradle/verification-metadata.xml
       - name: Verify candidate against clean build
         run: |
-          ./gradlew --no-daemon --no-build-cache --dependency-verification strict clean :core-model:test :app:lintDebug :app:assembleDebug
+          ./gradlew --no-daemon --no-build-cache --dependency-verification strict clean :core-model:test :app:assembleDebug
       - name: Collect unreviewed candidate files
         run: |
           mkdir -p evidence/app evidence/core-model evidence/gradle
@@ -58,6 +58,14 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_audit_dependency_advisories.py -v
       - name: Query OSV advisory inventory
         run: python3 scripts/audit_dependency_advisories.py --root evidence --output evidence/advisories.json
+      - name: Mandatory strict lint
+        run: ./gradlew --no-daemon --no-build-cache --dependency-verification strict :app:lintDebug
+      - name: Collect complete lint report
+        if: always()
+        run: |
+          mkdir -p evidence
+          find app/build -type f -name 'lint-results-debug.txt' -print -exec cat {} \; > evidence/lint-report.txt 2>&1
+          cat evidence/lint-report.txt
       - name: Refresh evidence hashes
         if: always()
         run: |

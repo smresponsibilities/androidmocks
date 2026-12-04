@@ -17,10 +17,10 @@ class NativeSessionLifetimeTest {
             val life = NativeSessionLifetime()
             val destroyed = mutableListOf<Slot>()
             val acquired = creation.take(count)
-            acquired.forEach { slot -> life.acquire(slot, { slot }) { destroyed.add(it) } }
+            acquired.forEach { slot -> life.acquire<Slot>(slot, { slot }) { destroyed.add(it) } }
             if (count < creation.size) {
                 try {
-                    life.acquire(creation[count], { throw IllegalArgumentException("factory failed") }) { _: Nothing ->
+                    life.acquire<Slot>(creation[count], { throw IllegalArgumentException("factory failed") }) {
                         fail("Unallocated resource must not be destroyed")
                     }
                     fail("Expected initialization failure")

@@ -68,3 +68,20 @@ class TelemetryTest(unittest.TestCase):
         self.assertIsNone(parse_meminfo(report.replace("EGL mtrack     1000", "Other mmap     1000"), 123)["egl_kb"])
         with self.assertRaises(ValueError):
             parse_meminfo(report.replace("TOTAL     8000", "Other     8000"), 123)
+
+    def test_graphics_summary_pss_rss_columns(self):
+        base = """** MEMINFO in pid 123 [com.androidmocks.app] **
+                 Pss  Private  Private  SwapPss  Rss  Heap
+        Native Heap  800 700 10 0 1200 2000
+        TOTAL 8000 7000 100 0 9000
+        App Summary
+        """
+        for row, expected in [("Graphics: 3400", 3400),
+                              ("Graphics: 3400 98765", 3400),
+                              ("Graphics: 0 98765", 0),
+                              ("Graphics: 3400 98765 123", None),
+                              ("TOTAL PSS: 8000 TOTAL RSS: 9000\nGraphics: 42", None)]:
+            with self.subTest(row=row):
+                self.assertEqual(parse_meminfo(base + row, 123)["graphics_summary_kb"], expected)
+        with self.assertRaises(ValueError):
+            parse_meminfo(base + "Graphics: 3 4\nGraphics: 4 5", 123)

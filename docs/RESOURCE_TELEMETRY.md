@@ -18,3 +18,7 @@ python3 scripts/parse_meminfo_slope.py stress-telemetry.csv
 ```
 
 Next: wire real device checkpoints after renderer scheduling and camera changes are verified. No production changes or extra emulator jobs on this isolated branch.
+
+## Android 16 summary compatibility
+
+AOSP [android16-qpr2-release ActivityThread.dumpMemInfoTable](https://android.googlesource.com/platform/frameworks/base/+/android16-qpr2-release/core/java/android/app/ActivityThread.java) emits both PSS and RSS for Graphics. The previous single-value regex silently marked the modern row unavailable. Accept the first PSS value with an optional second RSS value only within App Summary, stop at its TOTAL line, and preserve duplicate rejection and missing-value semantics. Standalone local parser regression: eight cases passed (old/new format, absent, duplicate, malformed, zero, wrong PID, and old regex negative case). These are synthetic/source-derived inputs, not observed device telemetry. Existing thresholds and device gates unchanged.

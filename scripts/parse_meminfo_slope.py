@@ -25,6 +25,7 @@ def parse_meminfo(text, expected_pid):
         raise ValueError("Expected exactly one matching meminfo process")
     result = dict.fromkeys(FIELDS)
     in_table = False
+    in_summary = False
     for line in text.splitlines():
         if re.match(r"^\s*Pss\s+", line):
             in_table = True
@@ -37,7 +38,11 @@ def parse_meminfo(text, expected_pid):
                 result[key] = int(match[2])
                 if key == "total_pss_kb":
                     in_table = False
-        match = re.match(r"^\s*Graphics:\s+(\d+)\s*$", line)
+        if line.strip() == "App Summary":
+            in_summary = True
+        if in_summary and re.match(r"^\s*TOTAL(?: PSS)?:", line):
+            in_summary = False
+        match = re.fullmatch(r"\s*Graphics:\s+(\d+)(?:\s+\d+)?\s*", line) if in_summary else None
         if match:
             if result["graphics_summary_kb"] is not None:
                 raise ValueError("Duplicate Graphics summary")

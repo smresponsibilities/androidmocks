@@ -342,7 +342,11 @@ class FirstFramePixelCopyTest {
         val pid = Process.myPid()
         val started = SystemClock.elapsedRealtime()
         var baselineEntities = -1
-        instrumentation.runOnMainSync { baselineEntities = EntityManager.get().entityCount }
+        instrumentation.runOnMainSync {
+            // Explicitly initialize the JNI library in this independent instrumentation process.
+            com.google.android.filament.Filament.init()
+            baselineEntities = EntityManager.get().entityCount
+        }
         check(baselineEntities >= 0)
 
         fun recordMeminfo(cycle: Int) {

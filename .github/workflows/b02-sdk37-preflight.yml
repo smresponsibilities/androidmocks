@@ -38,7 +38,24 @@ jobs:
           "$manager" --install --channel=0 "platforms;android-37.0" | tee evidence/install.txt
           test -s "$SDK/platforms/android-37.0/android.jar"
           cat "$SDK/platforms/android-37.0/source.properties" | tee evidence/platform-source.txt
-          grep -Eq '^AndroidVersion.ApiLevel[[:space:]]*=[[:space:]]*37$' evidence/platform-source.txt
+          grep -Eq '^AndroidVersion\.ApiLevel[[:space:]]*=[[:space:]]*37(\.0)?
+          sha256sum "$SDK/platforms/android-37.0/android.jar" | tee evidence/platform-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sdk37-preflight
+          path: evidence/
+          if-no-files-found: error
+ evidence/platform-source.txt
+          grep -Eq '^AndroidVersion\.PreviewSdkInt[[:space:]]*=[[:space:]]*0
+          sha256sum "$SDK/platforms/android-37.0/android.jar" | tee evidence/platform-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sdk37-preflight
+          path: evidence/
+          if-no-files-found: error
+ evidence/platform-source.txt
           sha256sum "$SDK/platforms/android-37.0/android.jar" | tee evidence/platform-sha256.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

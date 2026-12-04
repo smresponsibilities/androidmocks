@@ -13,12 +13,17 @@ test -s "$ANDROID_AVD_HOME/$avd.ini"
 emulator -list-avds | grep -Fx "$avd"
 export ANDROID_SERIAL="$serial"
 adb_cmd() { timeout -k 5s 45s adb -s "$serial" "$@"; }
-emulator -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$out/emulator.log" 2>&1 &
+gpu_mode="${MOCKS_EMULATOR_GPU:-swangle}"
+echo "Emulator graphics mode: $gpu_mode" | tee "$out/gpu-mode.txt"
+emulator -version > "$out/emulator-version.txt" 2>&1
+emulator -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -gpu "$gpu_mode" -no-snapshot > "$out/emulator.log" 2>&1 &
 emu_pid=$!
+log_pid=''
 cleanup() {
   rc=$?
   trap - EXIT
   set +e
+  if [[ -n "$log_pid" ]]; then kill "$log_pid" 2>/dev/null; fi
   timeout -k 2s 10s adb -s "$serial" logcat -d -t 1500 > "$out/logcat.txt" 2>&1
   timeout -k 2s 10s adb -s "$serial" emu kill > "$out/shutdown.txt" 2>&1
   kill "$emu_pid" 2>/dev/null
@@ -45,6 +50,9 @@ done
 [[ "$(adb_cmd shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
 [[ "$(adb_cmd shell getprop ro.build.version.sdk | tr -d '\r')" == "$api" ]]
 adb_cmd shell getprop ro.build.fingerprint > "$out/fingerprint.txt"
+# Capture guest diagnostics continuously in case host dies before cleanup.
+adb -s "$serial" logcat -v threadtime > "$out/live-logcat.txt" 2>&1 &
+log_pid=$!
 adb_cmd shell input keyevent 82
 adb_cmd install "$apk" | tee "$out/install.txt"
 grep -q '^Success' "$out/install.txt"
@@ -81,9 +89,11 @@ for attempt in 1 2; do
   adb_cmd shell uiautomator dump /sdcard/mocks-window.xml
   adb_cmd shell cat /sdcard/mocks-window.xml > "$out/fixture-entry.xml"
   read -r x y < <(python3 scripts/fixture_smoke.py tap "$out/fixture-entry.xml")
+  echo "Opening fixture $attempt at $x,$y"
   adb_cmd shell input tap "$x" "$y"
   ready=0
   for poll in {1..10}; do
+    kill -0 "$emu_pid" || { echo "::error::Emulator exited before rendering proof"; exit 1; }
     adb_cmd shell pidof com.androidmocks.app
     adb_cmd shell uiautomator dump /sdcard/mocks-window.xml
     adb_cmd shell cat /sdcard/mocks-window.xml > "$out/fixture-window-$attempt.xml"
@@ -94,10 +104,25 @@ for attempt in 1 2; do
     sleep 2
   done
   [[ "$ready" == 1 ]]
-  adb_cmd exec-out screencap -p > "$out/fixture-$attempt.png"
-  /usr/bin/python3 scripts/fixture_smoke.py pixels "$out/fixture-$attempt.png"
+  echo "Fixture $attempt reached first-frame status; capturing real pixels"
+  capture_ok=0
+  for capture in 1 2 3; do
+    kill -0 "$emu_pid" || { echo "::error::Emulator exited during fixture rendering"; exit 1; }
+    adb_cmd shell rm -f /sdcard/mocks-fixture.png
+    if adb_cmd shell screencap -p /sdcard/mocks-fixture.png &&
+       adb_cmd pull /sdcard/mocks-fixture.png "$out/fixture-$attempt.png" &&
+       /usr/bin/python3 scripts/fixture_smoke.py pixels "$out/fixture-$attempt.png"; then
+      capture_ok=1
+      break
+    fi
+    sleep 2
+  done
+  [[ "$capture_ok" == 1 ]]
+  kill -0 "$emu_pid"
+  adb_cmd shell pidof com.androidmocks.app
   adb_cmd shell input keyevent 4
   sleep 2
+  kill -0 "$emu_pid"
 done
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
 if grep -q 'FATAL EXCEPTION' "$out/crashes.txt"; then cat "$out/crashes.txt"; exit 1; fi

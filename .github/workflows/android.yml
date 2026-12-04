@@ -99,6 +99,7 @@ jobs:
         timeout-minutes: 15
         env:
           API: ${{ matrix.api }}
+          MOCKS_EMULATOR_GPU: swangle
         run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

@@ -142,11 +142,27 @@ done
 # Independent surface-buffer observation, after the unchanged display smoke.
 adb_cmd install -t "$test_apk" | tee "$out/install-test.txt"
 grep -q '^Success' "$out/install-test.txt"
+# Clear only the pilot cache before this fresh instrumentation run.
+adb_cmd shell run-as com.androidmocks.app rm -rf cache/fixture-telemetry
+instrument_rc=0
 timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.FirstFramePixelCopyTest \
-  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/pixelcopy-instrumentation.txt"
-grep -Eq '^OK \(3 tests\)' "$out/pixelcopy-instrumentation.txt"
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/pixelcopy-instrumentation.txt" || instrument_rc=$?
+# Preserve partial samples even when instrumentation or a later collection gate fails.
+mkdir -p "$out/telemetry"
+export_rc=0
+for cycle in {1..6}; do
+  for kind in meta meminfo; do
+    if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/fixture-telemetry/$kind-$cycle.txt" > "$out/telemetry/$kind-$cycle.txt"; then
+      export_rc=1
+    fi
+  done
+done
+[[ "$instrument_rc" == 0 ]]
+grep -Eq '^OK \(4 tests\)' "$out/pixelcopy-instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$out/pixelcopy-instrumentation.txt"
+[[ "$export_rc" == 0 ]]
+python3 -m scripts.collect_fixture_telemetry "$out/telemetry" | tee "$out/telemetry/analysis.txt"
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"

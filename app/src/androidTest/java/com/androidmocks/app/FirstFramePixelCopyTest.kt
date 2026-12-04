@@ -2,9 +2,12 @@ package com.androidmocks.app
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.util.Log
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -14,11 +17,14 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.filament.EntityManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -227,6 +233,43 @@ class FirstFramePixelCopyTest {
             }
             awaitIdle(scenario, recreated)
             verifyBuffer(scenario, 4) { it in original.span * 0.95..original.span * 1.05 }
+        }
+    }
+
+    /** Short collection pilot only; the 100-cycle/50-cycle stress gates remain separate. */
+    @Test fun collectSameProcessTeardownTelemetry() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = File(instrumentation.targetContext.cacheDir, "fixture-telemetry")
+        check(!directory.exists() || directory.deleteRecursively())
+        check(directory.mkdirs())
+        val pid = Process.myPid()
+        for (cycle in 1..6) {
+            var activeEntities = -1
+            ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+                verifyBuffer(scenario, cycle)
+                awaitIdle(scenario, 0)
+                scenario.onActivity {
+                    activeEntities = EntityManager.get().entityCount
+                }
+            }
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(500)
+            var entities = -1
+            instrumentation.runOnMainSync {
+                entities = EntityManager.get().entityCount
+            }
+            val fds = requireNotNull(File("/proc/self/fd").list()) { "Own FD directory unavailable" }.size
+            val nativeHeap = Debug.getNativeHeapAllocatedSize()
+            check(Process.myPid() == pid)
+            val metadata = "$cycle,$pid,$fds,$entities,$nativeHeap,$activeEntities"
+            File(directory, "meta-$cycle.txt").writeText("$metadata\n")
+            Log.i("AndroidMocksTelemetry", metadata)
+            val descriptor = instrumentation.uiAutomation.executeShellCommand("dumpsys meminfo -d $pid")
+            val raw = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
+                stream.reader(Charsets.UTF_8).readText()
+            }
+            File(directory, "meminfo-$cycle.txt").writeText(raw)
+            assertTrue("Empty detailed memory report at cycle $cycle", raw.isNotBlank())
         }
     }
 }

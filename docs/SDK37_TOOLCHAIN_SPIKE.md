@@ -1,0 +1,7 @@
+# Isolated SDK 37 / AGP 9.1 toolchain comparison
+
+Parent: 4ba984a24d3273c210749fde62747e530acd94ba. No renderer or test source changes. Compile SDK 37.0, target SDK 36, min SDK 26, JDK 17. AGP 9.1.1, Gradle 9.3.1, build tools 36.0.0; Kotlin JVM and Compose plugin 2.4.20 selected from JetBrains' documented compatibility range. Android module uses built-in Kotlin; JVM bytecode target inherits Java 17 compileOptions. Keep both Filament modules 1.75.0 and Compose/Activity versions unchanged. Retain existing lint warnings-as-errors, native alignment, privacy, pixel, crash, telemetry and emulator tests. The existing verified wrapper JAR is retained as bootstrap, with independently pinned 9.3.1 distribution checksum; regenerate wrapper in a follow-up after successful build. No SDK suppression or AAR metadata override.
+
+References: https://developer.android.com/build/releases/agp-9-1-0-release-notes ; https://developer.android.com/build/migrate-to-built-in-kotlin ; https://kotlinlang.org/docs/gradle-configure-project.html ; https://gradle.org/release-checksums/ . SDK verification run https://github.com/smresponsibilities/androidmocks/actions/runs/47379667074 .
+
+Success requires both API matrix jobs including all six instrumentation tests each. Known resource growth remains a separate blocker. Inspect actual failures before changes. This branch is not a merge candidate and has no production changes. Rollback: retain PR6 unchanged; abandon candidate if unsupported.

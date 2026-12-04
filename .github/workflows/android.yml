@@ -1,7 +1,7 @@
 name: Android foundation
 on:
   push:
-    branches: [main]
+    branches: [main, audit/b02-agp91-sdk37]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -38,7 +38,7 @@ jobs:
             echo "$SDK/$dir" >> "$GITHUB_PATH"
           done
       - name: SDK
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools"
+        run: sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
       - name: Restore Gradle dependency cache
         uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
         with:
@@ -54,7 +54,7 @@ jobs:
       - name: Audit packaged permissions
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" | tee permissions.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" | tee permissions.txt
           if grep -E 'android.permission.(INTERNET|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|MANAGE_EXTERNAL_STORAGE)' permissions.txt; then
             echo "::error::Unexpected network or broad media permission"
             exit 1
@@ -67,7 +67,7 @@ jobs:
           command -v readelf
           python3 -m unittest discover -s tests -p test_16kb_alignment.py -v
           ./gradlew --no-daemon :app:assembleRelease
-          ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-release.txt
       - name: Install emulator runtime and screenshot dependencies

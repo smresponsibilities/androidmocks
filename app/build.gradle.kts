@@ -1,11 +1,10 @@
 plugins {
     id("com.android.application")
-    kotlin("android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
     namespace = "com.androidmocks.app"
-    compileSdk = 36
+    compileSdk { version = release(37) }
     defaultConfig {
         applicationId = "com.androidmocks.app"
         minSdk = 26
@@ -21,20 +20,19 @@ android {
     }
     lint { abortOnError = true; warningsAsErrors = true }
 }
-kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core-model"))
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    // SDK 37 is unavailable on the validated runner; isolated spike pin.
+    // Keep Filament unchanged for isolated toolchain comparison.
     //noinspection GradleDependency
     implementation("com.google.android.filament:filament-android:1.75.0")
-    // SDK 37 is unavailable on the validated runner; isolated spike pin.
+    // Keep Filament unchanged for isolated toolchain comparison.
     //noinspection GradleDependency
     implementation("com.google.android.filament:gltfio-android:1.75.0")
-    // API 37/AGP 9 migration is blocked; keep the known-compiling baseline.
+    // Keep Compose unchanged for isolated toolchain comparison.
     //noinspection GradleDependency
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     // Keep the tested Activity/Compose pairing until the coordinated upgrade.

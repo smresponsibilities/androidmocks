@@ -937,14 +937,15 @@
         "B02-T04-S01"
       ],
       "implementation": "Active pointer ID handoff, cancel handling, finite bounded pose, save/restore on recreation.",
-      "verification": "Camera-only integration 0b5abc52 passed strict target build/lint/JVM and API26/36 emulator gates: three instrumentation tests each, gesture-driven zoom, saved-pose Activity recreation, restored pixel geometry, idle, screenshot and crash checks. Pointer ID handoff and cancellation passed pure JVM tests. Actual orientation change and multi-pointer Android MotionEvent dispatch are not independently tested; retain partial for full leaf gate, no physical claims.",
+      "verification": "Camera-only integration 0b5abc52 passed strict target build/lint/JVM and API26/36 emulator gates: three instrumentation tests each, gesture-driven zoom, saved-pose Activity recreation, restored pixel geometry, idle, screenshot and crash checks. Pointer ID handoff and cancellation passed pure JVM tests. Actual orientation change and multi-pointer Android MotionEvent dispatch are not independently tested; retain partial for full leaf gate, no physical claims. Two additional platform tests staged at c72b922 then integrated at 4ba984a: MotionEvent multipointer dispatch, index handoff/cancel and fresh gesture, actual UiAutomation portrait-landscape-portrait configuration/viewport/pixel/pose checks; CI pending.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/46292fb828adb0906e135b6dfe204f520ab366a6",
         "https://github.com/smresponsibilities/androidmocks/commit/0b5abc52a5e011e0639c481d2bfa5ff5b965b395",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47370934539",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47370934552",
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47370934529"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47370934529",
+        "https://github.com/smresponsibilities/androidmocks/commit/c72b92223ead234c02385b3c0a8c68064b5ab7fe"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -958,7 +959,7 @@
         "B02-T04"
       ],
       "implementation": "FD, actual EntityManager.getEntityCount, native heap and PSS/graphics tracks with missing metrics explicit; post-warmup trend; no forced GC as sole leak proof.",
-      "verification": "Host analyzer corrected for Android16 PSS/RSS Graphics summaries, 28/28 docs/regression tests at 10c36c87. Additive instrumentation pilot c3d6abf collects six same-process active/teardown entity counts, own FD counts, native heap, detailed same-PID dumpsys; preserves raw files, rejects invalid/missing samples and reports diagnostic trend for cycles 2–6. Two local host join tests passed with injected parser; actual Android pilot CI pending. No calibrated stress or physical GPU metrics claim.",
+      "verification": "Actual six-cycle pilot c3d6abf passed both APIs, four instrumentation tests each; same-process report suspected-growth on both. Cycles 2–6 API26 FD 54→58 (+1.0/cycle), entities 0→0, native heap +1624944 bytes, native PSS +2775 KiB, total PSS +3575 KiB; API36 FD 126→137 (+2.7/cycle fitted), entities 0→0, native heap +525680 bytes, native PSS -3281 KiB, total PSS -2329 KiB. EGL/GL/Gfx unavailable on both. No leak clearance. Upstream 08c1f3e fixes ANativeWindow reference leak absent at pinned 1.75.0; attribution remains unproven. Test-only FD class histogram plus collector-only control at 4ba984a pending CI. No raw FD target paths; no physical certification.",
       "owner": "agent + physical device owner",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47366323095",
@@ -967,7 +968,14 @@
         "https://github.com/smresponsibilities/androidmocks/commit/c3d6abf202f06fe21e0a56ba5418a09ae647e231",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47372847445",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47372847404",
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47372847546"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47372847546",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47372847546/artifacts/15860521445",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47372847546/artifacts/15860551660",
+        "https://github.com/google/filament/commit/08c1f3e0ea65f77e85fe60b18e49e9951fb3be84",
+        "https://github.com/smresponsibilities/androidmocks/commit/4ba984a24d3273c210749fde62747e530acd94ba",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47374142685",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47374142782",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47374142621"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -976,14 +984,16 @@
       "parent": "B02-T05",
       "title": "Emulator and physical stress",
       "priority": "P0",
-      "status": "open",
+      "status": "blocked",
       "dependencies": [
         "B02-T05-S01"
       ],
       "implementation": "100 surface cycles and 50 asset cycles; collect FD, entities, native/PSS, EGL/GL/Gfx, DMA-BUF where supported; record driver/device and per-cycle timing.",
-      "verification": "No crashes/ANR, no sustained resource leak, physical Adreno/Mali separate evidence.",
+      "verification": "No crashes/ANR, no sustained resource leak, physical Adreno/Mali separate evidence. Six-cycle pilot shows FD growth on both APIs, so investigate class attribution and compatible upstream fix before full stress; do not interpret zero entities or lower PSS as leak clearance.",
       "owner": "agent + physical device owner",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47372847546"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {

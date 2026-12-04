@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">AndroidMocks</string>
+    <string name="foundation_title">AndroidMocks</string>
+    <string name="foundation_status">Development foundation</string>
+    <string name="foundation_description">The 3D renderer and media editor are not available in this build.</string>
+    <string name="canvas_dimensions">Canvas: %1$d × %2$d</string>
+</resources>

@@ -1,0 +1,37 @@
+name: glTF fixture validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/generate_render_fixture.py'
+      - 'tests/test_render_fixture.py'
+      - 'tools/gltf-validation/**'
+      - '.github/workflows/fixture.yml'
+  pull_request:
+    paths:
+      - 'scripts/generate_render_fixture.py'
+      - 'tests/test_render_fixture.py'
+      - 'tools/gltf-validation/**'
+      - '.github/workflows/fixture.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Structural tests
+        run: python3 -m unittest discover -s tests -p test_render_fixture.py -v
+      - name: Generate twice
+        run: |
+          python3 scripts/generate_render_fixture.py --output "$RUNNER_TEMP/fixture-a.glb"
+          python3 scripts/generate_render_fixture.py --output "$RUNNER_TEMP/fixture-b.glb"
+          cmp "$RUNNER_TEMP/fixture-a.glb" "$RUNNER_TEMP/fixture-b.glb"
+      - name: Install integrity-pinned validator
+        working-directory: tools/gltf-validation
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Strict Khronos validation
+        run: node tools/gltf-validation/validate.cjs "$RUNNER_TEMP/fixture-a.glb"

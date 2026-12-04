@@ -1,0 +1,48 @@
+name: B02 SDK 37 isolated preflight
+on:
+  push:
+    branches: [audit/b02-sdk37-preflight]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Inspect exact published Filament AAR requirements
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          for module in filament-android gltfio-android; do
+            for version in 1.75.0 1.81.0; do
+              url="https://repo.maven.apache.org/maven2/com/google/android/filament/$module/$version/$module-$version.aar"
+              archive="$RUNNER_TEMP/$module-$version.aar"
+              curl --fail --silent --show-error --location --max-time 90 --output "$archive" "$url"
+              sha256sum "$archive" | tee -a evidence/aar-sha256.txt
+              unzip -p "$archive" META-INF/com/android/build/gradle/aar-metadata.properties | tee "evidence/$module-$version.properties"
+            done
+          done
+      - name: List stable SDK packages and attempt exact platform install
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$manager"
+          "$manager" --version | tee evidence/sdkmanager-version.txt
+          "$manager" --list --channel=0 | tee evidence/sdk-stable.txt
+          "$manager" --list --channel=3 | tee evidence/sdk-all-channels.txt
+          if ! awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1 == "platforms;android-37") found=1} END {exit !found}' evidence/sdk-stable.txt; then
+            echo "::error::Exact stable platforms;android-37 package unavailable; no preview substitution"
+            exit 1
+          fi
+          "$manager" --install --channel=0 "platforms;android-37" | tee evidence/install.txt
+          test -s "$SDK/platforms/android-37/android.jar"
+          cat "$SDK/platforms/android-37/source.properties" | tee evidence/platform-source.txt
+          grep -Eq '^AndroidVersion.ApiLevel[[:space:]]*=[[:space:]]*37$' evidence/platform-source.txt
+          sha256sum "$SDK/platforms/android-37/android.jar" | tee evidence/platform-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sdk37-preflight
+          path: evidence/
+          if-no-files-found: error

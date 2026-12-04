@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "External review Parts 1–3, reconciled 2026-12-04",
-  "baseline": "4df7df79a9e7631e9a4728da7c3af34f119230a5",
+  "baseline": "9255d81564c069917357a338656bb1d00fd65215",
   "tickets": [
     {
       "id": "M0-T01",
@@ -896,10 +896,10 @@
         "B02-T02"
       ],
       "implementation": "Rename submit signal; instrument PixelCopy correct quadrants and time bounded observable buffer checks; investigate layer-specific SurfaceFlinger timestamps and distinguish stale/unavailable stats. No guaranteed latch from one vsync.",
-      "verification": "PixelCopy test implementation pushed, CI 47365720279 not yet verified. Display readiness and strict first-capture certification still open.",
+      "verification": "PixelCopy correct quadrants before/after recreation passed on API26/36 at 9255d815; independent screenshot gate passed with first-capture retries. Strict presentation readiness remains open.",
       "owner": "agent",
       "evidence": [
-        "https://github.com/smresponsibilities/androidmocks/commit/9255d81564c069917357a338656bb1d00fd65215"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47365720279"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -908,14 +908,16 @@
       "parent": "B02-T04",
       "title": "On-demand frame scheduler",
       "priority": "P1",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B02-T03"
       ],
       "implementation": "Dirty generation, bounded retries for skipped beginFrame, suspend/resume invalidation; account for temporal convergence.",
-      "verification": "Frame counters stop after settle, redraw on changes, no stale callbacks.",
+      "verification": "fd661924: API26 passed both instrumentation tests; API36 failed before instrumentation due to exhausted 120-attempt four-frame redraw budget. Diagnose; do not mark done.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47367119415"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -923,14 +925,16 @@
       "parent": "B02-T04",
       "title": "Pointer continuity and saved pose",
       "priority": "P1",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B02-T04-S01"
       ],
       "implementation": "Active pointer ID handoff, cancel handling, finite bounded pose, save/restore on recreation.",
-      "verification": "Multi-pointer regression, rotation restore and gesture pixel checks.",
+      "verification": "Isolated test/b02-fixture-pose candidate; exact FixturePose blob f9c873c4 passed standalone Kotlin 1.9.0 handoff/cancel and 10,000 seeded pose restore iterations. Target 2.1.21 and Android tests not run. Integrate only after scheduler gate.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/46292fb828adb0906e135b6dfe204f520ab366a6"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -938,14 +942,16 @@
       "parent": "B02-T05",
       "title": "Multi-layer telemetry",
       "priority": "P0",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B02-T04"
       ],
       "implementation": "FD, actual EntityManager.getEntityCount, native heap and PSS/graphics tracks with missing metrics explicit; post-warmup trend; no forced GC as sole leak proof.",
-      "verification": "Synthetic +1 FD/cycle and increasing graphics memory reject; flat noisy baseline accepted with calibrated thresholds.",
+      "verification": "Host trend parser on audit/b02-resource-telemetry 5226d25, docs suite 27/27. Actual device telemetry not collected; missing GPU tracks inconclusive.",
       "owner": "agent + physical device owner",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47366323095"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {

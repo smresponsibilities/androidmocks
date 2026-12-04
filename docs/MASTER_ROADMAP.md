@@ -1233,3 +1233,7 @@ The supplied expanded review is normalized below. Parent tickets are completion 
 ## Verified checkpoint: native ownership
 
 Exact head 4df7df79 passed [Android matrix 47364657671](https://github.com/smresponsibilities/androidmocks/actions/runs/47364657671) including target JVM ownership tests, strict lint, both native screenshot smoke jobs, four first-attempt captures, and binary alignment. B02-T02 and B02-T02-S02 completed at emulator/JVM scope; native hardware stress remains B02-T05. PixelCopy experiment 9255d815 is partial until actual instrumentation passes; no display presentation guarantee inferred from buffer copies. The JSON ledger is authoritative.
+
+## Handoff checkpoint — scheduler regression
+
+See [HANDOFF](HANDOFF.md) for exact refs, failure archive hash and next execution steps. PixelCopy passed at 9255d815; demand scheduler fd661924 passed API26 but API36 failed after exhausting 120 attempts; camera candidate stays isolated. Host telemetry parser passes synthetic tests only. JSON ledger updated to reflect partial status.

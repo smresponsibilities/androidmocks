@@ -1,7 +1,7 @@
 name: Android foundation
 on:
   push:
-    branches: [main, audit/b02-agp91-sdk37]
+    branches: [main, audit/b02-agp91-sdk37, audit/b02-filament181]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -122,6 +122,16 @@ jobs:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_GPU: swangle
         run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      - name: Report classified FD trends
+        run: |
+          set -euo pipefail
+          python3 -m scripts.analyze_fd_classes evidence/telemetry | tee evidence/telemetry/fd-class-analysis.txt
+      - name: Record selected Filament runtime dependencies
+        if: always() && steps.compile.outcome == 'success'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          ./gradlew --no-daemon :app:dependencyInsight --configuration debugRuntimeClasspath --dependency com.google.android.filament | tee evidence/filament-dependencies.txt
       # Diagnostic branch only: collect runtime evidence before the unchanged strict lint gate.
       - name: Strict lint (mandatory)
         if: always() && steps.compile.outcome == 'success'

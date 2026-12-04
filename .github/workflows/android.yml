@@ -59,6 +59,17 @@ jobs:
             echo "::error::Unexpected network or broad media permission"
             exit 1
           fi
+      - name: Verify native library alignment in actual debug and release APKs
+        if: matrix.api == 36
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          command -v readelf
+          python3 -m unittest discover -s tests -p test_16kb_alignment.py -v
+          ./gradlew --no-daemon :app:assembleRelease
+          ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
+          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
+          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-release.txt
       - name: Install emulator runtime and screenshot dependencies
         run: |
           sudo apt-get update

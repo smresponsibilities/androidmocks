@@ -1,0 +1,55 @@
+name: B01 dependency evidence
+on:
+  push:
+    branches: [audit/b01-dependency-evidence]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify wrapper and locate tools
+        run: |
+          echo "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -x "$SDK/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+      - name: Install build SDK
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+        with:
+          cache-read-only: true
+      - name: Generate candidate locks and verification metadata
+        run: |
+          ./gradlew --no-daemon --write-locks --write-verification-metadata sha256 :app:dependencies :core-model:dependencies :core-model:test :app:lintDebug :app:assembleDebug
+          test -s app/gradle.lockfile
+          test -s core-model/gradle.lockfile
+          test -s gradle/verification-metadata.xml
+      - name: Verify candidate against clean build
+        run: |
+          ./gradlew --no-daemon --dependency-verification strict clean :core-model:test :app:lintDebug :app:assembleDebug
+      - name: Collect unreviewed candidate files
+        run: |
+          mkdir -p evidence/app evidence/core-model evidence/gradle
+          cp app/gradle.lockfile evidence/app/
+          cp core-model/gradle.lockfile evidence/core-model/
+          cp gradle/verification-metadata.xml evidence/gradle/
+          if test -f gradle.lockfile; then cp gradle.lockfile evidence/; fi
+          git rev-parse HEAD > evidence/source-commit.txt
+          (cd evidence && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          echo "Candidate metadata generated, not independently reviewed."
+          cat evidence/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: b01-unreviewed-dependency-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

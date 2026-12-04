@@ -1,7 +1,7 @@
 name: Android foundation
 on:
   push:
-    branches: [main, audit/b02-agp91-sdk37, audit/b02-filament181]
+    branches: [main, audit/b02-agp91-sdk37, audit/b02-filament181, audit/b02-device-fd-attribution]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -126,6 +126,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m scripts.analyze_fd_classes evidence/telemetry | tee evidence/telemetry/fd-class-analysis.txt
+      - name: Report device descriptor subtypes and surface control
+        run: |
+          set -euo pipefail
+          python3 -m scripts.analyze_device_fd evidence/telemetry | tee evidence/telemetry/device-fd-analysis.txt
       - name: Record selected Filament runtime dependencies
         if: always() && steps.compile.outcome == 'success'
         run: |

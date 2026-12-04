@@ -243,9 +243,10 @@ class FirstFramePixelCopyTest {
     }
 
     /** Snapshot FD classes without retaining private paths or descriptor identities. */
-    private fun descriptorClasses(): String {
+    private fun recordDescriptorClasses(directory: File, prefix: String, cycle: Int) {
         val names = requireNotNull(File("/proc/self/fd").list()).sorted()
         val groups = sortedMapOf<String, Int>()
+        val devices = sortedMapOf<String, Int>()
         for (name in names) {
             val label = try {
                 val target = Os.readlink("/proc/self/fd/$name")
@@ -254,7 +255,11 @@ class FirstFramePixelCopyTest {
                     target.startsWith("anon_inode:") -> "other_anon_inode"
                     target.startsWith("socket:") -> "socket"
                     target.startsWith("pipe:") -> "pipe"
-                    target.startsWith("/dev/") -> "device"
+                    target.startsWith("/dev/") -> {
+                        val subtype = classifyDeviceTarget(target)
+                        devices[subtype] = (devices[subtype] ?: 0) + 1
+                        "device"
+                    }
                     target.startsWith("/memfd:") || target.startsWith("memfd:") -> "memfd"
                     else -> "other"
                 }
@@ -263,7 +268,10 @@ class FirstFramePixelCopyTest {
             }
             groups[label] = (groups[label] ?: 0) + 1
         }
-        return groups.entries.joinToString("\n", postfix = "\n") { (label, count) -> "$label,$count" }
+        fun histogram(values: Map<String, Int>) = values.entries.joinToString("\n", postfix = if (values.isEmpty()) "" else "\n") { (label, count) -> "$label,$count" }
+        check(devices.values.sum() == (groups["device"] ?: 0))
+        File(directory, "${prefix}fd-$cycle.txt").writeText(histogram(groups))
+        File(directory, "${prefix}device-fd-$cycle.txt").writeText(histogram(devices))
     }
 
     /** Short collection pilot only; the 100-cycle/50-cycle stress gates remain separate. */
@@ -286,7 +294,7 @@ class FirstFramePixelCopyTest {
             instrumentation.waitForIdleSync()
             SystemClock.sleep(500)
             check(Process.myPid() == pid)
-            File(directory, "control-fd-$cycle.txt").writeText(descriptorClasses())
+            recordDescriptorClasses(directory, "control-", cycle)
             recordMeminfo(File(directory, "control-meminfo-$cycle.txt"))
         }
         // Activity-only comparison: normal app window/Compose lifecycle, no Filament viewport.
@@ -301,8 +309,54 @@ class FirstFramePixelCopyTest {
             instrumentation.waitForIdleSync()
             SystemClock.sleep(500)
             check(Process.myPid() == pid)
-            File(directory, "activity-fd-$cycle.txt").writeText(descriptorClasses())
+            recordDescriptorClasses(directory, "activity-", cycle)
             recordMeminfo(File(directory, "activity-meminfo-$cycle.txt"))
+        }
+        // Matched layout, actual SurfaceView and posted Canvas frame, without Filament.
+        for (cycle in 1..6) {
+            ActivityScenario.launch(DiagnosticSurfaceActivity::class.java).use { scenario ->
+                val deadline = SystemClock.elapsedRealtime() + 15_000
+                var valid = false
+                while (!valid && SystemClock.elapsedRealtime() < deadline) {
+                    val done = CountDownLatch(1)
+                    val result = AtomicReference(false)
+                    scenario.onActivity { activity ->
+                        val view = activity.diagnosticSurface
+                        if (!activity.framePosted || !view.holder.surface.isValid) {
+                            done.countDown()
+                            return@onActivity
+                        }
+                        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                        try {
+                            PixelCopy.request(view, bitmap, { code ->
+                                try {
+                                    if (code == PixelCopy.SUCCESS && view.holder.surface.isValid) {
+                                        val pixel = bitmap.getPixel(0, 0)
+                                        result.set(kotlin.math.abs(Color.red(pixel) - 26) <= 8 &&
+                                            kotlin.math.abs(Color.green(pixel) - 31) <= 8 &&
+                                            kotlin.math.abs(Color.blue(pixel) - 41) <= 8)
+                                    }
+                                } finally {
+                                    bitmap.recycle()
+                                    done.countDown()
+                                }
+                            }, Handler(Looper.getMainLooper()))
+                        } catch (failure: RuntimeException) {
+                            bitmap.recycle()
+                            throw failure
+                        }
+                    }
+                    check(done.await(3, TimeUnit.SECONDS)) { "Surface control PixelCopy timeout" }
+                    valid = result.get()
+                    if (!valid) SystemClock.sleep(150)
+                }
+                check(valid) { "Surface-only control did not produce expected pixels" }
+            }
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(500)
+            check(Process.myPid() == pid)
+            recordDescriptorClasses(directory, "surface-", cycle)
+            recordMeminfo(File(directory, "surface-meminfo-$cycle.txt"))
         }
         for (cycle in 1..6) {
             var activeEntities = -1
@@ -325,7 +379,7 @@ class FirstFramePixelCopyTest {
             val metadata = "$cycle,$pid,$fds,$entities,$nativeHeap,$activeEntities"
             File(directory, "meta-$cycle.txt").writeText("$metadata\n")
             Log.i("AndroidMocksTelemetry", metadata)
-            File(directory, "fd-$cycle.txt").writeText(descriptorClasses())
+            recordDescriptorClasses(directory, "", cycle)
             recordMeminfo(File(directory, "meminfo-$cycle.txt"))
         }
     }

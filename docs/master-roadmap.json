@@ -104,15 +104,18 @@
       "parent": "B02",
       "priority": "P1",
       "title": "Demand rendering and pointer/camera persistence",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B02-T03",
         "B02-T04-S02"
       ],
       "implementation": "Dirty generation scheduler with bounded skipped-frame retry, active pointer ID handoff, save finite camera state and restore on recreation.",
-      "verification": "Idle counter, drag/reset/zoom changes, handoff and Activity recreation; preserve screenshot gates.",
+      "verification": "Demand scheduler verified, camera persistence and gesture redraw passed emulator recreation at 0b5abc52. Actual orientation change/multi-pointer Android dispatch remain unverified; no hardware or full production editor claim.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47369460599",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47370934539"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -934,7 +937,7 @@
         "B02-T04-S01"
       ],
       "implementation": "Active pointer ID handoff, cancel handling, finite bounded pose, save/restore on recreation.",
-      "verification": "Staged pose blob f9c873c4 verified previously with standalone Kotlin 1.9.0, 10,000 randomized sequences. Camera-only integration 0b5abc52 based on verified c3ac0fb; scheduler blob unchanged. Adds 4 JVM tests from staged candidate, 3rd real instrumentation test including restored centroid-span geometry and retains all previous checks. Target compiler and API26/36 integration pending.",
+      "verification": "Camera-only integration 0b5abc52 passed strict target build/lint/JVM and API26/36 emulator gates: three instrumentation tests each, gesture-driven zoom, saved-pose Activity recreation, restored pixel geometry, idle, screenshot and crash checks. Pointer ID handoff and cancellation passed pure JVM tests. Actual orientation change and multi-pointer Android MotionEvent dispatch are not independently tested; retain partial for full leaf gate, no physical claims.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/46292fb828adb0906e135b6dfe204f520ab366a6",
@@ -955,10 +958,16 @@
         "B02-T04"
       ],
       "implementation": "FD, actual EntityManager.getEntityCount, native heap and PSS/graphics tracks with missing metrics explicit; post-warmup trend; no forced GC as sole leak proof.",
-      "verification": "Host trend parser on audit/b02-resource-telemetry 5226d25, docs suite 27/27. Actual device telemetry not collected; missing GPU tracks inconclusive.",
+      "verification": "Host analyzer corrected for Android16 PSS/RSS Graphics summaries, 28/28 docs/regression tests at 10c36c87. Additive instrumentation pilot c3d6abf collects six same-process active/teardown entity counts, own FD counts, native heap, detailed same-PID dumpsys; preserves raw files, rejects invalid/missing samples and reports diagnostic trend for cycles 2–6. Two local host join tests passed with injected parser; actual Android pilot CI pending. No calibrated stress or physical GPU metrics claim.",
       "owner": "agent + physical device owner",
       "evidence": [
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47366323095"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47366323095",
+        "https://github.com/smresponsibilities/androidmocks/commit/10c36c871ce86e223e7d1e4d2434abbf4d6bb476",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47371366343",
+        "https://github.com/smresponsibilities/androidmocks/commit/c3d6abf202f06fe21e0a56ba5418a09ae647e231",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47372847445",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47372847404",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47372847546"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },

@@ -48,3 +48,38 @@ The initial product description is incomplete relative to the changelog. v1.2 ad
 ## Open questions
 
 Measure scene quality and output color from a real device with licensed test media; confirm the focus effect's behavior under rotation without assuming its implementation; compare transparent still and video export formats; observe cancellation, memory usage and backgrounding. Do not claim matching proprietary device designs or reuse competitor pixels. AndroidMocks remains an independent original design.
+
+## Additional verified visual references
+
+Reopened from the illustrated review on 2026-12-04. The following images were actually displayed during source review, as were V03–V05. The linked video itself remains unplayed.
+
+| ID | Reference | Independent design requirement |
+| --- | --- | --- |
+| V12 | [Onboarding preview](https://dailydesignchallenge.com/assets/breakdowns/posekit/0076.f78f24662c.webp) | Start with an original synthetic demo; allow skipping and reduced motion |
+| V13 | [Background selection](https://dailydesignchallenge.com/assets/breakdowns/posekit/0202.4b2cb83bde.webp) | Keep a live scene while selecting original presets; avoid separate hidden background catalogs |
+| V14 | [Aspect ratio selector](https://dailydesignchallenge.com/assets/breakdowns/posekit/0662.e0ef245692.webp) | Provide 3:4, 4:3, 9:16, 16:9, 4:5, 5:4, 1:1 and separately researched Android store presets |
+
+Do not replicate the screenshots' layout, color scheme or copyrighted content. Use them to understand the workflow.
+
+## Native rendering implementation handoff (B02 feasibility)
+
+Public Filament documentation establishes suitable API candidates, not evidence that the AndroidMocks integration works. B02 code starts only after B01's build and dependency gates. Read the sources at the selected release tag before implementation: current main may differ. Use matched versions of filament-android, gltfio-android and any material compiler. Check Maven metadata, min SDK, ABI coverage and transitive dependencies; do not blindly pin the latest release.
+
+| Experiment | Upstream reference | Required evidence |
+| --- | --- | --- |
+| F01 Surface and lifecycle | [UiHelper](https://github.com/google/filament/blob/main/android/filament-android/src/main/java/com/google/android/filament/android/UiHelper.java), [Android sample index](https://github.com/google/filament/blob/main/android/samples/README.md) | Engine created once per editing session, attach/detach correctly, resize/rotate without leaks, stop frame callbacks when paused |
+| F02 Real 3D | [glTF viewer sample](https://github.com/google/filament/blob/main/android/samples/sample-gltf-viewer/src/main/java/com/google/android/filament/gltf/MainActivity.kt), [gltfio](https://google.github.io/filament/dup/gltfio.html) | Original generic GLB with visible side thickness, front/rear/oblique renders; no fake 2D transform or proprietary mesh |
+| F03 Independent screen material | [Filament material documentation](https://google.github.io/filament/main/materials.html) | Distinct named screen node and checkerboard, four labeled UV corners correct, no stretching; unlit/emissive color fixture |
+| F04 Export target | [Renderer](https://github.com/google/filament/blob/main/android/filament-android/src/main/java/com/google/android/filament/Renderer.java), [View](https://github.com/google/filament/blob/main/android/filament-android/src/main/java/com/google/android/filament/View.java) | Offscreen render target and async readback, exact output dimensions, no dependency on visible surface dimensions; B04 gate |
+| F05 Transparency | [Transparent view sample](https://github.com/google/filament/blob/main/android/samples/sample-transparent-view/src/main/java/com/google/android/filament/transparentrendering/MainActivity.kt) | Separate transparent viewport and PNG alpha experiments; composite output over black and white; B04 gate |
+| F06 Lifecycle stress | [Filament engine integration notes](https://google.github.io/filament/notes/gemini_android_studio.html) | Explicit native ownership, release callbacks, bounded queues, 100 attach/detach cycles, no monotonic native allocation growth |
+
+### First prototype contract
+
+Use a single renderer-owner thread (initially the UI thread if supported by the selected sample). Compose embeds a SurfaceView or TextureView via AndroidView, with a stable instance and explicit lifecycle disposal. UiHelper mediates native surface readiness. On surface change create or replace the swapchain safely; on resize update viewport and camera aspect together. Register a Choreographer frame callback only while active. If beginFrame returns false, skip rendering and endFrame. Stop callbacks before detaching; destroy dependent resources before their engine. Keep asset bytes alive until loading requirements are satisfied; release buffers only after documented completion. Do not call the native engine from coroutine worker threads. No video timestamps are inferred from the preview loop.
+
+Build the first model from original geometry in meters, with separate front screen and enclosure. Use an asymmetric synthetic labeled checkerboard and known camera poses to prove true 3D, projection, texture orientation and screen readability. A passing emulator is a smoke check only: retain Adreno/Mali physical-device evidence as a separate gate. The screen and alpha export experiments must not be declared complete by screenshot appearance alone.
+
+### Result recording
+
+For each experiment record commit, exact Filament version, ABI, Android API, renderer backend, GPU/driver, scene fixture hash, test command, measured result, raw log or image path, and known limitations. Mark unexecuted experiments pending. If the engine fails on the target hardware, retain the failure and update the ADR with evidence; do not remove hardware or correctness gates.

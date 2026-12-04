@@ -1,0 +1,8 @@
+# Architecture decision records
+
+Proposed, not implemented. Supersede rather than silently edit accepted decisions.
+
+- [ADR 0001: native renderer](0001-native-renderer.md)
+- [ADR 0002: timestamped video export](0002-video-export.md)
+- [ADR 0003: offline storage](0003-offline-storage.md)
+- [ADR 0004: asset rights](0004-asset-rights.md)

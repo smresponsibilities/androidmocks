@@ -1,0 +1,5 @@
+# Contributing
+
+Start with the [backlog](docs/IMPLEMENTATION_BACKLOG.md). Open a focused issue with a reproduction or design question and proposed acceptance criteria; discuss major changes in an ADR. Fork, create a feature branch, make small commits, and open a PR against main. Run the docs checks from the README; later implementation PRs must run affected unit/instrumentation tests and provide relevant screenshots or logs using synthetic fixtures.
+
+Contributions must be independently authored or permissively licensed with attribution. Do not include vendor trademarks, redistributable-looking assets with unknown rights, production screenshots, or private data. Declare AI-assisted changes honestly, review every generated line and source, and do not submit unverified or bulk speculative changes. Use descriptive commit messages. Keep changes scoped and reviewable; disclose conflicts and skipped tests. Apache-2.0 applies to contributions unless a separately approved asset license is recorded.

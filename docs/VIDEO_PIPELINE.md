@@ -1,0 +1,15 @@
+# Video pipeline
+
+Media3 Transformer supports trimming/transcoding and effects over Android codecs. It is a candidate for import normalization and audio operations; it is not automatically a deterministic 3D compositor. Use MediaExtractor/MediaCodec or Media3 adapters for the frame provider where explicit timestamp selection is necessary. Filament Stream/external textures are the first preview spike. See [technical sources](RESEARCH_SOURCES.md).
+
+## Import and decode
+
+Read dimensions, duration, rotation, color metadata and track availability before allocation. Preserve variable frame rate (VFR) timestamps. Trim start inclusive/end exclusive; seek to prior sync sample and decode forward. Resolve frameAt(t) to the most recent decoded sample not later than t (document gap policy). Respect crop and SurfaceTexture transform; never use a random current frame for export. Preview may drop frames; export may not silently do so. Handle EOS, seek flush, codec reconfiguration and cancellation. Copy imported media only when needed for durable project ownership, with user-visible storage cost.
+
+## Synchronization
+
+Use integer microseconds for source time, rational frame rate and explicit decoder acknowledgements; reject stale frames after seek using generation IDs. Bound decoder queues, wait for expected texture updates with timeout, and cleanly fail on deadlock. Audio muted by default for M4; later optional AAC track with trimmed alignment. HDR tone mapping is opt-in/explicit until validated.
+
+## Acceptance
+
+Use synthetic VFR clip with burned-in timestamps, rotated source, B-frames, corrupt input and short trim. Verify every rendered output sample corresponds to defined source frame selection, repeated export uses identical timeline decisions, no drift or leaked decoder surfaces. Test device codec variation; see [export](VIDEO_EXPORT.md).

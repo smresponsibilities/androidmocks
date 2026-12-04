@@ -1,0 +1,24 @@
+# Testing strategy
+
+## Acceptance matrix
+
+| ID | Scope | Required evidence |
+| --- | --- | --- |
+| T01 | Image import and UV | Labeled corner fixture, EXIF rotations, invalid media tests |
+| T02 | Camera and lifecycle | Pure transform tests, 100 surface recreation cycles, physical orbit |
+| T03 | Device asset import | Manifest/hash, GLB validation, malformed/oversized rejection, 3 views |
+| T04 | Lighting and DOF | Focus-plane sharpness fixture, exposure and screen color chart |
+| T05 | Image output | Exact sizes, transparency edge tests, preview geometry, cancellation |
+| T06 | Video input | VFR, trim, rotation, corrupt input, decoded timestamp fixture |
+| T07 | Video output | Frame count, PTS, EOS, codec failure, low storage and cancellation |
+| T08 | Timeline | Endpoint, quaternion, seek, deterministic sampling tests |
+| T09 | Motion | Recenter, orientation remap, sensor absent, reduced motion |
+| T10 | Privacy | Airplane mode complete core flow, manifest audit, logs/URI review |
+| T11 | Persistence/accessibility | Schema migration, process death, relink, TalkBack, 200% font |
+| T12 | Distribution | License inventory, reproducible instructions, signed release and install smoke |
+
+## Test layers
+
+Pure JVM: reducer, geometry, timeline, schema, capability policy. Instrumentation: URI grants, Room, lifecycle, surface and cancellation. GPU golden: synthetic checkerboard and chart; compare masks and screen-region colors, not whole image byte equality. Start with p95 geometry error at most 1 output pixel for projected reference landmarks; color tolerance defined in shader document. Establish device-specific baselines after M0, never update blindly. Video inspection: decoded frames and container timestamps; compare expected burned-in frame IDs.
+
+CI later runs Gradle lint, JVM, emulator smoke and artifact checks. Physical-device tests remain a distinct gate; hosted emulator success does not certify codecs/GPU performance. Record command, revision, fixtures, device, pass/fail and raw logs. No external personal media in CI. Release blocker: crash, data loss, privacy breach, incorrect export or missing rights.

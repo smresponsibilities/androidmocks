@@ -1,0 +1,3 @@
+# Isolated minimum SDK smoke experiment
+
+This branch derives from B01 commit 75880aa, without modifying or restarting the active API 36 PR run 47327615947. It tests Android API 26 with the same application and strict compilation/lint/JVM gates. A bounded shell harness checks the actual emulator API, installation, two force-stop/launch cycles, process presence, UI hierarchy text and absence of fatal exceptions. Individual ADB operations, boot polling, cleanup and the smoke step have deadlines; logs are collected on failure. No diagnosis of the original unfinished API 36 job is asserted. Evidence from API 26 is not a substitute for API 36 or physical GPU tests. Keep this experiment isolated until actual evidence is reviewed. Rollback: delete this audit branch.

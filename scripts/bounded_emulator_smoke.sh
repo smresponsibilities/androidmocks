@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Bounded independent emulator smoke probe. No physical device claims.
+set -euo pipefail
+apk="${1:?APK required}"
+api="${2:?API required}"
+out="${3:?Evidence directory required}"
+mkdir -p "$out"
+test -s "$apk"
+serial=emulator-5554
+export ANDROID_SERIAL="$serial"
+adb_cmd() { timeout -k 5s 45s adb -s "$serial" "$@"; }
+emulator -avd mocks-api26 -port 5554 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$out/emulator.log" 2>&1 &
+emu_pid=$!
+cleanup() {
+  rc=$?
+  trap - EXIT
+  set +e
+  adb_cmd logcat -d -t 1500 > "$out/logcat.txt" 2>&1
+  adb_cmd emu kill > "$out/shutdown.txt" 2>&1
+  kill "$emu_pid" 2>/dev/null
+  # Never wait indefinitely for an unresponsive process.
+  for i in {1..5}; do
+    kill -0 "$emu_pid" 2>/dev/null || break
+    sleep 1
+  done
+  kill -KILL "$emu_pid" 2>/dev/null
+  echo "Smoke exit status: $rc"
+  exit "$rc"
+}
+trap cleanup EXIT
+echo "Waiting for emulator boot"
+deadline=$((SECONDS + 300))
+while (( SECONDS < deadline )); do
+  if ! kill -0 "$emu_pid" 2>/dev/null; then
+    tail -100 "$out/emulator.log"
+    exit 1
+  fi
+  if [[ "$(timeout -k 2s 8s adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then break; fi
+  sleep 3
+done
+[[ "$(adb_cmd shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+[[ "$(adb_cmd shell getprop ro.build.version.sdk | tr -d '\r')" == "$api" ]]
+adb_cmd shell getprop ro.build.fingerprint > "$out/fingerprint.txt"
+adb_cmd shell input keyevent 82
+adb_cmd install "$apk" | tee "$out/install.txt"
+grep -q '^Success' "$out/install.txt"
+adb_cmd logcat -c
+for attempt in 1 2; do
+  echo "Launch $attempt"
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/launch-$attempt.txt"
+  grep -q 'Status: ok' "$out/launch-$attempt.txt"
+  found=0
+  for poll in 1 2 3; do
+    adb_cmd shell pidof com.androidmocks.app
+    adb_cmd shell rm -f /sdcard/mocks-window.xml
+    if adb_cmd shell uiautomator dump /sdcard/mocks-window.xml &&
+       adb_cmd shell cat /sdcard/mocks-window.xml > "$out/window-$attempt.xml" &&
+       grep -Fq 'Development foundation' "$out/window-$attempt.xml"; then
+      found=1
+      break
+    fi
+    sleep 2
+  done
+  [[ "$found" == 1 ]]
+  adb_cmd shell pidof com.androidmocks.app
+done
+adb_cmd logcat -d -s AndroidRuntime:E > "$out/crashes.txt"
+if grep -q 'FATAL EXCEPTION' "$out/crashes.txt"; then cat "$out/crashes.txt"; exit 1; fi
+echo "PASS: API $api APK installed and launched twice with expected UI"

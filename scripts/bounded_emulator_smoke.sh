@@ -159,7 +159,7 @@ for cycle in {1..6}; do
   done
 done
 [[ "$instrument_rc" == 0 ]]
-grep -Eq '^OK \(4 tests\)' "$out/pixelcopy-instrumentation.txt"
+grep -Eq '^OK \(6 tests\)' "$out/pixelcopy-instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$out/pixelcopy-instrumentation.txt"
 [[ "$export_rc" == 0 ]]
 python3 -m scripts.collect_fixture_telemetry "$out/telemetry" | tee "$out/telemetry/analysis.txt"

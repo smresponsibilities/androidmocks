@@ -2,6 +2,16 @@
     <string name="app_name">AndroidMocks</string>
     <string name="foundation_title">AndroidMocks</string>
     <string name="foundation_status">Development foundation</string>
-    <string name="foundation_description">The 3D renderer and media editor are not available in this build.</string>
+    <string name="foundation_description">Experimental 3D fixture only. The media editor is not available.</string>
     <string name="canvas_dimensions">Canvas: %1$d × %2$d</string>
+    <string name="open_fixture">Open 3D fixture</string>
+    <string name="fixture_title">3D rendering experiment</string>
+    <string name="fixture_waiting">Waiting for 3D surface</string>
+    <string name="fixture_ready">3D frame rendered</string>
+    <string name="fixture_error">3D rendering unavailable</string>
+    <string name="fixture_help">Drag to orbit. Use the buttons to zoom or reset.</string>
+    <string name="fixture_reset">Reset view</string>
+    <string name="fixture_zoom_in">Zoom in</string>
+    <string name="fixture_zoom_out">Zoom out</string>
+    <string name="fixture_viewport">Interactive synthetic 3D device</string>
 </resources>

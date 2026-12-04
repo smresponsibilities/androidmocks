@@ -23,6 +23,8 @@ android {
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core-model"))
+    implementation("com.google.android.filament:filament-android:1.81.0")
+    implementation("com.google.android.filament:gltfio-android:1.81.0")
     // API 37/AGP 9 migration is blocked; keep the known-compiling baseline.
     //noinspection GradleDependency
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
@@ -33,3 +35,22 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
 }
+
+val fixtureDirectory = layout.buildDirectory.dir("generated/fixtureAssets")
+val fixtureSource = rootProject.layout.projectDirectory.file("scripts/generate_render_fixture.py")
+val generateFixture by tasks.registering(Exec::class) {
+    val output = fixtureDirectory.map { it.file("fixture.glb") }
+    inputs.file(fixtureSource)
+    outputs.file(output)
+    workingDir(rootProject.projectDir)
+    val python = providers.gradleProperty("fixturePython").orElse(
+        if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "python" else "python3"
+    )
+    commandLine(python.get(), fixtureSource.asFile.absolutePath, "--output", output.get().asFile.absolutePath)
+    doFirst {
+        output.get().asFile.parentFile.mkdirs()
+        output.get().asFile.delete()
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(fixtureDirectory)
+tasks.named("preBuild").configure { dependsOn(generateFixture) }

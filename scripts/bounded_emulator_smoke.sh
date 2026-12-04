@@ -76,6 +76,29 @@ for attempt in 1 2; do
   [[ "$found" == 1 ]]
   adb_cmd shell pidof com.androidmocks.app
 done
+# Test actual native rendering on the same installed APK, including teardown/re-entry.
+for attempt in 1 2; do
+  adb_cmd shell uiautomator dump /sdcard/mocks-window.xml
+  adb_cmd shell cat /sdcard/mocks-window.xml > "$out/fixture-entry.xml"
+  read -r x y < <(python3 scripts/fixture_smoke.py tap "$out/fixture-entry.xml")
+  adb_cmd shell input tap "$x" "$y"
+  ready=0
+  for poll in {1..10}; do
+    adb_cmd shell pidof com.androidmocks.app
+    adb_cmd shell uiautomator dump /sdcard/mocks-window.xml
+    adb_cmd shell cat /sdcard/mocks-window.xml > "$out/fixture-window-$attempt.xml"
+    if grep -Fq '3D frame rendered' "$out/fixture-window-$attempt.xml"; then
+      ready=1
+      break
+    fi
+    sleep 2
+  done
+  [[ "$ready" == 1 ]]
+  adb_cmd exec-out screencap -p > "$out/fixture-$attempt.png"
+  /usr/bin/python3 scripts/fixture_smoke.py pixels "$out/fixture-$attempt.png"
+  adb_cmd shell input keyevent 4
+  sleep 2
+done
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
 if grep -q 'FATAL EXCEPTION' "$out/crashes.txt"; then cat "$out/crashes.txt"; exit 1; fi
 echo "PASS: API $api APK installed and launched twice with expected UI"

@@ -913,10 +913,14 @@
         "B02-T03"
       ],
       "implementation": "Dirty generation, bounded retries for skipped beginFrame, suspend/resume invalidation; account for temporal convergence.",
-      "verification": "fd661924: API26 passed both instrumentation tests; API36 failed before instrumentation due to exhausted 120-attempt four-frame redraw budget. Diagnose; do not mark done.",
+      "verification": "fd661924: API26 passed both instrumentation tests; API36 failed before instrumentation due to exhausted 120-attempt four-frame redraw budget. Diagnose; do not mark done. Correction c3ac0fb: one required static submission, 120-attempt/3s bounded skip policy, per-generation diagnostics, zoom >8% and reset within 5% centroid-span checks. Exact Kotlin blob e55589c25732ac4eee4914db7593ae1afcb9a4e1 passed standalone Kotlin 1.9.0/JRE21 with 10,000 seeded sequences; target compiler and API26/36 gates pending.",
       "owner": "agent",
       "evidence": [
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47367119415"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47367119415",
+        "https://github.com/smresponsibilities/androidmocks/commit/c3ac0fb216418cf0fc2fb052599f4e14523cc9ff",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47369460599",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47369460620",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47369460615"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },

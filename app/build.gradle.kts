@@ -1,3 +1,6 @@
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -43,21 +46,41 @@ dependencies {
     implementation("androidx.compose.material3:material3")
 }
 
-val fixtureDirectory = layout.buildDirectory.dir("generated/fixtureAssets")
-val fixtureSource = rootProject.layout.projectDirectory.file("scripts/generate_render_fixture.py")
-val generateFixture by tasks.registering(Exec::class) {
-    val output = fixtureDirectory.map { it.file("fixture.glb") }
-    inputs.file(fixtureSource)
-    outputs.file(output)
-    workingDir(rootProject.projectDir)
-    val python = providers.gradleProperty("fixturePython").orElse(
-        if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "python" else "python3"
-    )
-    commandLine(python.get(), fixtureSource.asFile.absolutePath, "--output", output.get().asFile.absolutePath)
-    doFirst {
-        output.get().asFile.parentFile.mkdirs()
-        output.get().asFile.delete()
+abstract class GenerateFixtureAssets @Inject constructor(
+    private val execOperations: ExecOperations
+) : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val generator: RegularFileProperty
+
+    @get:Input
+    abstract val python: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val output = outputDirectory.file("fixture.glb").get().asFile
+        output.parentFile.mkdirs()
+        if (output.exists()) check(output.delete()) { "Cannot replace generated fixture" }
+        execOperations.exec {
+            commandLine(python.get(), generator.get().asFile.absolutePath, "--output", output.absolutePath)
+        }
+        check(output.isFile && output.length() > 0) { "Fixture generator produced no asset" }
     }
 }
-android.sourceSets.getByName("main").assets.srcDir(fixtureDirectory)
-tasks.named("preBuild").configure { dependsOn(generateFixture) }
+
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<GenerateFixtureAssets>("generate${variant.name.replaceFirstChar { it.uppercaseChar() }}FixtureAssets") {
+            generator.set(rootProject.layout.projectDirectory.file("scripts/generate_render_fixture.py"))
+            python.set(providers.gradleProperty("fixturePython").orElse(
+                if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "python" else "python3"
+            ))
+        }
+        checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(
+            task, GenerateFixtureAssets::outputDirectory
+        )
+    }
+}

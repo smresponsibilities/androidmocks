@@ -5,3 +5,9 @@ Parent: 4ba984a24d3273c210749fde62747e530acd94ba. No renderer or test source cha
 References: https://developer.android.com/build/releases/agp-9-1-0-release-notes ; https://developer.android.com/build/migrate-to-built-in-kotlin ; https://kotlinlang.org/docs/gradle-configure-project.html ; https://gradle.org/release-checksums/ . SDK verification run https://github.com/smresponsibilities/androidmocks/actions/runs/47379667074 .
 
 Success requires both API matrix jobs including all six instrumentation tests each. Known resource growth remains a separate blocker. Inspect actual failures before changes. This branch is not a merge candidate and has no production changes. Rollback: retain PR6 unchanged; abandon candidate if unsupported.
+
+## Red-first AGP generated-asset migration
+
+Run 47380465802 failed at app/build.gradle.kts:62 in both jobs 145206868961 and 145206869602: AGP rejects Provider passed to legacy Android SourceSet. Gradle distribution checksum and SDK setup succeeded; no application build or instrumentation executed. Replace with typed task declaring input script, Python executable and output directory; register separately per variant via variant.sources.assets.addGeneratedSourceDirectory so AGP supplies distinct output directories and task dependency. No android.sourceset.disallowProvider override or static directory workaround. Add exact-one and byte-identical packaged fixture checks for debug and release APKs (same deterministic generator on the same runner). No changes to renderer, Filament, existing checks or app runtime behavior. Actual compilation and package verification pending.
+
+Official API example: https://github.com/android/gradle-recipes/tree/agp-9.0/addGeneratedSourceFolder ; https://developer.android.com/build/extend-agp . Failed evidence: https://github.com/smresponsibilities/androidmocks/actions/runs/47380465802 .

@@ -51,6 +51,11 @@ jobs:
         if: always()
         run: |
           find app/build -type f -name 'lint-results-debug.txt' -print -exec cat {} \; 2>/dev/null || true
+      - name: Verify generated fixture in debug APK
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/debug/app-debug.apk | tee evidence/fixture-debug.txt
       - name: Audit packaged permissions
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
@@ -67,6 +72,7 @@ jobs:
           command -v readelf
           python3 -m unittest discover -s tests -p test_16kb_alignment.py -v
           ./gradlew --no-daemon :app:assembleRelease
+          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/release/app-release-unsigned.apk | tee evidence/fixture-release.txt
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-release.txt

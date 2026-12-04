@@ -1,5 +1,9 @@
 name: Android foundation
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -29,6 +33,10 @@ jobs:
           done
       - name: SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Restore Gradle dependency cache
+        uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - name: Build, unit test and lint
         run: ./gradlew --no-daemon :core-model:test :app:lintDebug :app:assembleDebug
       - name: Audit packaged permissions

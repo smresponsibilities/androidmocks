@@ -1,0 +1,834 @@
+{
+  "schemaVersion": 1,
+  "source": "External review Parts 1–3, reconciled 2026-12-04",
+  "baseline": "e5931483f917892303d20109dbe54daae61ab36f",
+  "tickets": [
+    {
+      "id": "M0-T01",
+      "parent": "M0",
+      "priority": "P0",
+      "title": "Filament version and native-window fix",
+      "status": "open",
+      "dependencies": [],
+      "implementation": "Read tagged JNI/backend source and published AAR metadata; test installed SDK availability, record version compatibility and exact upstream fix.",
+      "verification": "SDK listing, AAR metadata, actual binary alignment, source diff; accept ADR only with evidence.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B01-T01",
+      "parent": "B01",
+      "priority": "P0",
+      "title": "Separate selected runtime/build/test inventory",
+      "status": "open",
+      "dependencies": [
+        "M0-T01"
+      ],
+      "implementation": "Collect selected resolved graph per configuration, advisory IDs and severity with unknown severity fail-review; map actual DEX/native artifacts, do not infer package absence from coordinate strings.",
+      "verification": "Synthetic vulnerable runtime vs test-only cases, graph and APK evidence, dependencyInsight; stop on unknown attribution.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B01-T02",
+      "parent": "B01",
+      "priority": "P0",
+      "title": "Review lockfiles and verification metadata",
+      "status": "open",
+      "dependencies": [
+        "B01-T01"
+      ],
+      "implementation": "Verify every accepted artifact against independent authoritative provenance, regenerate exact pinned locks, enforce strict clean build; no blind spot-check clearance.",
+      "verification": "Clean online then populated-cache offline build, checksum tamper must fail; record all unreviewed entries.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B02-T01",
+      "parent": "B02",
+      "priority": "P0",
+      "title": "Native crash and return-to-foundation detection",
+      "status": "verified-done",
+      "dependencies": [],
+      "implementation": "Check Java/native crash buffers and live logs, fresh hierarchy, process survival after teardown.",
+      "verification": "6 host tests and both real emulator pixel gates verified at e5931483; CI 47356405043.",
+      "owner": "agent",
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47356405043"
+      ],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B02-T02",
+      "parent": "B02",
+      "priority": "P0",
+      "title": "Native teardown and partial initialization",
+      "status": "open",
+      "dependencies": [
+        "B02-T01"
+      ],
+      "implementation": "Model resource dependency order from tagged source; inject each allocation/cleanup failure, preserve original exception and never continue unsafe JNI calls after uncertain destruction.",
+      "verification": "Owner-thread tests, fault injection, native stress; no blanket Throwable swallowing or duplicate camera destruction.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B02-T03",
+      "parent": "B02",
+      "priority": "P1",
+      "title": "Presentation readiness and viewport ROI",
+      "status": "partial",
+      "dependencies": [
+        "B02-T02"
+      ],
+      "implementation": "ROI and stale hierarchy fixes already verified; distinguish submitted vs observable correct pixels; test bounded PixelCopy readiness, reject stale generation; decide surface creation timing with evidence.",
+      "verification": "Actual pixel readiness with timestamps; first capture after verified readiness, retain failed captures; no flush+vsync guarantee.",
+      "owner": "agent",
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47356405043"
+      ],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B02-T04",
+      "parent": "B02",
+      "priority": "P1",
+      "title": "Demand rendering and pointer/camera persistence",
+      "status": "open",
+      "dependencies": [
+        "B02-T03"
+      ],
+      "implementation": "Dirty generation scheduler with bounded skipped-frame retry, active pointer ID handoff, save finite camera state and restore on recreation.",
+      "verification": "Idle counter, drag/reset/zoom changes, handoff and Activity recreation; preserve screenshot gates.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B02-T05",
+      "parent": "B02",
+      "priority": "P0",
+      "title": "Lifecycle/asset stress and hardware",
+      "status": "blocked",
+      "dependencies": [
+        "B02-T04",
+        "EXTRA-T01"
+      ],
+      "implementation": "100 surface recreations/50 reloads; record native heap, PSS, FD counts, GPU/resource counts, warm-up and trend; physical Adreno/Mali.",
+      "verification": "No crash/ANR, bounded resource growth with calibrated threshold, full evidence on both physical GPU families.",
+      "owner": "agent + physical device owner",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "EXTRA-T01",
+      "parent": "EXTRA",
+      "priority": "P0",
+      "title": "FD leak measurement and SDK migration",
+      "status": "open",
+      "dependencies": [
+        "M0-T01"
+      ],
+      "implementation": "Add telemetry before stress rather than depend on finished stress; compare tagged native-window fix; isolated SDK37 install probe, coordinated toolchain/AAR candidate if available.",
+      "verification": "/proc/self/fd trend across cycles, exact package availability, CI and hardware on selected candidate; no presumed fix from engine reuse.",
+      "owner": "agent + physical device owner",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "EXTRA-T02",
+      "parent": "EXTRA",
+      "priority": "P0",
+      "title": "16 KB binary and packaging audit",
+      "status": "open",
+      "dependencies": [
+        "M0-T01"
+      ],
+      "implementation": "Check every packaged native ELF PT_LOAD alignment and zipalign -c -P 16; release AAB config and generated split APKs later.",
+      "verification": "Malformed/4K-aligned synthetic negative tests; exact APK report; 16K runtime still required.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B03-T01",
+      "parent": "B03",
+      "priority": "P0",
+      "title": "Scoped photo ingress",
+      "status": "open",
+      "dependencies": [
+        "B02-T04",
+        "B01-T02"
+      ],
+      "implementation": "Photo picker/SAF fallback; bounded private staging copy, atomic content hash, no broad permissions; handle grant denial, cancellation.",
+      "verification": "Provider fixtures transient/persistable/corrupt/oversize and permission audit.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B03-T02",
+      "parent": "B03",
+      "priority": "P0",
+      "title": "Bounded decode and EXIF/color",
+      "status": "open",
+      "dependencies": [
+        "B03-T01"
+      ],
+      "implementation": "Verify all 8 orientations without double application; account for peak allocations; explicit SDR sRGB/Gainmap policy, reject malformed and huge images.",
+      "verification": "Eight corner charts, P3/alpha/HDR, oversized/truncated images on API26/36.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B03-T03",
+      "parent": "B03",
+      "priority": "P0",
+      "title": "Screen material/texture mapping",
+      "status": "open",
+      "dependencies": [
+        "B03-T02",
+        "B02-T04"
+      ],
+      "implementation": "Versioned matc/Texture API; contain/cover and UV chart; owner-thread upload completion and replacement lifetime.",
+      "verification": "T01, aspect/corners/color, 50 swaps and resource trend.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B04-T01",
+      "parent": "B04",
+      "priority": "P0",
+      "title": "Offscreen render target feasibility",
+      "status": "open",
+      "dependencies": [
+        "B03-T03"
+      ],
+      "implementation": "Verify standalone render API, color/depth formats, isolated scene/view/skybox and alpha behavior; avoid mutating live preview.",
+      "verification": "Different viewport vs output size, real alpha/opaque samples, tagged API proof.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B04-T02",
+      "parent": "B04",
+      "priority": "P0",
+      "title": "Readback/PNG color and lifetime",
+      "status": "open",
+      "dependencies": [
+        "B04-T01"
+      ],
+      "implementation": "Bounded readback with callback ownership, empirical row order/alpha/color space; avoid double unpremultiply by Android Bitmap encoder.",
+      "verification": "T05 zero-alpha corners, edges over black/white, asymmetric chart, 20 exports.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B04-T03",
+      "parent": "B04",
+      "priority": "P1",
+      "title": "Still framing and publish transaction",
+      "status": "open",
+      "dependencies": [
+        "B04-T02"
+      ],
+      "implementation": "Check dimensions, overflow, peak memory; temp validation and MediaStore pending publication; SAF partial write limitations explicit.",
+      "verification": "Aspect landmark tolerance, cancellation/ENOSPC, provider cleanup failure, no silent corruption.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B05-T01",
+      "parent": "B05",
+      "priority": "P1",
+      "title": "Immutable domain reducer and undo",
+      "status": "open",
+      "dependencies": [
+        "B01-T02"
+      ],
+      "implementation": "Pure Kotlin model/action contracts, bounded history, gesture transaction and invariants.",
+      "verification": "Random action sequences, undo/redo symmetry, no platform imports.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B05-T02",
+      "parent": "B05",
+      "priority": "P1",
+      "title": "Camera math",
+      "status": "open",
+      "dependencies": [
+        "B05-T01"
+      ],
+      "implementation": "Unit quaternion, target and projection, pan/dolly/orbit, dynamic clipping from scene bounds; validate extreme aspect and finite values.",
+      "verification": "T02, pole passage, reset and projection landmarks.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B05-T03",
+      "parent": "B05",
+      "priority": "P1",
+      "title": "Accessible Compose editor",
+      "status": "open",
+      "dependencies": [
+        "B05-T02",
+        "B02-T04"
+      ],
+      "implementation": "Stable viewport identity, inspector navigation, numeric controls and insets.",
+      "verification": "Font scale/landscape/TalkBack, no reallocation or camera drift.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B06-T01",
+      "parent": "B06",
+      "priority": "P1",
+      "title": "Original procedural device factory",
+      "status": "open",
+      "dependencies": [
+        "B02-T05"
+      ],
+      "implementation": "Parametric rounded geometry, separate named slots, original generic phone/tablet/slab, topology/UV/LOD and visual quality.",
+      "verification": "Deterministic bytes, Khronos validation, winding/normal/dimensions, front/rear/oblique views.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B06-T02",
+      "parent": "B06",
+      "priority": "P1",
+      "title": "GLB validation and provenance",
+      "status": "open",
+      "dependencies": [
+        "B06-T01"
+      ],
+      "implementation": "Bound JSON, buffer views/accessors, images, indices, extension and URI rules; deny unsupported content before JNI; hash manifest.",
+      "verification": "Malformed lengths, huge allocations, external URI, unsupported extension, fuzz; zero native invocation on rejection.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B07-T01",
+      "parent": "B07",
+      "priority": "P2",
+      "title": "Studio IBL and compression",
+      "status": "open",
+      "dependencies": [
+        "B06-T01"
+      ],
+      "implementation": "Verify each CC0 asset and version-matched cmgen/KTX loader; measure quality/memory tradeoffs, no fixed unsupported 512KB promise.",
+      "verification": "Manifest, IBL rotation highlights, GPU memory/performance evidence.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B07-T02",
+      "parent": "B07",
+      "priority": "P2",
+      "title": "Shadows and screen color",
+      "status": "open",
+      "dependencies": [
+        "B07-T01",
+        "B04-T02"
+      ],
+      "implementation": "Verify shadow catcher, SSAO and color pipeline; choose measured screen fidelity without assuming invertible tone map.",
+      "verification": "T04 calibrated chart, transparent shadow alpha and black/white composition.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B07-T03",
+      "parent": "B07",
+      "priority": "P2",
+      "title": "DOF, adaptive AA and background",
+      "status": "open",
+      "dependencies": [
+        "B07-T02"
+      ],
+      "implementation": "Verify actual Filament DOF/AA support; local palette and gradient; quality tiers.",
+      "verification": "Focus chart, palette tests, GPU frame-time measurements.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B08-T01",
+      "parent": "B08",
+      "priority": "P0",
+      "title": "GPU-to-codec feasibility",
+      "status": "open",
+      "dependencies": [
+        "B02-T05",
+        "B04-T01"
+      ],
+      "implementation": "Test direct swapchain timestamps vs proven EGL/shared context or buffer interop; CPU reference. Verify APIs/fences; no presumed deterministic bridge.",
+      "verification": "VFX01/02 decoded identity and PTS under stalls, route-specific failure evidence; ADR only after real hardware.",
+      "owner": "agent + physical device owner",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B08-T02",
+      "parent": "B08",
+      "priority": "P0",
+      "title": "Rational Kotlin timebase and marker oracle",
+      "status": "open",
+      "dependencies": [
+        "B08-T01"
+      ],
+      "implementation": "Checked arithmetic, parity against Python; decode markers and independently demux PTS; validate associations and B-frame reordering, not sort away invalid samples.",
+      "verification": "1000 cross-language vectors, 300 frame roundtrip each rate, explicit measured timescale tolerance.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B08-T03",
+      "parent": "B08",
+      "priority": "P0",
+      "title": "Backpressure and hardware certification",
+      "status": "open",
+      "dependencies": [
+        "B08-T02"
+      ],
+      "implementation": "Drain concurrently, cancellation at all phases, bounded waits and release; log device/driver/codec/thermal/memory.",
+      "verification": "Adreno/Mali fault injection, no partial files or leaked codecs.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B09-T01",
+      "parent": "B09",
+      "priority": "P0",
+      "title": "VFR source frame provider",
+      "status": "open",
+      "dependencies": [
+        "B08-T02"
+      ],
+      "implementation": "Probe metadata, seek previous sync, decode forward, hold-last, generation rejection; verify Media3 inspector compatibility.",
+      "verification": "VFX03/T06 VFR, B-frames, rotation, non-keyframe trim and corrupt tail.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B09-T02",
+      "parent": "B09",
+      "priority": "P0",
+      "title": "External texture and transform",
+      "status": "open",
+      "dependencies": [
+        "B09-T01",
+        "B03-T03"
+      ],
+      "implementation": "Verify actual Stream APIs and sync/transform ownership; apply crop/rotation once, prove minimal copying.",
+      "verification": "Border charts, codec padding, frame identity, physical GPU lifetime.",
+      "owner": "agent + physical device owner",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B09-T03",
+      "parent": "B09",
+      "priority": "P1",
+      "title": "Preview/export clock and HDR/trim",
+      "status": "open",
+      "dependencies": [
+        "B09-T02",
+        "B05-T03"
+      ],
+      "implementation": "Separate virtual export clock from real-time preview; verify HDR-to-SDR capabilities and graceful rejection; audio policy.",
+      "verification": "Trim bounds, HDR/unsupported codec, stable exported source identities.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B10-T01",
+      "parent": "B10",
+      "priority": "P1",
+      "title": "Deterministic timeline",
+      "status": "open",
+      "dependencies": [
+        "B05-T02"
+      ],
+      "implementation": "Integer time, typed tracks, interpolation/shortest-path SLERP, duplicate timestamp policy.",
+      "verification": "T08 property tests and repeated deterministic evaluation.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B10-T02",
+      "parent": "B10",
+      "priority": "P1",
+      "title": "Timeline authoring and playhead export",
+      "status": "open",
+      "dependencies": [
+        "B10-T01",
+        "B05-T03",
+        "B04-T03"
+      ],
+      "implementation": "Accessible keyframe editing and exact playhead still; video parity depends on actual B08/B11 evidence.",
+      "verification": "Scrubbing/keyframe tests and projected landmark comparison once video available.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B11-T01",
+      "parent": "B11",
+      "priority": "P0",
+      "title": "Codec profiles",
+      "status": "open",
+      "dependencies": [
+        "B08-T03",
+        "B09-T03",
+        "B10-T01"
+      ],
+      "implementation": "Query actual capability alignment/rates/bitrates, research optional Media3 CodecDB artifact/API before pin; no silent downgrade.",
+      "verification": "Mock matrices and real device capability probes.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B11-T02",
+      "parent": "B11",
+      "priority": "P0",
+      "title": "Video export jobs and transaction",
+      "status": "open",
+      "dependencies": [
+        "B11-T01"
+      ],
+      "implementation": "Freeze scene, verify foreground service rules by SDK, bounded cancellation/drain/storage, validated temp output and recover pending rows.",
+      "verification": "T07 cancel/kill/ENOSPC/EOS, real hardware export; no corrupt visible outputs.",
+      "owner": "agent + physical device owner",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B12-T01",
+      "parent": "B12",
+      "priority": "P2",
+      "title": "Motion sensor fusion",
+      "status": "open",
+      "dependencies": [
+        "B10-T01"
+      ],
+      "implementation": "Rotation vector fallback, remap display coordinates, recenter, time-based smoothing, user motion preference; verify platform API.",
+      "verification": "T09 synthetic and physical latency/jitter, absent-sensor fallback.",
+      "owner": "agent + physical device owner",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B12-T02",
+      "parent": "B12",
+      "priority": "P2",
+      "title": "Motion recording",
+      "status": "open",
+      "dependencies": [
+        "B12-T01",
+        "B10-T02"
+      ],
+      "implementation": "Explicit user record, sensor monotonic time mapping, resample and simplify quaternion tracks.",
+      "verification": "Deterministic replay independent of live sensor.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B13-T01",
+      "parent": "B13",
+      "priority": "P1",
+      "title": "Project index and atomic autosave",
+      "status": "open",
+      "dependencies": [
+        "B05-T01",
+        "B10-T01"
+      ],
+      "implementation": "Versioned canonical JSON, Room index if justified, transactional replacement and recovery; no raw URI serialization.",
+      "verification": "Roundtrip, crash injection and consistency reconciliation.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B13-T02",
+      "parent": "B13",
+      "priority": "P1",
+      "title": "Migration and relink",
+      "status": "open",
+      "dependencies": [
+        "B13-T01"
+      ],
+      "implementation": "Preserve source, unsupported versions read-only/error, relink missing media.",
+      "verification": "Golden versions/corruption/missing media, T11.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B13-T03",
+      "parent": "B13",
+      "priority": "P1",
+      "title": "Portable archive hardening",
+      "status": "open",
+      "dependencies": [
+        "B13-T02"
+      ],
+      "implementation": "Bound streaming extraction, reject traversal/backslashes/symlinks/duplicates, hash manifest and atomic staging.",
+      "verification": "Zip slip/bomb/tamper/entry limit and cleanup tests.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B14-T01",
+      "parent": "B14",
+      "priority": "P2",
+      "title": "Multi-device and picking",
+      "status": "open",
+      "dependencies": [
+        "B06-T01",
+        "B10-T01",
+        "B03-T03"
+      ],
+      "implementation": "Resource budget, verified View.pick signature, per-screen mapping, tap vs drag.",
+      "verification": "Selection, memory cap, preview/export parity.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B14-T02",
+      "parent": "B14",
+      "priority": "P2",
+      "title": "Text and sticker layers",
+      "status": "open",
+      "dependencies": [
+        "B14-T01",
+        "B04-T03"
+      ],
+      "implementation": "Licensed fonts, layout/scale and z-order, alpha and bounded textures.",
+      "verification": "Golden aspect and preview/still/video parity.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B15-T01",
+      "parent": "B15",
+      "priority": "P1",
+      "title": "Onboarding and accessibility",
+      "status": "open",
+      "dependencies": [
+        "B07-T03",
+        "B11-T02",
+        "B13-T02"
+      ],
+      "implementation": "Original synthetic demo, actionable errors, reduced motion, localizations; measured usability targets.",
+      "verification": "TalkBack/keyboard/font scale/contrast and user pilot.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B15-T02",
+      "parent": "B15",
+      "priority": "P0",
+      "title": "Release build and signing",
+      "status": "open",
+      "dependencies": [
+        "EXTRA-T02",
+        "B01-T02"
+      ],
+      "implementation": "R8/JNI, native symbol provenance, release APK/AAB and split alignment, signed outputs with maintainer-held key.",
+      "verification": "Install signed release; native and export gates, 16K runtime and checksums.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "B15-T03",
+      "parent": "B15",
+      "priority": "P0",
+      "title": "Final hardware/offline distribution",
+      "status": "open",
+      "dependencies": [
+        "B15-T01",
+        "B15-T02",
+        "B12-T02",
+        "B14-T02",
+        "B13-T03",
+        "SEC-T01",
+        "SEC-T02",
+        "QA-T01",
+        "QA-T02",
+        "QA-T03",
+        "REL-T01"
+      ],
+      "implementation": "T01–T12 evidence, physical Adreno/Mali/low-memory and offline, licenses, optional stores separate from free release.",
+      "verification": "No open P0/P1 release blockers, maintainer-approved tag and rollback.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "QA-T01",
+      "parent": "QA",
+      "priority": "P1",
+      "title": "Visual golden harness",
+      "status": "open",
+      "dependencies": [
+        "B02-T03"
+      ],
+      "implementation": "ROI and landmarks, calibrated color and alpha metrics, GPU-specific tolerance policy.",
+      "verification": "Diffs and negative fixtures, no brittle whole-image equality.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "QA-T02",
+      "parent": "QA",
+      "priority": "P0",
+      "title": "Adversarial input corpus",
+      "status": "open",
+      "dependencies": [],
+      "implementation": "Build reusable corrupt image/GLB/video/archive fixtures as feature handlers land; resource budgets and typed errors.",
+      "verification": "Red-first per parser; no JNI/OOM/crash on rejected corpus.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "QA-T03",
+      "parent": "QA",
+      "priority": "P1",
+      "title": "Performance protocol",
+      "status": "open",
+      "dependencies": [
+        "B02-T04"
+      ],
+      "implementation": "Warmup/repeated Perfetto, PSS/native/GPU/FD, thermal state; targets are hypotheses.",
+      "verification": "CSV and traces on actual reference devices, no inferred benchmarks.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "SEC-T01",
+      "parent": "SEC",
+      "priority": "P0",
+      "title": "Supply chain and cache gate",
+      "status": "open",
+      "dependencies": [
+        "B01-T02",
+        "EXTRA-T02"
+      ],
+      "implementation": "Pinned actions, verification/lock drift, selected runtime advisories and APK permission gate.",
+      "verification": "Tampered checksum and forbidden permission negative cases.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "SEC-T02",
+      "parent": "SEC",
+      "priority": "P1",
+      "title": "Log redaction audit",
+      "status": "open",
+      "dependencies": [],
+      "implementation": "Synthetic identifiable URI/path sentinel tests; redact app logs without blindly scanning system unrelated lines.",
+      "verification": "Zero app-origin leaks; scoped log evidence.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    },
+    {
+      "id": "REL-T01",
+      "parent": "REL",
+      "priority": "P1",
+      "title": "Release gates and checkpoints",
+      "status": "open",
+      "dependencies": [],
+      "implementation": "M1–M6 evidence links, rollback and approval; never automatically sign/tag/merge.",
+      "verification": "Validate every gate, exact commit and artifact checksums.",
+      "owner": "agent",
+      "evidence": [],
+      "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
+    }
+  ],
+  "topologicalOrder": [
+    "M0-T01",
+    "B01-T01",
+    "B01-T02",
+    "B02-T01",
+    "B02-T02",
+    "B02-T03",
+    "B02-T04",
+    "EXTRA-T01",
+    "B02-T05",
+    "EXTRA-T02",
+    "B03-T01",
+    "B03-T02",
+    "B03-T03",
+    "B04-T01",
+    "B04-T02",
+    "B04-T03",
+    "B05-T01",
+    "B05-T02",
+    "B05-T03",
+    "B06-T01",
+    "B06-T02",
+    "B07-T01",
+    "B07-T02",
+    "B07-T03",
+    "B08-T01",
+    "B08-T02",
+    "B08-T03",
+    "B09-T01",
+    "B09-T02",
+    "B09-T03",
+    "B10-T01",
+    "B10-T02",
+    "B11-T01",
+    "B11-T02",
+    "B12-T01",
+    "B12-T02",
+    "B13-T01",
+    "B13-T02",
+    "B13-T03",
+    "B14-T01",
+    "B14-T02",
+    "B15-T01",
+    "B15-T02",
+    "QA-T01",
+    "QA-T02",
+    "QA-T03",
+    "SEC-T01",
+    "SEC-T02",
+    "REL-T01",
+    "B15-T03"
+  ]
+}

@@ -23,8 +23,12 @@ android {
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core-model"))
-    implementation("com.google.android.filament:filament-android:1.81.0")
-    implementation("com.google.android.filament:gltfio-android:1.81.0")
+    // SDK 37 is unavailable on the validated runner; isolated spike pin.
+    //noinspection GradleDependency
+    implementation("com.google.android.filament:filament-android:1.75.0")
+    // SDK 37 is unavailable on the validated runner; isolated spike pin.
+    //noinspection GradleDependency
+    implementation("com.google.android.filament:gltfio-android:1.75.0")
     // API 37/AGP 9 migration is blocked; keep the known-compiling baseline.
     //noinspection GradleDependency
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))

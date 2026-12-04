@@ -1,0 +1,20 @@
+# B02-T05-S01 — Host telemetry analyzer experiment
+
+This branch is based on verified renderer head 4df7df79, separate from active PixelCopy CI. It implements only the host analysis portion of B02-T05-S01. No device collection, lifecycle stress run, native leak measurement or hardware certification has occurred.
+
+## Contract
+
+Use teardown checkpoints of a single unchanged process. The CSV header is:
+
+`cycle,pid,fd_count,entity_count,native_heap_bytes,native_pss_kb,egl_kb,gl_kb,gfx_kb,graphics_summary_kb,total_pss_kb`
+
+Collect actual `/proc/self/fd`, EntityManager count, native heap and detailed `adb shell dumpsys meminfo -d PID` at the agreed phase. The parser uses the PSS column and keeps Graphics summary separate; do not sum overlapping categories. Missing GPU tracks are blank, not zero. Source: [Android dumpsys documentation](https://developer.android.com/tools/dumpsys#meminfo).
+
+Analyze post-warmup cycles 10–100 with at least five checkpoints and same PID; defaults +2 FDs and 2048 KiB graphics growth are proposed diagnostic limits, not calibrated guarantees. Report endpoints, regression slope and fitted growth, extrema, and per-metric availability. Missing values are inconclusive, positive growth is suspect, passing synthetic thresholds is not leak clearance. Native heap and total PSS remain descriptive pending device-specific calibration. Process restarts and malformed inputs invalidate the measurement. Use separate runs for surface vs asset cycles and baseline instrument overhead; preserve raw observations.
+
+```sh
+python3 -m unittest discover -s tests -p test_meminfo_slope.py -v
+python3 scripts/parse_meminfo_slope.py stress-telemetry.csv
+```
+
+Next: wire real device checkpoints after renderer scheduling and camera changes are verified. No production changes or extra emulator jobs on this isolated branch.

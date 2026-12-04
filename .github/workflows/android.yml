@@ -69,7 +69,7 @@ jobs:
       - name: Test smoke verifier before emulator
         run: |
           bash -n scripts/bounded_emulator_smoke.sh
-          /usr/bin/python3 -m unittest discover -s tests -p test_fixture_smoke.py -v
+          /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
       - name: Enable KVM
         run: |
           set -euo pipefail

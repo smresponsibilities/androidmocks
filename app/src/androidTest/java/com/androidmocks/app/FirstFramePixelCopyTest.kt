@@ -330,6 +330,96 @@ class FirstFramePixelCopyTest {
         }
     }
 
+    /**
+     * Separate opt-in stress runner. Never called by the six-test A/B pilot.
+     * Hide/show the very same SurfaceView; verify real surface teardown and redraw.
+     */
+    internal fun runSurfaceLifecycleStress() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = File(instrumentation.targetContext.cacheDir, "surface-stress")
+        check(!directory.exists() || directory.deleteRecursively())
+        check(directory.mkdirs())
+        val pid = Process.myPid()
+        val started = SystemClock.elapsedRealtime()
+        var baselineEntities = -1
+        instrumentation.runOnMainSync { baselineEntities = EntityManager.get().entityCount }
+        check(baselineEntities >= 0)
+
+        fun recordMeminfo(cycle: Int) {
+            val descriptor = instrumentation.uiAutomation.executeShellCommand("dumpsys meminfo -d $pid")
+            val raw = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
+                stream.reader(Charsets.UTF_8).readText()
+            }
+            check(raw.isNotBlank())
+            File(directory, "meminfo-$cycle.txt").writeText(raw)
+        }
+
+        ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+            val original = verifyBuffer(scenario, 0)
+            val viewport = original.view as FixtureViewport
+            var previousFrame = awaitIdle(scenario, 0)
+            for (cycle in 1..100) {
+                val cycleStart = SystemClock.elapsedRealtime()
+                check(cycleStart - started < 600_000L) { "Surface stress exceeded overall time budget" }
+                var activeEntities = -1
+                scenario.onActivity { activity ->
+                    check(descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single() === viewport)
+                    check(viewport.holder.surface.isValid)
+                    activeEntities = EntityManager.get().entityCount
+                    check(activeEntities > baselineEntities)
+                    viewport.visibility = View.GONE
+                }
+
+                // The callback must have destroyed the old native session. Merely pausing
+                // rendering or recreating an Activity does not qualify as a surface cycle.
+                val deadline = SystemClock.elapsedRealtime() + 15_000L
+                var entities = -1
+                var destroyed = false
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity {
+                        entities = EntityManager.get().entityCount
+                        destroyed = !viewport.holder.surface.isValid && !viewport.redrawPending
+                    }
+                    if (destroyed && entities == baselineEntities) break
+                    SystemClock.sleep(100)
+                }
+                check(destroyed && entities == baselineEntities) {
+                    "Surface did not tear down in cycle $cycle: destroyed=$destroyed entities=$entities baseline=$baselineEntities"
+                }
+                instrumentation.waitForIdleSync()
+                SystemClock.sleep(500)
+                scenario.onActivity {
+                    check(!viewport.holder.surface.isValid && !viewport.redrawPending)
+                    entities = EntityManager.get().entityCount
+                    check(entities == baselineEntities)
+                }
+                check(Process.myPid() == pid)
+                val fds = requireNotNull(File("/proc/self/fd").list()).size
+                val heap = Debug.getNativeHeapAllocatedSize()
+                File(directory, "meta-$cycle.txt").writeText("$cycle,$pid,$fds,$entities,$heap,$activeEntities\n")
+                File(directory, "fd-$cycle.txt").writeText(descriptorClasses())
+                recordMeminfo(cycle)
+
+                scenario.onActivity { viewport.visibility = View.VISIBLE }
+                previousFrame = awaitIdle(scenario, previousFrame)
+                val returned = verifyBuffer(scenario, cycle) {
+                    it in original.span * 0.95..original.span * 1.05
+                }
+                check(returned.view === viewport) { "Surface cycle replaced the viewport" }
+                check(Process.myPid() == pid)
+                val elapsed = SystemClock.elapsedRealtime() - cycleStart
+                File(directory, "timing-$cycle.txt").writeText("$cycle,$elapsed\n")
+                Log.i("AndroidMocksSurfaceStress", "cycle=$cycle elapsedMs=$elapsed fd=$fds entities=$entities")
+            }
+        }
+        instrumentation.waitForIdleSync()
+        instrumentation.runOnMainSync {
+            check(EntityManager.get().entityCount == baselineEntities)
+        }
+        check(Process.myPid() == pid)
+        File(directory, "completed.txt").writeText("100,$pid\n")
+    }
+
     @Test fun multiPointerDispatchHandsOffWithoutJumpAndCancels() {
         ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
             val original = verifyBuffer(scenario, 1)

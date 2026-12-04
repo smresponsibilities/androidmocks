@@ -1,0 +1,9 @@
+# B02-T05-S02 staged surface lifecycle experiment
+
+This is test-only preparation; do not activate before review of both 1.81.0 short-pilot artifacts. The existing six-test class selection is unchanged. A separate explicit instrumentation class performs 100 real hide/show SurfaceView cycles in one FixtureActivity and process. Each cycle requires the same viewport object, actual invalid surface and zero pending redraw after hiding, return of the global entity count to its pre-activity baseline, 500ms settle, same-PID scalar/class FD and native heap observations, detailed meminfo, then a new accepted frame with valid four-quadrant PixelCopy and restored geometry after showing. Per-cycle timings and a completion marker are emitted; failures do not become successful partial runs. No forced GC. Individual waits and a 600s outer budget are bounded; any host launcher must separately enforce a process timeout and preserve partial artifacts.
+
+After short-pilot review, select the test explicitly with:
+```sh
+adb shell am instrument -w -r -e class com.androidmocks.app.SurfaceLifecycleStressTest com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+Export all 100 meta, fd, meminfo, and timing files plus completed.txt via run-as from cache/surface-stress; require exact completion marker, same PID, successful instrumentation, fresh crash checks and actual host analyzer results. Existing join supports `--end 100 --warmup 10`; for certification use a strict contiguous sample check and explicit calibrated thresholds. Host CI activation, export wrapper, target compilation and execution are pending. This test recreates the whole native session through the real SurfaceView path; it is not an independent 50-asset reload stress on a retained engine. That requires separately reviewed asset lifecycle ownership; no physical Adreno/Mali or GPU-counter proof. No change to production renderer or existing pilot.

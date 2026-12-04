@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - name: Verify wrapper and JDK
         run: |
-          echo "b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          echo "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
       - name: Locate Android SDK tools
@@ -32,7 +32,7 @@ jobs:
             echo "$SDK/$dir" >> "$GITHUB_PATH"
           done
       - name: SDK
-        run: sdkmanager "platforms;android-37" "build-tools;36.0.0" "platform-tools"
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools"
       - name: Restore Gradle dependency cache
         uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
         with:
@@ -46,7 +46,7 @@ jobs:
       - name: Audit packaged permissions
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" | tee permissions.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" | tee permissions.txt
           if grep -E 'android.permission.(INTERNET|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|MANAGE_EXTERNAL_STORAGE)' permissions.txt; then
             echo "::error::Unexpected network or broad media permission"
             exit 1
@@ -59,8 +59,8 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
       - name: Emulator image
         run: |
-          sdkmanager "emulator" "system-images;android-37;google_apis;x86_64"
-          echo no | avdmanager create avd --force --name mocks-ci --package "system-images;android-37;google_apis;x86_64"
+          sdkmanager "emulator" "system-images;android-36;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name mocks-ci --package "system-images;android-36;google_apis;x86_64"
       - name: Install and launch twice
         shell: bash
         run: |

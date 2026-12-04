@@ -9,3 +9,5 @@ Emulator CI retains both foundation launches, then opens and closes the actual 3
 ## SDK compatibility recovery
 
 Run 47339647634 failed at checkDebugAarMetadata: both Filament 1.81.0 artifacts require compileSdk 37. Upstream Android build.gradle at tags v1.76.0 through v1.80.0 also uses SDK 37; v1.75.0 uses SDK 34 and minSdk 21. Verify the actual published artifacts in CI; upstream config alone is not proof of AAR compatibility. Retain SDK 36, strict lint, the AAR check, and all emulator gates. Two local GradleDependency exceptions pin the spike pair, not a production endorsement. The needed surface release fix in v1.81.0 is a known reason to revisit this choice before production. Core Java APIs used by the spike were cross-checked at v1.75.0. No physical GPU or lifetime clearance.
+
+Run 47341787793 compiled the native renderer on both API matrix jobs but strict lint rejected the nonstandard View constructor (ViewConstructor). Use a standard Context constructor with a separately installed status listener before attaching the view; clear listener on disposal. No lint exception. Actual native pixels remain unverified.

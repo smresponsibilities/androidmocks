@@ -30,8 +30,8 @@ import kotlin.math.sin
 /** All native resources are confined to the main thread and to one surface lifetime. */
 internal class FixtureViewport(
     context: Context,
-    private val status: (Int) -> Unit,
 ) : SurfaceView(context), SurfaceHolder.Callback {
+    var statusListener: ((Int) -> Unit)? = null
     private var session: RenderSession? = null
     private var active = false
     private var disposed = false
@@ -53,7 +53,7 @@ internal class FixtureViewport(
                 current.cameraPose(yaw, pitch, distance, w, h)
                 if (current.render(nanos) && !ready) {
                     ready = true
-                    status(R.string.fixture_ready)
+                    statusListener?.invoke(R.string.fixture_ready)
                     Log.i(TAG, "Rendered original GLB fixture")
                 }
                 schedule()
@@ -88,7 +88,7 @@ internal class FixtureViewport(
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (disposed) return
         release()
-        status(R.string.fixture_waiting)
+        statusListener?.invoke(R.string.fixture_waiting)
         try {
             Filament.init()
             Gltfio.init()
@@ -161,13 +161,14 @@ internal class FixtureViewport(
         disposed = true
         active = false
         holder.removeCallback(this)
+        statusListener = null
         release()
     }
 
     private fun fail(error: Throwable) {
         Log.e(TAG, "Fixture renderer failed", error)
         release()
-        status(R.string.fixture_error)
+        statusListener?.invoke(R.string.fixture_error)
     }
 
     private fun release() {

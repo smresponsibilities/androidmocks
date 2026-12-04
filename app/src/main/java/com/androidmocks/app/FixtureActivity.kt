@@ -22,7 +22,9 @@ class FixtureActivity : Activity() {
             accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val help = TextView(this).apply { setText(R.string.fixture_help) }
-        viewport = FixtureViewport(this) { status.setText(it) }
+        viewport = FixtureViewport(this).apply {
+            statusListener = { status.setText(it) }
+        }
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun control(label: Int, action: () -> Unit) {
             controls.addView(Button(this).apply {

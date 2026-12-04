@@ -1237,3 +1237,7 @@ Exact head 4df7df79 passed [Android matrix 47364657671](https://github.com/smres
 ## Handoff checkpoint — scheduler regression
 
 See [HANDOFF](HANDOFF.md) for exact refs, failure archive hash and next execution steps. PixelCopy passed at 9255d815; demand scheduler fd661924 passed API26 but API36 failed after exhausting 120 attempts; camera candidate stays isolated. Host telemetry parser passes synthetic tests only. JSON ledger updated to reflect partial status.
+
+## Verified checkpoint — FD attribution and platform camera
+
+See [HANDOFF](HANDOFF.md) and the authoritative JSON ledger. API26/36 each passed six instrumentation tests at 4ba984a, including rotation and multi-pointer dispatch. Both independently checksum-verified telemetry archives report persistent fixture FD growth despite flat collector control. SDK37/AAR compatibility probe runs only on isolated audit branch. Stress and physical gates remain blocked; no leak clearance.

@@ -251,7 +251,7 @@ private class RenderSession private constructor(private val engine: Engine) {
         val radius = distance / minOf(1.0, aspect / 0.55)
         lens.setProjection(45.0, aspect, 0.01, 10.0, Camera.Fov.VERTICAL)
         lens.lookAt(radius * sin(yaw) * cos(pitch), radius * sin(pitch),
-            radius * cos(yaw) * cos(pitch), 0.0, 0.0, 0.0)
+            radius * cos(yaw) * cos(pitch), 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
     }
 
     fun render(nanos: Long): Boolean {

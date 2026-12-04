@@ -21,3 +21,7 @@ Default tolerance is zero. A justified explicit timestamp quantization tolerance
 ## Remaining experiments
 
 Actual synthetic video generation and pixel-marker extraction, encoder timing bridge, color and transform correctness, muxing, cancellation, and physical Adreno/Mali tests are separate. No route is accepted and no B08 gate is closed by these unit tests. Audio, variable playback speed, looping, signed media timestamps and project editing are outside this bounded M0 tool. Rollback: remove this script, its tests and this document.
+
+## Software H.264 roundtrip experiment
+
+Run `python3 -m scripts.video_marker_roundtrip --output /tmp/new-video-oracle` with FFmpeg and ffprobe installed (output directory must not exist). Encode synthetic grayscale frames using libx264, then independently recover frame identities and source-sample identities from decoded pixels using CRC-protected binary cells. Read actual frame PTS and stream time base using [ffprobe](https://ffmpeg.org/ffprobe.html), not the encoder input table. Require exact oracle matches at 30 fps and 30000/1001 fps, including observed B-frames for the fractional-rate test. The fixture marks irregular source sample identities but is not a decoded VFR source. This experiment only tests a host software encoder/decoder and the measurement method; Android MediaCodec, Filament, real source VFR decode, and physical GPU gates remain open. CI uses the runner-provided FFmpeg build and prints its version; encoded bytes are not asserted reproducible across versions.

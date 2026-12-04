@@ -1,0 +1,31 @@
+name: Software video oracle
+on:
+  pull_request:
+    paths:
+      - 'scripts/video_*'
+      - 'tests/test_video_*'
+      - '.github/workflows/video-oracle.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/video_*'
+      - 'tests/test_video_*'
+      - '.github/workflows/video-oracle.yml'
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Confirm runner software
+        run: |
+          ffmpeg -version
+          ffprobe -version
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -p 'test_video_*.py' -v
+      - name: Real software codec roundtrip
+        run: python3 -m scripts.video_marker_roundtrip --output "$RUNNER_TEMP/video-oracle"

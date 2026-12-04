@@ -1229,3 +1229,7 @@ The supplied expanded review is normalized below. Parent tickets are completion 
 - Gate: T01–T12 evidence, no automatic tag.
 - Depends: B15-T01, B15-T02, B12-T02, B14-T02, B13-T03, SEC-T01, SEC-T02, QA-T01, QA-T02, QA-T03, REL-T01.
 - Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+## Verified checkpoint: native ownership
+
+Exact head 4df7df79 passed [Android matrix 47364657671](https://github.com/smresponsibilities/androidmocks/actions/runs/47364657671) including target JVM ownership tests, strict lint, both native screenshot smoke jobs, four first-attempt captures, and binary alignment. B02-T02 and B02-T02-S02 completed at emulator/JVM scope; native hardware stress remains B02-T05. PixelCopy experiment 9255d815 is partial until actual instrumentation passes; no display presentation guarantee inferred from buffer copies. The JSON ledger is authoritative.

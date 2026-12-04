@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "External review Parts 1–3, reconciled 2026-12-04",
-  "baseline": "008de6e4a6aefad3abd14771cf37a711649cd475",
+  "baseline": "4df7df79a9e7631e9a4728da7c3af34f119230a5",
   "tickets": [
     {
       "id": "M0-T01",
@@ -67,16 +67,17 @@
       "parent": "B02",
       "priority": "P0",
       "title": "Native teardown and partial initialization",
-      "status": "partial",
+      "status": "verified-done",
       "dependencies": [
         "B02-T01",
         "B02-T02-S02"
       ],
       "implementation": "Model resource dependency order from tagged source; inject each allocation/cleanup failure, preserve original exception and never continue unsafe JNI calls after uncertain destruction.",
-      "verification": "Owner-thread tests, fault injection, native stress; no blanket Throwable swallowing or duplicate camera destruction.",
+      "verification": "Tagged native API review, ownership fault tests and emulator integration verified at 4df7df79. Physical certification remains B02-T05, not implied.",
       "owner": "agent",
       "evidence": [
-        "https://github.com/google/filament/blob/v1.75.0/filament/src/components/CameraManager.cpp#L53-L106"
+        "https://github.com/google/filament/blob/v1.75.0/filament/src/components/CameraManager.cpp#L53-L106",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47364657671"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -873,14 +874,16 @@
       "parent": "B02-T02",
       "title": "Fail-closed native session ownership",
       "priority": "P0",
-      "status": "open",
+      "status": "verified-done",
       "dependencies": [
         "B02-T02-S01"
       ],
       "implementation": "Explicit initialization/ready/closing/closed/fatal state; null before destroy, preserve original failure, abort unsafe JNI sequence on teardown failure; no automatic replacement after uncertain cleanup. Test partial-init and close faults. Separate surface lifetime only after measured decision.",
-      "verification": "Every successful allocation has a tested cleanup path, repeated close no-op, failed flush halts JNI, API26/36 smoke.",
+      "verification": "Exact head 4df7df79: target JVM fault suite, strict lint, API26/36 real renderer smoke and four first-capture pixel checks passed. Native fault injection beyond JVM and physical stress tracked under B02-T05.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47364657671"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -888,14 +891,16 @@
       "parent": "B02-T03",
       "title": "Generation-aware first buffer readiness",
       "priority": "P1",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B02-T02"
       ],
       "implementation": "Rename submit signal; instrument PixelCopy correct quadrants and time bounded observable buffer checks; investigate layer-specific SurfaceFlinger timestamps and distinguish stale/unavailable stats. No guaranteed latch from one vsync.",
-      "verification": "Per-generation timestamps, correct pixel assertions, API26/36 display captures; record unavailable stats rather than false pass.",
+      "verification": "PixelCopy test implementation pushed, CI 47365720279 not yet verified. Display readiness and strict first-capture certification still open.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/9255d81564c069917357a338656bb1d00fd65215"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {

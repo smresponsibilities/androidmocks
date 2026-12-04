@@ -1,6 +1,7 @@
 """Check the real emulator screen, not renderer status alone."""
 import re
 import sys
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
@@ -14,9 +15,58 @@ def tap(path):
     raise ValueError("Open 3D fixture button not visible")
 
 
-def pixels(path):
+def bounds(node):
+    value = node.get("bounds", "")
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", value)
+    if not match:
+        raise ValueError(f"Malformed node bounds: {value!r}")
+    x0, y0, x1, y1 = map(int, match.groups())
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError("Empty node bounds")
+    return x0, y0, x1, y1
+
+
+def viewport_bounds(path):
+    nodes = [n for n in ET.parse(path).iter("node")
+             if n.get("package") == "com.androidmocks.app"
+             and n.get("content-desc") == "Interactive synthetic 3D device"]
+    if len(nodes) != 1:
+        raise ValueError(f"Expected exactly one fixture viewport, found {len(nodes)}")
+    return bounds(nodes[0])
+
+
+def ready(path):
+    viewport_bounds(path)
+    if not any(n.get("package") == "com.androidmocks.app"
+               and n.get("text") == "3D frame rendered"
+               for n in ET.parse(path).iter("node")):
+        raise ValueError("Fixture has not submitted a frame")
+
+
+# Fresh isolated AVD, intentionally fail on guest native or Java crash, not
+# merely the AndroidRuntime Java exception header. Avoid bare SIGSEGV mentions
+# from normal diagnostics (e.g. installed signal handlers).
+CRASH = re.compile(
+    r"FATAL EXCEPTION|Fatal signal\s+\d+|"
+    r"signal\s+(?:6|7|11)\s+\(SIG(?:ABRT|BUS|SEGV)\)|"
+    r"Abort message:|\bbacktrace:\s*$", re.MULTILINE | re.IGNORECASE
+)
+
+
+def crashes(path):
+    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        if CRASH.search(line):
+            raise ValueError(f"Crash evidence in {path}: {line}")
+
+
+def pixels(path, hierarchy):
     from PIL import Image
-    img = Image.open(path).convert("RGB")
+    with Image.open(path) as source:
+        img = source.convert("RGB")
+    x0, y0, x1, y1 = viewport_bounds(hierarchy)
+    if x1 > img.width or y1 > img.height:
+        raise ValueError(f"Viewport bounds exceed screenshot: {(x0, y0, x1, y1)}")
+    img = img.crop((x0, y0, x1, y1))
     groups = {name: [0, 0, 0] for name in ("red", "green", "blue", "yellow")}
     for y in range(img.height):
         for x in range(img.width):
@@ -46,4 +96,4 @@ def pixels(path):
 
 
 if __name__ == "__main__":
-    {"tap": tap, "pixels": pixels}[sys.argv[1]](sys.argv[2])
+    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels}[sys.argv[1]](*sys.argv[2:])

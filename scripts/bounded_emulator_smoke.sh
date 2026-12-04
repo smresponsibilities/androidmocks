@@ -59,11 +59,7 @@ grep -q '^Success' "$out/install.txt"
 # Fresh, isolated AVD: read the crash buffer rather than requiring a
 # clear operation on the main log buffer (fails on API 26).
 adb_cmd logcat -b crash -d -v brief > "$out/crashes-before.txt"
-if grep -q 'FATAL EXCEPTION' "$out/crashes-before.txt"; then
-  cat "$out/crashes-before.txt"
-  echo "Unexpected fatal exception before launch"
-  exit 1
-fi
+python3 scripts/fixture_smoke.py crashes "$out/crashes-before.txt"
 for attempt in 1 2; do
   echo "Launch $attempt"
   adb_cmd shell am force-stop com.androidmocks.app
@@ -86,18 +82,20 @@ for attempt in 1 2; do
 done
 # Test actual native rendering on the same installed APK, including teardown/re-entry.
 for attempt in 1 2; do
+  adb_cmd shell rm -f /sdcard/mocks-window.xml
   adb_cmd shell uiautomator dump /sdcard/mocks-window.xml
-  adb_cmd shell cat /sdcard/mocks-window.xml > "$out/fixture-entry.xml"
-  read -r x y < <(python3 scripts/fixture_smoke.py tap "$out/fixture-entry.xml")
+  adb_cmd shell cat /sdcard/mocks-window.xml > "$out/fixture-entry-$attempt.xml"
+  read -r x y < <(python3 scripts/fixture_smoke.py tap "$out/fixture-entry-$attempt.xml")
   echo "Opening fixture $attempt at $x,$y"
   adb_cmd shell input tap "$x" "$y"
   ready=0
   for poll in {1..10}; do
     kill -0 "$emu_pid" || { echo "::error::Emulator exited before rendering proof"; exit 1; }
     adb_cmd shell pidof com.androidmocks.app
-    adb_cmd shell uiautomator dump /sdcard/mocks-window.xml
-    adb_cmd shell cat /sdcard/mocks-window.xml > "$out/fixture-window-$attempt.xml"
-    if grep -Fq '3D frame rendered' "$out/fixture-window-$attempt.xml"; then
+    adb_cmd shell rm -f /sdcard/mocks-window.xml
+    if adb_cmd shell uiautomator dump /sdcard/mocks-window.xml &&
+       adb_cmd shell cat /sdcard/mocks-window.xml > "$out/fixture-window-$attempt.xml" &&
+       python3 scripts/fixture_smoke.py ready "$out/fixture-window-$attempt.xml"; then
       ready=1
       break
     fi
@@ -110,8 +108,9 @@ for attempt in 1 2; do
     kill -0 "$emu_pid" || { echo "::error::Emulator exited during fixture rendering"; exit 1; }
     adb_cmd shell rm -f /sdcard/mocks-fixture.png
     if adb_cmd shell screencap -p /sdcard/mocks-fixture.png &&
-       adb_cmd pull /sdcard/mocks-fixture.png "$out/fixture-$attempt.png" &&
-       /usr/bin/python3 scripts/fixture_smoke.py pixels "$out/fixture-$attempt.png"; then
+       adb_cmd pull /sdcard/mocks-fixture.png "$out/fixture-$attempt-capture-$capture.png" &&
+       /usr/bin/python3 scripts/fixture_smoke.py pixels "$out/fixture-$attempt-capture-$capture.png" "$out/fixture-window-$attempt.xml"; then
+      echo "Verified fixture $attempt on capture $capture"
       capture_ok=1
       break
     fi
@@ -121,9 +120,28 @@ for attempt in 1 2; do
   kill -0 "$emu_pid"
   adb_cmd shell pidof com.androidmocks.app
   adb_cmd shell input keyevent 4
-  sleep 2
-  kill -0 "$emu_pid"
+  returned=0
+  for poll in {1..5}; do
+    kill -0 "$emu_pid"
+    adb_cmd shell pidof com.androidmocks.app
+    adb_cmd shell rm -f /sdcard/mocks-window.xml
+    if adb_cmd shell uiautomator dump /sdcard/mocks-window.xml &&
+       adb_cmd shell cat /sdcard/mocks-window.xml > "$out/return-$attempt.xml" &&
+       python3 scripts/fixture_smoke.py tap "$out/return-$attempt.xml" > /dev/null; then
+      returned=1
+      break
+    fi
+    sleep 2
+  done
+  [[ "$returned" == 1 ]]
+  adb_cmd logcat -b crash -d -v brief > "$out/crashes-after-$attempt.txt"
+  python3 scripts/fixture_smoke.py crashes "$out/crashes-after-$attempt.txt"
 done
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
-if grep -q 'FATAL EXCEPTION' "$out/crashes.txt"; then cat "$out/crashes.txt"; exit 1; fi
+python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
+# Retain conservative detection on the fresh isolated guest, including native
+# fatal messages that may not have reached the crash buffer yet.
+python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
+kill -0 "$emu_pid"
+adb_cmd shell pidof com.androidmocks.app
 echo "PASS: API $api APK installed and launched twice with expected UI"

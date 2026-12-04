@@ -66,6 +66,10 @@ jobs:
           mkdir -p evidence
           dpkg-query -W python3-pil libpulse0 | tee evidence/host-packages.txt
           ldconfig -p | grep -F 'libpulse.so.0'
+      - name: Test smoke verifier before emulator
+        run: |
+          bash -n scripts/bounded_emulator_smoke.sh
+          /usr/bin/python3 -m unittest discover -s tests -p test_fixture_smoke.py -v
       - name: Enable KVM
         run: |
           set -euo pipefail

@@ -1,6 +1,7 @@
 package com.androidmocks.app
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.MotionEvent
@@ -57,7 +58,9 @@ internal class FixtureViewport(
             try {
                 current.cameraPose(yaw, pitch, distance, w, h)
                 val accepted = current.render(nanos)
-                redraw.record(accepted)
+                val now = SystemClock.elapsedRealtimeNanos()
+                redraw.record(accepted, now)
+                if (accepted) Log.i(TAG, "Static redraw ${redraw.diagnostics(now)}")
                 if (accepted) {
                     submittedFrameCount++
                     if (!ready) {
@@ -68,6 +71,7 @@ internal class FixtureViewport(
                 }
                 schedule()
             } catch (e: RuntimeException) {
+                Log.e(TAG, "Redraw active=$active disposed=$disposed ready=$ready size=${w}x$h surfaceValid=${holder.surface.isValid} ${redraw.diagnostics(SystemClock.elapsedRealtimeNanos())}")
                 fail(e)
             }
         }

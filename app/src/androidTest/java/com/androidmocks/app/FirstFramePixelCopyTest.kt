@@ -33,7 +33,8 @@ class FirstFramePixelCopyTest {
         }
     }
 
-    private data class Observation(val code: Int, val valid: Boolean, val details: String)
+    private data class Observation(val code: Int, val valid: Boolean, val details: String, val span: Double = 0.0)
+    private data class Buffer(val view: SurfaceView, val span: Double)
 
     private fun classify(bitmap: Bitmap): Observation {
         val groups = Array(4) { LongArray(3) }
@@ -63,11 +64,16 @@ class FirstFramePixelCopyTest {
         if (groups.any { it[0] < minimum }) return Observation(PixelCopy.SUCCESS, false, details)
         val x = groups.map { it[1].toDouble() / it[0] }
         val y = groups.map { it[2].toDouble() / it[0] }
+        val span = (x[1] - x[0] + x[3] - x[2] + y[2] - y[0] + y[3] - y[1]) / 4.0
         return Observation(PixelCopy.SUCCESS,
-            x[0] < x[1] && x[2] < x[3] && y[0] < y[2] && y[1] < y[3], details)
+            x[0] < x[1] && x[2] < x[3] && y[0] < y[2] && y[1] < y[3], details, span)
     }
 
-    private fun verifyBuffer(scenario: ActivityScenario<FixtureActivity>, generation: Int): SurfaceView {
+    private fun verifyBuffer(
+        scenario: ActivityScenario<FixtureActivity>,
+        generation: Int,
+        expectedSpan: (Double) -> Boolean = { true },
+    ): Buffer {
         val start = SystemClock.elapsedRealtime()
         val deadline = start + 15_000
         var attempt = 0
@@ -119,9 +125,9 @@ class FirstFramePixelCopyTest {
                 val current = requireNotNull(copiedView.get())
                 if (previousView != null) assertTrue("Surface replaced during observation", previousView === current)
                 previousView = current
-                last = "code=${observation.code} valid=${observation.valid} ${observation.details}"
+                last = "code=${observation.code} valid=${observation.valid} span=${observation.span} ${observation.details}"
                 Log.i("AndroidMocksPixelCopy", "generation=$generation attempt=$attempt elapsedMs=${SystemClock.elapsedRealtime() - start} $last")
-                if (observation.valid) return current
+                if (observation.valid && expectedSpan(observation.span)) return Buffer(current, observation.span)
                 assertTrue("Unrecoverable PixelCopy error: $last",
                     observation.code == PixelCopy.SUCCESS ||
                         observation.code == PixelCopy.ERROR_SOURCE_NO_DATA ||
@@ -137,7 +143,7 @@ class FirstFramePixelCopyTest {
             val first = verifyBuffer(scenario, 1)
             scenario.recreate()
             val second = verifyBuffer(scenario, 2)
-            assertNotSame("Recreated activity must have a different viewport", first, second)
+            assertNotSame("Recreated activity must have a different viewport", first.view, second.view)
         }
     }
 
@@ -168,18 +174,20 @@ class FirstFramePixelCopyTest {
 
     @Test fun staticViewportIdlesAndRedrawsForZoomAndReset() {
         ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
-            verifyBuffer(scenario, 1)
+            val original = verifyBuffer(scenario, 1)
             val initial = awaitIdle(scenario, 0)
             scenario.onActivity { activity ->
                 descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single().zoom(0.85)
             }
             val zoomed = awaitIdle(scenario, initial)
-            verifyBuffer(scenario, 2)
+            val enlarged = verifyBuffer(scenario, 2) { it > original.span * 1.08 }
+            assertTrue("Zoom replaced the viewport", enlarged.view === original.view)
             scenario.onActivity { activity ->
                 descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single().reset()
             }
             awaitIdle(scenario, zoomed)
-            verifyBuffer(scenario, 3)
+            val restored = verifyBuffer(scenario, 3) { it in original.span * 0.95..original.span * 1.05 }
+            assertTrue("Reset replaced the viewport", restored.view === original.view)
         }
     }
 }

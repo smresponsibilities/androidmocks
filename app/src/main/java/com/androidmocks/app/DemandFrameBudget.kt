@@ -1,38 +1,54 @@
 package com.androidmocks.app
 
-/**
- * Finite redraw budget for the static fixture. Four accepted frames are a
- * conservative experiment, not a general temporal-AA convergence guarantee.
- * All operations run on the viewport owner thread.
- */
+/** One submitted frame per static change; presentation is verified independently. Owner thread only. */
 internal class DemandFrameBudget(
-    private val acceptedPerChange: Int = 4,
     private val maxAttempts: Int = 120,
+    private val maxElapsedNanos: Long = 3_000_000_000L,
 ) {
     init {
-        require(acceptedPerChange > 0 && maxAttempts >= acceptedPerChange)
+        require(maxAttempts > 0 && maxElapsedNanos > 0)
     }
 
-    private var remaining = 0
+    var generation = 0L
+        private set
+    var pending = false
+        private set
     private var attempts = 0
-    val pending: Boolean get() = remaining > 0
+    private var accepted = 0
+    private var startNanos: Long? = null
+    private var lastProgressNanos: Long? = null
 
     fun invalidate() {
-        remaining = acceptedPerChange
+        generation++
+        pending = true
         attempts = 0
+        accepted = 0
+        startNanos = null
+        lastProgressNanos = null
     }
 
     fun clear() {
-        remaining = 0
-        attempts = 0
+        pending = false
     }
 
-    fun record(accepted: Boolean) {
+    fun record(submitted: Boolean, nowNanos: Long) {
         check(pending) { "No redraw requested" }
+        val start = startNanos ?: nowNanos.also { startNanos = it }
         attempts++
-        if (accepted) remaining--
-        check(!pending || attempts < maxAttempts) {
-            "Static fixture did not finish redraw within $maxAttempts frame attempts"
+        if (submitted) {
+            accepted++
+            lastProgressNanos = nowNanos
+            pending = false
         }
+        check(!pending || (attempts < maxAttempts && nowNanos - start < maxElapsedNanos)) {
+            "Static fixture redraw exhausted: ${diagnostics(nowNanos)}"
+        }
+    }
+
+    fun diagnostics(nowNanos: Long): String {
+        val elapsedMs = (nowNanos - (startNanos ?: nowNanos)) / 1_000_000
+        val progress = lastProgressNanos?.let { (it - (startNanos ?: it)) / 1_000_000 }
+        return "generation=$generation attempts=$attempts accepted=$accepted " +
+            "skipped=${attempts - accepted} elapsedMs=$elapsedMs lastProgressMs=$progress pending=$pending"
     }
 }

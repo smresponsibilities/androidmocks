@@ -6,8 +6,7 @@ plugins {
 }
 allprojects {
     dependencyLocking { lockAllConfigurations() }
-    configurations.configureEach {
-        resolutionStrategy.failOnDynamicVersions()
-        resolutionStrategy.failOnChangingVersions()
-    }
+    // Gradle locking and failOnDynamicVersions/failOnChangingVersions
+    // are mutually exclusive. Direct dependencies remain version-pinned;
+    // reviewed lockfiles and dependency verification are the B01 exit gate.
 }

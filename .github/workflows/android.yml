@@ -12,7 +12,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -117,7 +117,7 @@ jobs:
           emulator -list-avds | grep -Fx "mocks-ci-$API"
           emulator -accel-check | tee evidence/acceleration.txt
       - name: Install and launch twice
-        timeout-minutes: 22
+        timeout-minutes: 32
         env:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_GPU: swangle

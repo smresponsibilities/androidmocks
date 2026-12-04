@@ -198,6 +198,37 @@ for stage in engine swapchain; do
   grep -q '^INSTRUMENTATION_CODE: -1' "$out/$stage-instrumentation.txt"
   python3 -m scripts.analyze_native_stage "$out/native-stage/$stage" "$stage" | tee "$out/native-stage/$stage/report.txt"
 done
+# Preserve every completed or partial probe independently; do not turn failures into passes.
+probe_failed=0
+for spec in engine:engine eglReused:egl_reused eglJoined:egl_joined eglRelease:egl_release enginePlateau:engine_plateau; do
+  method="${spec%%:*}"
+  mode="${spec#*:}"
+  dest="$out/pipe-discrimination/$mode"
+  mkdir -p "$dest"
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell run-as com.androidmocks.app rm -rf cache/pipe-discrimination
+  rc=0
+  timeout -k 5s 90s adb -s "$serial" shell am instrument -w -r \
+    -e class "com.androidmocks.app.EnginePipeDiscriminationTest#$method" \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$dest/instrumentation.txt" || rc=$?
+  if [[ "$rc" != 0 ]]; then
+    adb_cmd shell am force-stop com.androidmocks.app
+  fi
+  for name in samples.csv completed.txt; do
+    if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/pipe-discrimination/$name" > "$dest/$name"; then
+      probe_failed=1
+    fi
+  done
+  if [[ "$rc" != 0 ]] || ! grep -Eq '^OK \(1 test\)' "$dest/instrumentation.txt" ||
+     ! grep -q '^INSTRUMENTATION_CODE: -1' "$dest/instrumentation.txt"; then
+    probe_failed=1
+  fi
+  if ! python3 -m scripts.analyze_pipe_discrimination "$dest" "$mode" | tee "$dest/analysis.txt"; then
+    probe_failed=1
+  fi
+  kill -0 "$emu_pid"
+done
+[[ "$probe_failed" == 0 ]]
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"

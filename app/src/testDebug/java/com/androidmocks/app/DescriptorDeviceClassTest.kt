@@ -25,6 +25,18 @@ class DescriptorDeviceClassTest {
         cases.forEach { (target, label) -> assertEquals(label, classifyDeviceTarget(target)) }
     }
 
+    @Test fun pipeSplitPreservesAggregateAndRejectsUnknown() {
+        val cases = mapOf("/dev/goldfish_pipe" to "pipe_goldfish",
+            "/dev/goldfish_pipe_dprctd (deleted)" to "pipe_goldfish_dprctd",
+            "/dev/qemu_pipe" to "pipe_qemu")
+        cases.forEach { (target, label) ->
+            assertEquals("emulator_pipe", classifyDeviceTarget(target))
+            assertEquals(label, classifyEmulatorPipeTarget(target))
+        }
+        assertEquals(null, classifyEmulatorPipeTarget("/dev/private/path"))
+        assertEquals(null, classifyEmulatorPipeTarget("/dev/goldfish_pipe_extra"))
+    }
+
     @Test fun rejectsNonDeviceTargets() {
         assertThrows(IllegalArgumentException::class.java) { classifyDeviceTarget("/data/private") }
     }

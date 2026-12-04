@@ -21,3 +21,11 @@ internal fun classifyDeviceTarget(rawTarget: String): String {
         else -> "other_device"
     }
 }
+
+/** Separate fixed buckets; the existing aggregate classifier remains unchanged. */
+internal fun classifyEmulatorPipeTarget(target: String): String? = when (target.removeSuffix(" (deleted)")) {
+    "/dev/goldfish_pipe" -> "pipe_goldfish"
+    "/dev/goldfish_pipe_dprctd" -> "pipe_goldfish_dprctd"
+    "/dev/qemu_pipe" -> "pipe_qemu"
+    else -> null
+}

@@ -31,15 +31,15 @@ jobs:
           "$manager" --version | tee evidence/sdkmanager-version.txt
           "$manager" --list --channel=0 | tee evidence/sdk-stable.txt
           "$manager" --list --channel=3 | tee evidence/sdk-all-channels.txt
-          if ! awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1 == "platforms;android-37") found=1} END {exit !found}' evidence/sdk-stable.txt; then
-            echo "::error::Exact stable platforms;android-37 package unavailable; no preview substitution"
+          if ! awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1 == "platforms;android-37.0") found=1} END {exit !found}' evidence/sdk-stable.txt; then
+            echo "::error::Exact stable platforms;android-37.0 package unavailable; no preview substitution"
             exit 1
           fi
-          "$manager" --install --channel=0 "platforms;android-37" | tee evidence/install.txt
-          test -s "$SDK/platforms/android-37/android.jar"
-          cat "$SDK/platforms/android-37/source.properties" | tee evidence/platform-source.txt
+          "$manager" --install --channel=0 "platforms;android-37.0" | tee evidence/install.txt
+          test -s "$SDK/platforms/android-37.0/android.jar"
+          cat "$SDK/platforms/android-37.0/source.properties" | tee evidence/platform-source.txt
           grep -Eq '^AndroidVersion.ApiLevel[[:space:]]*=[[:space:]]*37$' evidence/platform-source.txt
-          sha256sum "$SDK/platforms/android-37/android.jar" | tee evidence/platform-sha256.txt
+          sha256sum "$SDK/platforms/android-37.0/android.jar" | tee evidence/platform-sha256.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

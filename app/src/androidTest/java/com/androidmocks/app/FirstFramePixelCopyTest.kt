@@ -1,0 +1,438 @@
+package com.androidmocks.app
+
+import android.app.UiAutomation
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Debug
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.filament.EntityManager
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
+
+/** Observes actual surface buffers, never equates submission or copy success with presentation. */
+@RunWith(AndroidJUnit4::class)
+class FirstFramePixelCopyTest {
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
+        }
+    }
+
+    private data class Observation(val code: Int, val valid: Boolean, val details: String, val span: Double = 0.0)
+    private data class Buffer(val view: SurfaceView, val span: Double)
+
+    private fun classify(bitmap: Bitmap): Observation {
+        val groups = Array(4) { LongArray(3) }
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        for (i in pixels.indices) {
+            val r = Color.red(pixels[i])
+            val g = Color.green(pixels[i])
+            val b = Color.blue(pixels[i])
+            val low = minOf(r, g)
+            val high = maxOf(r, g)
+            val group = when {
+                r > 60 && 100*r > 135*g && 100*r > 135*b -> 0
+                g > 60 && 100*g > 135*r && 100*g > 135*b -> 1
+                b > 60 && 100*b > 135*r && 100*b > 135*g -> 2
+                low > 80 && 100*low > 145*b && 100*high < 145*low -> 3
+                else -> -1
+            }
+            if (group >= 0) {
+                groups[group][0]++
+                groups[group][1] += (i % bitmap.width).toLong()
+                groups[group][2] += (i / bitmap.width).toLong()
+            }
+        }
+        val details = groups.joinToString(";") { it.joinToString(",") }
+        val minimum = maxOf(30, pixels.size / 1000).toLong()
+        if (groups.any { it[0] < minimum }) return Observation(PixelCopy.SUCCESS, false, details)
+        val x = groups.map { it[1].toDouble() / it[0] }
+        val y = groups.map { it[2].toDouble() / it[0] }
+        val span = (x[1] - x[0] + x[3] - x[2] + y[2] - y[0] + y[3] - y[1]) / 4.0
+        return Observation(PixelCopy.SUCCESS,
+            x[0] < x[1] && x[2] < x[3] && y[0] < y[2] && y[1] < y[3], details, span)
+    }
+
+    private fun verifyBuffer(
+        scenario: ActivityScenario<FixtureActivity>,
+        generation: Int,
+        expectedSpan: (Double) -> Boolean = { true },
+    ): Buffer {
+        val start = SystemClock.elapsedRealtime()
+        val deadline = start + 15_000
+        var attempt = 0
+        var last = "no submitted frame"
+        val main = Handler(Looper.getMainLooper())
+        var previousView: SurfaceView? = null
+        while (SystemClock.elapsedRealtime() < deadline && attempt < 30) {
+            val result = AtomicReference<Observation?>()
+            val completion = CountDownLatch(1)
+            val copiedView = AtomicReference<SurfaceView?>()
+            scenario.onActivity { activity ->
+                val views = descendants(activity.window.decorView).toList()
+                val viewport = views.filterIsInstance<SurfaceView>().single()
+                val submitted = views.filterIsInstance<TextView>().any {
+                    it.text.toString() == activity.getString(R.string.fixture_ready)
+                }
+                if (!submitted || !viewport.holder.surface.isValid ||
+                    viewport.width <= 0 || viewport.height <= 0) {
+                    completion.countDown()
+                    return@onActivity
+                }
+                copiedView.set(viewport)
+                val surface = viewport.holder.surface
+                val scale = minOf(1.0, 512.0 / maxOf(viewport.width, viewport.height))
+                val bitmap = Bitmap.createBitmap(
+                    maxOf(1, (viewport.width * scale).roundToInt()),
+                    maxOf(1, (viewport.height * scale).roundToInt()), Bitmap.Config.ARGB_8888)
+                try {
+                    PixelCopy.request(viewport, bitmap, { code ->
+                        try {
+                            val current = viewport.isAttachedToWindow &&
+                                viewport.holder.surface === surface && surface.isValid
+                            result.set(if (code == PixelCopy.SUCCESS && current) classify(bitmap)
+                                else Observation(code, false, "current=$current"))
+                        } finally {
+                            bitmap.recycle()
+                            completion.countDown()
+                        }
+                    }, main)
+                } catch (failure: RuntimeException) {
+                    bitmap.recycle()
+                    throw failure
+                }
+            }
+            assertTrue("PixelCopy callback timed out", completion.await(3, TimeUnit.SECONDS))
+            val observation = result.get()
+            if (observation != null) {
+                attempt++
+                val current = requireNotNull(copiedView.get())
+                if (previousView != null) assertTrue("Surface replaced during observation", previousView === current)
+                previousView = current
+                last = "code=${observation.code} valid=${observation.valid} span=${observation.span} ${observation.details}"
+                Log.i("AndroidMocksPixelCopy", "generation=$generation attempt=$attempt elapsedMs=${SystemClock.elapsedRealtime() - start} $last")
+                if (observation.valid && expectedSpan(observation.span)) return Buffer(current, observation.span)
+                assertTrue("Unrecoverable PixelCopy error: $last",
+                    observation.code == PixelCopy.SUCCESS ||
+                        observation.code == PixelCopy.ERROR_SOURCE_NO_DATA ||
+                        observation.code == PixelCopy.ERROR_TIMEOUT)
+            }
+            SystemClock.sleep(150)
+        }
+        throw AssertionError("No correct fixture buffer within bounded observation: generation=$generation attempts=$attempt $last")
+    }
+
+    @Test fun correctSurfacePixelsBeforeAndAfterActivityRecreation() {
+        ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+            val first = verifyBuffer(scenario, 1)
+            scenario.recreate()
+            val second = verifyBuffer(scenario, 2)
+            assertNotSame("Recreated activity must have a different viewport", first.view, second.view)
+        }
+    }
+
+    private fun awaitIdle(scenario: ActivityScenario<FixtureActivity>, after: Long): Long {
+        val deadline = SystemClock.elapsedRealtime() + 15_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            var count = 0L
+            var pending = true
+            scenario.onActivity { activity ->
+                val viewport = descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single()
+                count = viewport.submittedFrameCount
+                pending = viewport.redrawPending
+            }
+            if (!pending && count > after) {
+                SystemClock.sleep(500)
+                scenario.onActivity { activity ->
+                    val viewport = descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single()
+                    assertEquals("Idle viewport submitted more frames", count, viewport.submittedFrameCount)
+                    assertTrue("Idle viewport retained pending callback", !viewport.redrawPending)
+                }
+                Log.i("AndroidMocksPixelCopy", "idle submittedFrames=$count previous=$after")
+                return count
+            }
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("Viewport did not reach idle after frame $after")
+    }
+
+    @Test fun staticViewportIdlesAndRedrawsForZoomAndReset() {
+        ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+            val original = verifyBuffer(scenario, 1)
+            val initial = awaitIdle(scenario, 0)
+            scenario.onActivity { activity ->
+                descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single().zoom(0.85)
+            }
+            val zoomed = awaitIdle(scenario, initial)
+            val enlarged = verifyBuffer(scenario, 2) { it > original.span * 1.08 }
+            assertTrue("Zoom replaced the viewport", enlarged.view === original.view)
+            scenario.onActivity { activity ->
+                descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single().reset()
+            }
+            awaitIdle(scenario, zoomed)
+            val restored = verifyBuffer(scenario, 3) { it in original.span * 0.95..original.span * 1.05 }
+            assertTrue("Reset replaced the viewport", restored.view === original.view)
+        }
+    }
+
+    @Test fun gestureAndZoomSurviveActivityRecreation() {
+        ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+            val original = verifyBuffer(scenario, 1)
+            val initial = awaitIdle(scenario, 0)
+            var saved = FixturePose.DEFAULT
+            scenario.onActivity { activity ->
+                val viewport = descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single()
+                val downTime = SystemClock.uptimeMillis()
+                fun send(action: Int, x: Float, y: Float) {
+                    val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+                    try { assertTrue(viewport.onTouchEvent(event)) } finally { event.recycle() }
+                }
+                send(MotionEvent.ACTION_DOWN, 80f, 80f)
+                send(MotionEvent.ACTION_MOVE, 90f, 85f)
+                send(MotionEvent.ACTION_UP, 90f, 85f)
+                viewport.zoom(0.85)
+                saved = viewport.pose
+                assertEquals(-0.08, saved.yaw, 1e-12)
+                assertEquals(0.04, saved.pitch, 1e-12)
+                assertEquals(0.255, saved.distance, 1e-12)
+            }
+            awaitIdle(scenario, initial)
+            val changed = verifyBuffer(scenario, 2) { it > original.span * 1.08 }
+            scenario.recreate()
+            val restored = verifyBuffer(scenario, 3) { it in changed.span * 0.95..changed.span * 1.05 }
+            assertNotSame(changed.view, restored.view)
+            val recreated = awaitIdle(scenario, 0)
+            scenario.onActivity { activity ->
+                val viewport = descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single()
+                assertEquals(saved, viewport.pose)
+                viewport.reset()
+                assertEquals(FixturePose.DEFAULT, viewport.pose)
+            }
+            awaitIdle(scenario, recreated)
+            verifyBuffer(scenario, 4) { it in original.span * 0.95..original.span * 1.05 }
+        }
+    }
+
+    /** Snapshot FD classes without retaining private paths or descriptor identities. */
+    private fun descriptorClasses(): String {
+        val names = requireNotNull(File("/proc/self/fd").list()).sorted()
+        val groups = sortedMapOf<String, Int>()
+        for (name in names) {
+            val label = try {
+                val target = Os.readlink("/proc/self/fd/$name")
+                when {
+                    target == "anon_inode:[sync_file]" || target == "anon_inode:sync_file" -> "sync_file"
+                    target.startsWith("anon_inode:") -> "other_anon_inode"
+                    target.startsWith("socket:") -> "socket"
+                    target.startsWith("pipe:") -> "pipe"
+                    target.startsWith("/dev/") -> "device"
+                    target.startsWith("/memfd:") || target.startsWith("memfd:") -> "memfd"
+                    else -> "other"
+                }
+            } catch (failure: ErrnoException) {
+                if (failure.errno == OsConstants.ENOENT) "vanished" else throw failure
+            }
+            groups[label] = (groups[label] ?: 0) + 1
+        }
+        return groups.entries.joinToString("\n", postfix = "\n") { (label, count) -> "$label,$count" }
+    }
+
+    /** Short collection pilot only; the 100-cycle/50-cycle stress gates remain separate. */
+    @Test fun collectSameProcessTeardownTelemetry() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = File(instrumentation.targetContext.cacheDir, "fixture-telemetry")
+        check(!directory.exists() || directory.deleteRecursively())
+        check(directory.mkdirs())
+        val pid = Process.myPid()
+        fun recordMeminfo(path: File) {
+            val descriptor = instrumentation.uiAutomation.executeShellCommand("dumpsys meminfo -d $pid")
+            val raw = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
+                stream.reader(Charsets.UTF_8).readText()
+            }
+            path.writeText(raw)
+            assertTrue("Empty detailed memory report", raw.isNotBlank())
+        }
+        // Collector-only control: no renderer creation; same cadence, same shell pipe.
+        for (cycle in 1..6) {
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(500)
+            check(Process.myPid() == pid)
+            File(directory, "control-fd-$cycle.txt").writeText(descriptorClasses())
+            recordMeminfo(File(directory, "control-meminfo-$cycle.txt"))
+        }
+        for (cycle in 1..6) {
+            var activeEntities = -1
+            ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+                verifyBuffer(scenario, cycle)
+                awaitIdle(scenario, 0)
+                scenario.onActivity {
+                    activeEntities = EntityManager.get().entityCount
+                }
+            }
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(500)
+            var entities = -1
+            instrumentation.runOnMainSync {
+                entities = EntityManager.get().entityCount
+            }
+            val fds = requireNotNull(File("/proc/self/fd").list()) { "Own FD directory unavailable" }.size
+            val nativeHeap = Debug.getNativeHeapAllocatedSize()
+            check(Process.myPid() == pid)
+            val metadata = "$cycle,$pid,$fds,$entities,$nativeHeap,$activeEntities"
+            File(directory, "meta-$cycle.txt").writeText("$metadata\n")
+            Log.i("AndroidMocksTelemetry", metadata)
+            File(directory, "fd-$cycle.txt").writeText(descriptorClasses())
+            recordMeminfo(File(directory, "meminfo-$cycle.txt"))
+        }
+    }
+
+    @Test fun multiPointerDispatchHandsOffWithoutJumpAndCancels() {
+        ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+            val original = verifyBuffer(scenario, 1)
+            val initial = awaitIdle(scenario, 0)
+            scenario.onActivity { activity ->
+                val viewport = descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single()
+                val downTime = SystemClock.uptimeMillis()
+                fun point(id: Int, x: Float, y: Float) = FixturePointer(id, x, y)
+                fun send(action: Int, vararg pointers: FixturePointer) {
+                    val properties = Array(pointers.size) { index ->
+                        MotionEvent.PointerProperties().apply {
+                            id = pointers[index].id
+                            toolType = MotionEvent.TOOL_TYPE_FINGER
+                        }
+                    }
+                    val coords = Array(pointers.size) { index ->
+                        MotionEvent.PointerCoords().apply {
+                            x = pointers[index].x
+                            y = pointers[index].y
+                            pressure = 1f
+                            size = 1f
+                        }
+                    }
+                    val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action,
+                        pointers.size, properties, coords, 0, 0, 1f, 1f, 0, 0,
+                        InputDevice.SOURCE_TOUCHSCREEN, 0)
+                    try {
+                        assertTrue("Viewport rejected action $action", viewport.dispatchTouchEvent(event))
+                    } finally {
+                        event.recycle()
+                    }
+                }
+                val a = point(7, 70f, 70f)
+                val b = point(19, 170f, 170f)
+                val secondDown = MotionEvent.ACTION_POINTER_DOWN or
+                    (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+                send(MotionEvent.ACTION_DOWN, a)
+                send(secondDown, a, b)
+                send(MotionEvent.ACTION_MOVE, point(7, 80f, 70f), point(19, 200f, 180f))
+                assertEquals(-0.08, viewport.pose.yaw, 1e-12)
+                val beforeHandoff = viewport.pose
+                // Index zero lifts; the surviving ID moves to index zero.
+                val surviving = point(19, 200f, 180f)
+                send(MotionEvent.ACTION_POINTER_UP, point(7, 80f, 70f), surviving)
+                send(MotionEvent.ACTION_MOVE, surviving)
+                assertEquals(beforeHandoff, viewport.pose)
+                send(MotionEvent.ACTION_MOVE, point(19, 210f, 180f))
+                assertEquals(-0.16, viewport.pose.yaw, 1e-12)
+                assertEquals(0.0, viewport.pose.pitch, 1e-12)
+                send(MotionEvent.ACTION_CANCEL, point(19, 210f, 180f))
+                val cancelled = viewport.pose
+                // Dispatch a late move explicitly to the handler after cancellation.
+                val late = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(),
+                    MotionEvent.ACTION_MOVE, 250f, 200f, 0)
+                try { viewport.onTouchEvent(late) } finally { late.recycle() }
+                assertEquals(cancelled, viewport.pose)
+                // A fresh stream must rebase, not inherit the cancelled gesture.
+                send(MotionEvent.ACTION_DOWN, point(3, 80f, 80f))
+                send(MotionEvent.ACTION_MOVE, point(3, 70f, 80f))
+                send(MotionEvent.ACTION_UP, point(3, 70f, 80f))
+                assertEquals(-0.08, viewport.pose.yaw, 1e-12)
+                viewport.zoom(0.85)
+            }
+            awaitIdle(scenario, initial)
+            val changed = verifyBuffer(scenario, 2) { it > original.span * 1.08 }
+            assertTrue(changed.view === original.view)
+        }
+    }
+
+    private fun awaitOrientation(scenario: ActivityScenario<FixtureActivity>, orientation: Int) {
+        val deadline = SystemClock.elapsedRealtime() + 15_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            var actual = Configuration.ORIENTATION_UNDEFINED
+            scenario.onActivity { actual = it.resources.configuration.orientation }
+            if (actual == orientation) return
+            SystemClock.sleep(150)
+        }
+        throw AssertionError("Configuration did not reach orientation=$orientation")
+    }
+
+    /** Real display rotation, not merely ActivityScenario.recreate(). */
+    @Test fun realDisplayRotationRestoresCameraAndPixels() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        try {
+            assertTrue(automation.setRotation(UiAutomation.ROTATION_FREEZE_0))
+            ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+                awaitOrientation(scenario, Configuration.ORIENTATION_PORTRAIT)
+                verifyBuffer(scenario, 1)
+                val initial = awaitIdle(scenario, 0)
+                var saved = FixturePose.DEFAULT
+                scenario.onActivity { activity ->
+                    val viewport = descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single()
+                    viewport.zoom(0.85)
+                    saved = viewport.pose
+                }
+                awaitIdle(scenario, initial)
+                val portrait = verifyBuffer(scenario, 2)
+                assertTrue(automation.setRotation(UiAutomation.ROTATION_FREEZE_90))
+                awaitOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE)
+                val landscape = verifyBuffer(scenario, 3)
+                assertNotSame(portrait.view, landscape.view)
+                awaitIdle(scenario, 0)
+                scenario.onActivity { activity ->
+                    assertEquals(saved, descendants(activity.window.decorView)
+                        .filterIsInstance<FixtureViewport>().single().pose)
+                }
+                assertTrue(automation.setRotation(UiAutomation.ROTATION_FREEZE_0))
+                awaitOrientation(scenario, Configuration.ORIENTATION_PORTRAIT)
+                val returned = verifyBuffer(scenario, 4) { it in portrait.span * 0.95..portrait.span * 1.05 }
+                assertNotSame(landscape.view, returned.view)
+                awaitIdle(scenario, 0)
+                scenario.onActivity { activity ->
+                    assertEquals(saved, descendants(activity.window.decorView)
+                        .filterIsInstance<FixtureViewport>().single().pose)
+                }
+            }
+        } finally {
+            assertTrue("Could not release test rotation lock", automation.setRotation(UiAutomation.ROTATION_UNFREEZE))
+        }
+    }
+}

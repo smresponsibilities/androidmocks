@@ -46,7 +46,7 @@ jobs:
       - name: Validate privacy resource policy
         run: python3 scripts/check_backup_policy.py
       - name: Build, unit test and lint
-        run: ./gradlew --no-daemon :core-model:test :app:lintDebug :app:assembleDebug
+        run: ./gradlew --no-daemon :core-model:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Print complete lint report
         if: always()
         run: |
@@ -59,6 +59,28 @@ jobs:
             echo "::error::Unexpected network or broad media permission"
             exit 1
           fi
+      - name: Verify native library alignment in actual debug and release APKs
+        if: matrix.api == 36
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          command -v readelf
+          python3 -m unittest discover -s tests -p test_16kb_alignment.py -v
+          ./gradlew --no-daemon :app:assembleRelease
+          ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
+          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
+          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-release.txt
+      - name: Install emulator runtime and screenshot dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil libpulse0
+          mkdir -p evidence
+          dpkg-query -W python3-pil libpulse0 | tee evidence/host-packages.txt
+          ldconfig -p | grep -F 'libpulse.so.0'
+      - name: Test smoke verifier before emulator
+        run: |
+          bash -n scripts/bounded_emulator_smoke.sh
+          /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
       - name: Enable KVM
         run: |
           set -euo pipefail
@@ -95,7 +117,8 @@ jobs:
         timeout-minutes: 15
         env:
           API: ${{ matrix.api }}
-        run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API"
+          MOCKS_EMULATOR_GPU: swangle
+        run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

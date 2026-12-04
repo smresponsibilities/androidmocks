@@ -1,0 +1,377 @@
+package com.androidmocks.app
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import com.google.android.filament.Camera
+import com.google.android.filament.Engine
+import com.google.android.filament.EntityManager
+import com.google.android.filament.Filament
+import com.google.android.filament.LightManager
+import com.google.android.filament.Renderer
+import com.google.android.filament.Scene
+import com.google.android.filament.Skybox
+import com.google.android.filament.SwapChain
+import com.google.android.filament.View
+import com.google.android.filament.Viewport
+import com.google.android.filament.gltfio.AssetLoader
+import com.google.android.filament.gltfio.FilamentAsset
+import com.google.android.filament.gltfio.Gltfio
+import com.google.android.filament.gltfio.ResourceLoader
+import com.google.android.filament.gltfio.UbershaderProvider
+import java.nio.ByteBuffer
+import kotlin.math.cos
+import kotlin.math.sin
+import com.androidmocks.app.NativeSessionLifetime.Slot
+
+/** All native resources are confined to the main thread and to one surface lifetime. */
+internal class FixtureViewport(
+    context: Context,
+) : SurfaceView(context), SurfaceHolder.Callback {
+    var statusListener: ((Int) -> Unit)? = null
+    private var session: RenderSession? = null
+    private var active = false
+    private var disposed = false
+    private var ready = false
+    private var scheduled = false
+    private val redraw = DemandFrameBudget()
+    internal var submittedFrameCount = 0L
+        private set
+    internal val redrawPending: Boolean get() = redraw.pending || scheduled
+    internal var pose = FixturePose.DEFAULT
+        private set
+    private val drag = FixtureDrag()
+    private var w = 0
+    private var h = 0
+    private val choreographer = Choreographer.getInstance()
+    private val frameCallback = Choreographer.FrameCallback { nanos ->
+        scheduled = false
+        val current = session
+        if (active && !disposed && current != null && w > 0 && h > 0 && redraw.pending) {
+            try {
+                current.cameraPose(pose.yaw, pose.pitch, pose.distance, w, h)
+                val accepted = current.render(nanos)
+                val now = SystemClock.elapsedRealtimeNanos()
+                redraw.record(accepted, now)
+                if (accepted) Log.i(TAG, "Static redraw ${redraw.diagnostics(now)}")
+                if (accepted) {
+                    submittedFrameCount++
+                    if (!ready) {
+                        ready = true
+                        statusListener?.invoke(R.string.fixture_ready)
+                        Log.i(TAG, "Submitted original GLB fixture frame")
+                    }
+                }
+                schedule()
+            } catch (e: RuntimeException) {
+                Log.e(TAG, "Redraw active=$active disposed=$disposed ready=$ready size=${w}x$h surfaceValid=${holder.surface.isValid} ${redraw.diagnostics(SystemClock.elapsedRealtimeNanos())}")
+                fail(e)
+            }
+        }
+    }
+
+    init {
+        contentDescription = context.getString(R.string.fixture_viewport)
+        holder.addCallback(this)
+    }
+
+    fun setActive(value: Boolean) {
+        if (disposed || active == value) return
+        active = value
+        if (value) requestRender() else {
+            drag.cancel()
+            stopFrames()
+        }
+    }
+
+    private fun requestRender() {
+        if (disposed) return
+        redraw.invalidate()
+        schedule()
+    }
+
+    private fun schedule() {
+        if (!scheduled && redraw.pending && active && !disposed && session != null && w > 0 && h > 0) {
+            scheduled = true
+            choreographer.postFrameCallback(frameCallback)
+        }
+    }
+
+    private fun stopFrames() {
+        choreographer.removeFrameCallback(frameCallback)
+        scheduled = false
+        redraw.clear()
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        if (disposed) return
+        release()
+        statusListener?.invoke(R.string.fixture_waiting)
+        try {
+            Filament.init()
+            Gltfio.init()
+            // This is a bounded, bundled fixture, never user input.
+            val bytes = context.assets.open("fixture.glb").use { it.readBytes() }
+            require(bytes.size in 1..20_000)
+            session = RenderSession.open(holder.surface, ByteBuffer.wrap(bytes))
+            requestRender()
+        } catch (e: RuntimeException) {
+            fail(e)
+        } catch (e: java.io.IOException) {
+            fail(e)
+        } catch (e: LinkageError) {
+            // A missing JNI symbol may leave native state unknown. Do not restart.
+            throw e
+        }
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        w = width
+        h = height
+        try {
+            if (width > 0 && height > 0) {
+                session?.resize(width, height)
+                requestRender()
+            } else {
+                stopFrames()
+            }
+        } catch (e: RuntimeException) {
+            fail(e)
+        }
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        release()
+        w = 0
+        h = 0
+    }
+
+    private fun applyPose(value: FixturePose) {
+        if (pose == value || disposed) return
+        pose = value
+        requestRender()
+    }
+
+    fun restorePose(values: DoubleArray?) {
+        drag.cancel()
+        applyPose(FixturePose.restore(values))
+    }
+
+    fun reset() {
+        drag.cancel()
+        applyPose(FixturePose.DEFAULT)
+    }
+
+    fun zoom(factor: Double) {
+        applyPose(pose.zoom(factor))
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        fun pointer(index: Int) = FixturePointer(
+            event.getPointerId(index), event.getX(index), event.getY(index))
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                drag.begin(pointer(event.actionIndex))
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> return true
+            MotionEvent.ACTION_MOVE -> {
+                applyPose(drag.move((0 until event.pointerCount).map(::pointer), pose))
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                drag.lift(event.getPointerId(event.actionIndex),
+                    (0 until event.pointerCount).filter { it != event.actionIndex }.map(::pointer))
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                drag.cancel()
+                performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                drag.cancel()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    fun dispose() {
+        disposed = true
+        active = false
+        holder.removeCallback(this)
+        statusListener = null
+        release()
+    }
+
+    private fun fail(error: Exception) {
+        // A failed native teardown is not a recoverable viewport error.
+        if (error is NativeCleanupFailure) throw error
+        Log.e(TAG, "Fixture renderer failed", error)
+        try {
+            release()
+        } catch (cleanup: NativeCleanupFailure) {
+            cleanup.addSuppressed(error)
+            throw cleanup
+        }
+        statusListener?.invoke(R.string.fixture_error)
+    }
+
+    private fun release() {
+        drag.cancel()
+        stopFrames()
+        val old = session
+        session = null
+        ready = false
+        old?.close()
+    }
+
+    private companion object { const val TAG = "AndroidMocksFixture" }
+}
+
+/** Owns exactly one engine, native surface and asset. Close only on the owner thread. */
+private class RenderSession private constructor(private val engine: Engine) {
+    private var renderer: Renderer? = null
+    private var scene: Scene? = null
+    private var view: View? = null
+    private var camera: Camera? = null
+    private var cameraEntity = 0
+    private var lightEntity = 0
+    private var swap: SwapChain? = null
+    private var sky: Skybox? = null
+    private var materials: UbershaderProvider? = null
+    private var assets: AssetLoader? = null
+    private var resources: ResourceLoader? = null
+    private var model: FilamentAsset? = null
+    private val lifetime = NativeSessionLifetime().apply {
+        register(Slot.ENGINE) { engine.destroy() }
+        register(Slot.SYNCHRONIZE) { engine.flushAndWait() }
+    }
+
+    companion object {
+        fun open(surface: Surface, bytes: ByteBuffer): RenderSession {
+            val owner = RenderSession(Engine.create(Engine.Backend.OPENGL))
+            try {
+                owner.initialize(surface, bytes)
+                owner.lifetime.ready()
+                return owner
+            } catch (failure: RuntimeException) {
+                try {
+                    owner.close()
+                } catch (cleanup: NativeCleanupFailure) {
+                    cleanup.addSuppressed(failure)
+                    throw cleanup
+                }
+                throw failure
+            }
+            // Never catch Error here to attempt further JNI calls on unknown state.
+        }
+    }
+
+    private fun initialize(surface: Surface, bytes: ByteBuffer) {
+        renderer = lifetime.acquire(Slot.RENDERER, { engine.createRenderer() }, engine::destroyRenderer)
+        val world = lifetime.acquire(Slot.SCENE, { engine.createScene() }, engine::destroyScene)
+            .also { scene = it }
+        val renderView = lifetime.acquire(Slot.VIEW, { engine.createView() }, engine::destroyView)
+            .also { view = it }
+        cameraEntity = lifetime.acquire(Slot.CAMERA, { EntityManager.get().create() }) {
+            engine.destroyCameraComponent(it)
+            EntityManager.get().destroy(it)
+        }
+        val lens = engine.createCamera(cameraEntity).also { camera = it }
+        lens.setExposure(16f, 1f / 125f, 100f)
+        renderView.scene = world
+        renderView.camera = lens
+        val background = lifetime.acquire(Slot.SKYBOX, {
+            Skybox.Builder().color(0.10f, 0.12f, 0.16f, 1f).build(engine)
+        }) {
+            world.skybox = null
+            engine.destroySkybox(it)
+        }
+        sky = background
+        world.skybox = background
+        lightEntity = lifetime.acquire(Slot.LIGHT, { EntityManager.get().create() }) {
+            engine.destroyEntity(it)
+            EntityManager.get().destroy(it)
+        }
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(1f, 1f, 1f).intensity(100_000f)
+            .direction(-0.3f, -0.5f, -1f).build(engine, lightEntity)
+        world.addEntity(lightEntity)
+        val provider = lifetime.acquire(Slot.MATERIALS, { UbershaderProvider(engine) }) {
+            it.destroyMaterials()
+            it.destroy()
+        }.also { materials = it }
+        val loader = lifetime.acquire(Slot.ASSET_LOADER, {
+            AssetLoader(engine, provider, EntityManager.get())
+        }, AssetLoader::destroy).also { assets = it }
+        val resourceLoader = lifetime.acquire(Slot.RESOURCES, { ResourceLoader(engine) },
+            ResourceLoader::destroy).also { resources = it }
+        val asset = lifetime.acquire(Slot.MODEL, {
+            requireNotNull(loader.createAsset(bytes)) { "GLB import failed" }
+        }) {
+            world.removeEntities(it.entities)
+            loader.destroyAsset(it)
+        }
+        model = asset
+        resourceLoader.loadResources(asset)
+        asset.releaseSourceData()
+        world.addEntities(asset.entities)
+        swap = lifetime.acquire(Slot.SWAP_CHAIN, { engine.createSwapChain(surface) },
+            engine::destroySwapChain)
+    }
+
+    fun resize(width: Int, height: Int) {
+        lifetime.requireReady()
+        view?.viewport = Viewport(0, 0, width, height)
+    }
+
+    fun cameraPose(yaw: Double, pitch: Double, distance: Double, width: Int, height: Int) {
+        lifetime.requireReady()
+        val lens = camera ?: return
+        val aspect = width.toDouble() / height
+        val radius = distance / minOf(1.0, aspect / 0.55)
+        lens.setProjection(45.0, aspect, 0.01, 10.0, Camera.Fov.VERTICAL)
+        lens.lookAt(radius * sin(yaw) * cos(pitch), radius * sin(pitch),
+            radius * cos(yaw) * cos(pitch), 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    }
+
+    fun render(nanos: Long): Boolean {
+        lifetime.requireReady()
+        val target = swap ?: return false
+        val draw = renderer ?: return false
+        val renderView = view ?: return false
+        if (!draw.beginFrame(target, nanos)) return false
+        try { draw.render(renderView) } finally { draw.endFrame() }
+        return true
+    }
+
+    fun close() {
+        lifetime.checkOwner()
+        // Remove all externally usable handles before entering native teardown.
+        swap = null
+        model = null
+        resources = null
+        assets = null
+        materials = null
+        sky = null
+        view = null
+        renderer = null
+        scene = null
+        camera = null
+        lightEntity = 0
+        cameraEntity = 0
+        lifetime.close()
+    }
+}

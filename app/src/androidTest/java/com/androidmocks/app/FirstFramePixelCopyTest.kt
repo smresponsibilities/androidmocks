@@ -289,6 +289,21 @@ class FirstFramePixelCopyTest {
             File(directory, "control-fd-$cycle.txt").writeText(descriptorClasses())
             recordMeminfo(File(directory, "control-meminfo-$cycle.txt"))
         }
+        // Activity-only comparison: normal app window/Compose lifecycle, no Filament viewport.
+        // Not an identical SurfaceView control; retain that limitation when interpreting differences.
+        for (cycle in 1..6) {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    check(activity.window.decorView.isAttachedToWindow)
+                    check(descendants(activity.window.decorView).none { it is FixtureViewport })
+                }
+            }
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(500)
+            check(Process.myPid() == pid)
+            File(directory, "activity-fd-$cycle.txt").writeText(descriptorClasses())
+            recordMeminfo(File(directory, "activity-meminfo-$cycle.txt"))
+        }
         for (cycle in 1..6) {
             var activeEntities = -1
             ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->

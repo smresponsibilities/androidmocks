@@ -45,12 +45,9 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - name: Validate privacy resource policy
         run: python3 scripts/check_backup_policy.py
-      - name: Build, unit test and lint
-        run: ./gradlew --no-daemon :core-model:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Print complete lint report
-        if: always()
-        run: |
-          find app/build -type f -name 'lint-results-debug.txt' -print -exec cat {} \; 2>/dev/null || true
+      - name: Build and unit test
+        id: compile
+        run: ./gradlew --no-daemon :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify generated fixture in debug APK
         run: |
           set -euo pipefail
@@ -125,6 +122,18 @@ jobs:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_GPU: swangle
         run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      # Diagnostic branch only: collect runtime evidence before the unchanged strict lint gate.
+      - name: Strict lint (mandatory)
+        if: always() && steps.compile.outcome == 'success'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          ./gradlew --no-daemon :app:lintDebug 2>&1 | tee evidence/lint-build.txt
+      - name: Preserve complete lint report
+        if: always()
+        run: |
+          mkdir -p evidence
+          find app/build -type f -name 'lint-results-debug.txt' -print -exec cat {} \; -exec cp {} evidence/lint-results-debug.txt \; 2>/dev/null || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

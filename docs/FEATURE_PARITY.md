@@ -17,7 +17,13 @@ Baseline: publicly advertised [PoseKit listing](https://apps.apple.com/in/app/po
 | Recording indicator cleanup | Advertised | Optional reversible manual mask; deferred | T06 |
 | Local processing | Advertised | M1 onward | T10 |
 | Custom GLB | Unknown | M2 | T03 |
-| Multi-device, timeline, templates | Unknown | M4/M5 | T08, T11 |
+| Keyframe motion with holds and curves | v1.2–1.4 changelog | M4 | T08 |
+| Batch still export | v1.3 changelog | M6 | T05 |
+| Foldables/tablets and separate screen imports | v1.4–1.4.2 changelog | M2/M5, rights-gated | T03, T11 |
+| Adjustable glass reflections and lighting | v1.4 changelog | M3 | T04 |
+| 4K video | v1.2 changelog | M4, capability-gated | T07 |
+| Current-frame export from motion | Independent review | M4 | T05, T08 |
+| Multi-device composition and custom project templates | Unknown | M5 | T08, T11 |
 | Open-source license | Unknown | Apache-2.0 project; assets separate | T12 |
 
-See [test definitions](TESTING_STRATEGY.md). Do not present parity as achieved until gates pass.
+See the [expanded reference audit](POSEKIT_REFERENCE.md) and [test definitions](TESTING_STRATEGY.md). Do not present parity as achieved until gates pass.

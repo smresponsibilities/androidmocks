@@ -1,0 +1,50 @@
+# PoseKit reference audit
+
+Reviewed 2026-12-04. Evidence: [official listing and version history](https://apps.apple.com/in/app/posekit-quick-3d-mockup/id6809371445) (S1), [illustrated independent review, October 20, 2026](https://dailydesignchallenge.com/breakdowns/posekit/) (S2). S1 is vendor-reported; S2 documents the UI, not the implementation. Video playback was not accessible, so timecodes below are supplied by S2, not independently watched. No installed-app testing or reverse engineering. No claims about PoseKit's renderer, shaders, or private internals.
+
+## Visual and video references
+
+Follow source links to view original copyrighted media; do not download, hotlink into the app, redistribute, or include in release assets. These are research references only.
+
+| ID | Reference | What to study |
+| --- | --- | --- |
+| V01 | [Official App Store screenshot gallery](https://apps.apple.com/in/app/posekit-quick-3d-mockup/id6809371445) | Published device compositions and feature positioning |
+| V02 | [Onboarding and background selection screenshots](https://dailydesignchallenge.com/breakdowns/posekit/#a-mockup-in-a-few-taps) | Guided first successful composition |
+| V03 | [Rotation/move panel screenshot](https://dailydesignchallenge.com/assets/breakdowns/posekit/0570.ef229a271b.webp) | Three rotation axes, translation, zoom |
+| V04 | [Focus panel screenshot](https://dailydesignchallenge.com/assets/breakdowns/posekit/0778.29bd9fce7d.webp) | Distance, range, intensity, angle |
+| V05 | [Current frame export screenshot](https://dailydesignchallenge.com/assets/breakdowns/posekit/0447.931f30bd1c.webp) | Format, size multiplier, resulting dimensions |
+| V06 | [18-minute illustrated review/video landing page](https://dailydesignchallenge.com/breakdowns/posekit/) | Overall flow; page contains timestamped video links |
+| V07 | [Video at 0:17](https://www.youtube.com/watch?v=qzd3h4goEHM&t=17s) | Concept |
+| V08 | [Video at 5:57](https://www.youtube.com/watch?v=qzd3h4goEHM&t=357s) | Media selection |
+| V09 | [Video at 9:16](https://www.youtube.com/watch?v=qzd3h4goEHM&t=556s) | Transform controls |
+| V10 | [Video at 10:31](https://www.youtube.com/watch?v=qzd3h4goEHM&t=631s) | Saving a pose |
+| V11 | [Video at 11:37](https://www.youtube.com/watch?v=qzd3h4goEHM&t=697s) | Background organization |
+
+## Independent requirements derived from evidence
+
+| ID | User outcome / evidence | Android implementation candidate | Acceptance / dependency |
+| --- | --- | --- | --- |
+| R01 | Fast first render, S2 | Original guided demo using synthetic media | Complete import to export without account; B03/B04 |
+| R02 | Thumb-friendly precision, S2 V03 | Numeric rotation and pan/zoom, quaternion internal state | Reset exact; no gimbal singularity in scene state; B05 |
+| R03 | Save and recall pose, S2 V10 | Named immutable camera/transform snapshots | Round-trip pose; apply with interruptible easing; B05/B13 |
+| R04 | Canvas remains stable while changing tools, S1 v1.4.1 | Fixed viewport bounds, adaptive inspector | No unintended camera changes on panel switch; B05 |
+| R05 | Editable focus band, S1/S2 V04 | Compare Filament optical DOF with directional depth-aware plane | Calibrated chart tests, no promise of equivalent algorithm; B07 |
+| R06 | Lighting variants and glass reflection, S1 v1.4 | Original IBL presets, glass roughness and reflection control | UI legible at every preset; separate screen material; B07 |
+| R07 | Matching background, S1 v1.1 | Local color extraction, contrast-aware gradient; no AI needed | Deterministic synthetic palette, manual override; B07 |
+| R08 | Export one exact animation frame, S2 V05 | Shared frozen timeline evaluator + still render | Export frame at playhead identical geometry to video; B04/B10/B11 |
+| R09 | Keyframe motion, S1 v1.2–1.4 | Holds, per-segment duration/easing, zero-duration cut, append preset, focus tracks | Frame-exact cuts and holds, test timebase; B10/B11 |
+| R10 | Batch still export, S1 v1.3 | Queue up to ten items initially, isolated failures | Cancel and resume safely; no silent overwrite; after B11 |
+| R11 | Landscape and store presets, S1 v1.3/S2 | Explicit source orientation, configurable Play listing sizes | No stretching, exact dimensions; B03/B04 |
+| R12 | Tablets/foldable screens, S1 v1.4–1.4.3 | Original generic hinged device, per-screen IDs, hit test, adaptive host UI | Each screen independently mapped; surface recovery on resize; B06/B14 |
+| R13 | 4K export option, S1 v1.2 | Query real codec/size capabilities and memory budget | Unsupported option disabled with reason; B11 |
+| R14 | Import directly by tapping target screen, S1 v1.4.2 | GPU scene hit test mapped to picker action | No accidental picker from orbit gesture; B03/B06 |
+| R15 | Recording indicator handling, S1 | Explicit reversible crop/mask, never covert reconstruction | Preview before export; original untouched; deferred B09 |
+| R16 | On-device operation, S1 | No INTERNET permission, scoped picker, local encoding | Airplane-mode smoke with synthetic media; T10 |
+
+## Release-history findings
+
+The initial product description is incomplete relative to the changelog. v1.2 added camera animation and higher-resolution video; v1.3 expanded editing and batch stills; v1.4 introduced more device types, lighting and focus control per keyframe; later updates addressed import targeting, layout and lifecycle stability. These are reported capabilities, not verified performance. Hardware-specific export formats and maximum dimensions still need direct testing.
+
+## Open questions
+
+Measure scene quality and output color from a real device with licensed test media; confirm the focus effect's behavior under rotation without assuming its implementation; compare transparent still and video export formats; observe cancellation, memory usage and backgrounding. Do not claim matching proprietary device designs or reuse competitor pixels. AndroidMocks remains an independent original design.

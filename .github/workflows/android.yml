@@ -12,7 +12,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 36]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -28,6 +32,8 @@ jobs:
           test -x "$SDK/cmdline-tools/latest/bin/sdkmanager"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/android-avds"
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/android-avds" >> "$GITHUB_ENV"
           for dir in cmdline-tools/latest/bin platform-tools emulator; do
             echo "$SDK/$dir" >> "$GITHUB_PATH"
           done
@@ -59,29 +65,26 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Emulator image
-        run: |
-          sdkmanager "emulator" "system-images;android-36;google_apis;x86_64"
-          echo no | avdmanager create avd --force --name mocks-ci --package "system-images;android-36;google_apis;x86_64"
-      - name: Install and launch twice
-        shell: bash
+      - name: Emulator image and explicit AVD directory
+        env:
+          API: ${{ matrix.api }}
         run: |
           set -euo pipefail
-          emulator -avd mocks-ci -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > emulator.log 2>&1 &
-          trap 'adb logcat -d > logcat.txt || true; adb emu kill || true' EXIT
-          timeout 300 adb wait-for-device
-          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
-          adb shell input keyevent 82
-          adb install app/build/outputs/apk/debug/app-debug.apk
-          adb logcat -c
-          for attempt in 1 2; do
-            adb shell am force-stop com.androidmocks.app
-            adb shell am start -W -n com.androidmocks.app/.MainActivity | tee "launch-$attempt.txt"
-            grep -q 'Status: ok' "launch-$attempt.txt"
-            sleep 3
-            adb shell pidof com.androidmocks.app
-            adb shell uiautomator dump /sdcard/mocks-window.xml
-            adb shell cat /sdcard/mocks-window.xml | grep -q 'Development foundation'
-          done
-          adb logcat -d -s AndroidRuntime:E > crashes.txt
-          if grep -q 'FATAL EXCEPTION' crashes.txt; then cat crashes.txt; exit 1; fi
+          sdkmanager "emulator" "system-images;android-$API;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name "mocks-ci-$API" --path "$ANDROID_AVD_HOME/mocks-ci-$API.avd" --package "system-images;android-$API;google_apis;x86_64"
+          ls -la "$ANDROID_AVD_HOME"
+          test -s "$ANDROID_AVD_HOME/mocks-ci-$API.ini"
+          test -s "$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
+          emulator -list-avds | grep -Fx "mocks-ci-$API"
+      - name: Install and launch twice
+        timeout-minutes: 15
+        env:
+          API: ${{ matrix.api }}
+        run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: emulator-api-${{ matrix.api }}-diagnostics
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7

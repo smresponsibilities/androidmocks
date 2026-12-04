@@ -179,4 +179,12 @@ python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
 python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
 kill -0 "$emu_pid"
 adb_cmd shell pidof com.androidmocks.app
+# Extra environment evidence only after all telemetry and prior smoke gates.
+{
+  for prop in ro.hardware.egl ro.hardware.vulkan ro.opengles.version; do
+    value="$(adb_cmd shell getprop "$prop" | tr -d '\r')"
+    printf '%s=%s\n' "$prop" "${value:-unavailable}"
+  done
+  adb_cmd shell dumpsys SurfaceFlinger | awk 'BEGIN { found=0 } /GLES:|GL_RENDERER|RenderEngine.*[Vv]ulkan/ {print; found=1} END {if (!found) print "Renderer description unavailable"}'
+} > "$out/guest-graphics.txt"
 echo "PASS: API $api APK installed and launched twice with expected UI"

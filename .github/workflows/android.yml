@@ -1,7 +1,7 @@
-name: Android foundation
+name: Android emulator backend diagnostic
 on:
   push:
-    branches: [main, audit/b02-agp91-sdk37, audit/b02-filament181, audit/b02-device-fd-attribution]
+    branches: [audit/b02-emulator-backend]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -16,7 +16,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 36]
+        include:
+          - api: 36
+            gpu: swangle
+          - api: 36
+            gpu: swiftshader
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -120,7 +124,7 @@ jobs:
         timeout-minutes: 15
         env:
           API: ${{ matrix.api }}
-          MOCKS_EMULATOR_GPU: swangle
+          MOCKS_EMULATOR_GPU: ${{ matrix.gpu }}
         run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Report classified FD trends
         run: |
@@ -151,7 +155,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: emulator-api-${{ matrix.api }}-diagnostics
+          name: emulator-api-${{ matrix.api }}-${{ matrix.gpu }}-diagnostics
           path: evidence/
           if-no-files-found: warn
           retention-days: 7

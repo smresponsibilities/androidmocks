@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    kotlin("android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
@@ -20,7 +19,6 @@ android {
     }
     lint { abortOnError = true; warningsAsErrors = true }
 }
-kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core-model"))
     // API 37/AGP 9 migration is blocked; keep the known-compiling baseline.

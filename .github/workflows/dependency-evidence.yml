@@ -14,7 +14,7 @@ jobs:
           persist-credentials: false
       - name: Verify wrapper and locate tools
         run: |
-          echo "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          echo "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -23,19 +23,19 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
       - name: Install build SDK
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools"
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
       - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
         with:
-          cache-read-only: true
+          cache-disabled: true
       - name: Generate candidate locks and verification metadata
         run: |
-          ./gradlew --no-daemon --write-locks --write-verification-metadata sha256 :app:dependencies :core-model:dependencies :core-model:test :app:lintDebug :app:assembleDebug
+          ./gradlew --no-daemon --no-build-cache --write-locks --write-verification-metadata sha256 :app:dependencies :core-model:dependencies :core-model:test :app:lintDebug :app:assembleDebug
           test -s app/gradle.lockfile
           test -s core-model/gradle.lockfile
           test -s gradle/verification-metadata.xml
       - name: Verify candidate against clean build
         run: |
-          ./gradlew --no-daemon --dependency-verification strict clean :core-model:test :app:lintDebug :app:assembleDebug
+          ./gradlew --no-daemon --no-build-cache --dependency-verification strict clean :core-model:test :app:lintDebug :app:assembleDebug
       - name: Collect unreviewed candidate files
         run: |
           mkdir -p evidence/app evidence/core-model evidence/gradle
@@ -49,9 +49,9 @@ jobs:
           cat evidence/SHA256SUMS
       - name: Record build-plugin and runtime dependency paths
         run: |
-          ./gradlew --no-daemon --dependency-verification strict buildEnvironment :app:buildEnvironment :core-model:buildEnvironment > evidence/build-environment.txt
-          ./gradlew --no-daemon --dependency-verification strict :app:dependencies --configuration debugRuntimeClasspath > evidence/debug-runtime.txt
-          ./gradlew --no-daemon --dependency-verification strict :app:dependencies --configuration releaseRuntimeClasspath > evidence/release-runtime.txt
+          ./gradlew --no-daemon --no-build-cache --dependency-verification strict buildEnvironment :app:buildEnvironment :core-model:buildEnvironment > evidence/build-environment.txt
+          ./gradlew --no-daemon --no-build-cache --dependency-verification strict :app:dependencies --configuration debugRuntimeClasspath > evidence/debug-runtime.txt
+          ./gradlew --no-daemon --no-build-cache --dependency-verification strict :app:dependencies --configuration releaseRuntimeClasspath > evidence/release-runtime.txt
       - name: Check advisory scanner
         run: python3 -m unittest discover -s tests -p test_audit_dependency_advisories.py -v
       - name: Query OSV advisory inventory

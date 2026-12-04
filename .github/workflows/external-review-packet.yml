@@ -1,0 +1,31 @@
+name: External review packet
+on:
+  push:
+    branches: [audit/external-review-packet-20261204]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact audited source snapshots
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin d4302f564c2a0cc63c6499b9dce663941de18462
+          git fetch --no-tags --depth=1 origin 2315c2ff93784e32609909d55a6ec86b9c903bd2
+          git fetch --no-tags --depth=1 origin ad4b708ec35dec57416b861ef4050994e1963722
+          git fetch --no-tags --depth=1 origin d8a09d9fe26d7c410240378dc2bdee963d316015
+      - name: Export and verify complete plain-text sources
+        run: |
+          python3 review/export_review_packet.py packet
+          (cd packet && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: androidmocks-external-audit-text
+          path: packet/
+          if-no-files-found: error
+          retention-days: 7

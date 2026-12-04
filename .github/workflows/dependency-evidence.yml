@@ -47,7 +47,22 @@ jobs:
           (cd evidence && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           echo "Candidate metadata generated, not independently reviewed."
           cat evidence/SHA256SUMS
+      - name: Record build-plugin and runtime dependency paths
+        run: |
+          ./gradlew --no-daemon --dependency-verification strict buildEnvironment :app:buildEnvironment :core-model:buildEnvironment > evidence/build-environment.txt
+          ./gradlew --no-daemon --dependency-verification strict :app:dependencies --configuration debugRuntimeClasspath > evidence/debug-runtime.txt
+          ./gradlew --no-daemon --dependency-verification strict :app:dependencies --configuration releaseRuntimeClasspath > evidence/release-runtime.txt
+      - name: Check advisory scanner
+        run: python3 -m unittest discover -s tests -p test_audit_dependency_advisories.py -v
+      - name: Query OSV advisory inventory
+        run: python3 scripts/audit_dependency_advisories.py --root evidence --output evidence/advisories.json
+      - name: Refresh evidence hashes
+        if: always()
+        run: |
+          test -d evidence
+          (cd evidence && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
           name: b01-unreviewed-dependency-evidence
           path: evidence/

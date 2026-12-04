@@ -285,6 +285,84 @@ class FirstFramePixelCopyTest {
         File(directory, "${prefix}unknown-fd-$cycle.txt").writeText(histogram(unknownGroups))
     }
 
+    /** Separate, explicitly selected test; no modification to the original six-test pilot. */
+    internal fun probeNativeStage(withSwapchain: Boolean) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val directory = File(context.cacheDir, "native-stage")
+        check(!directory.exists() || directory.deleteRecursively())
+        check(directory.mkdirs())
+        val pid = Process.myPid()
+        instrumentation.runOnMainSync { com.google.android.filament.Filament.init() }
+
+        fun record(prefix: String, cycle: Int) {
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(500)
+            check(Process.myPid() == pid)
+            recordDescriptorClasses(directory, prefix, cycle)
+            val descriptor = instrumentation.uiAutomation.executeShellCommand("dumpsys meminfo -d $pid")
+            val raw = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use {
+                it.reader(Charsets.UTF_8).readText()
+            }
+            check(raw.isNotBlank())
+            File(directory, "${prefix}meminfo-$cycle.txt").writeText(raw)
+        }
+
+        fun nativeCycle(surface: android.view.Surface?) {
+            val engine = com.google.android.filament.Engine.create(com.google.android.filament.Engine.Backend.OPENGL)
+            val lifetime = NativeSessionLifetime()
+            lifetime.register(NativeSessionLifetime.Slot.ENGINE) { engine.destroy() }
+            lifetime.register(NativeSessionLifetime.Slot.SYNCHRONIZE) { engine.flushAndWait() }
+            try {
+                if (surface != null) {
+                    check(surface.isValid)
+                    lifetime.acquire(NativeSessionLifetime.Slot.SWAP_CHAIN,
+                        { engine.createSwapChain(surface) }, engine::destroySwapChain)
+                }
+                lifetime.ready()
+            } catch (failure: RuntimeException) {
+                try { lifetime.close() } catch (cleanup: NativeCleanupFailure) {
+                    cleanup.addSuppressed(failure)
+                    throw cleanup
+                }
+                throw failure
+            }
+            lifetime.close()
+            check(lifetime.state == NativeSessionLifetime.State.CLOSED)
+        }
+
+        fun surfaceCycle(native: Boolean) {
+            val intent = android.content.Intent(context, DiagnosticSurfaceActivity::class.java)
+                .putExtra("native-stage-no-canvas", true)
+            ActivityScenario.launch<DiagnosticSurfaceActivity>(intent).use { scenario ->
+                val deadline = SystemClock.elapsedRealtime() + 15_000L
+                var ready = false
+                while (!ready && SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity { activity ->
+                        val view = activity.diagnosticSurface
+                        ready = view.holder.surface.isValid && view.width > 0 && view.height > 0
+                        check(!activity.framePosted)
+                        if (ready && native) nativeCycle(view.holder.surface)
+                    }
+                    if (!ready) SystemClock.sleep(100)
+                }
+                check(ready) { "Stage control surface not ready" }
+            }
+        }
+
+        for (cycle in 1..6) {
+            if (withSwapchain) surfaceCycle(false)
+            record("control-", cycle)
+        }
+        for (cycle in 1..6) {
+            if (withSwapchain) surfaceCycle(true)
+            else instrumentation.runOnMainSync { nativeCycle(null) }
+            record("stage-", cycle)
+        }
+        File(directory, "completed.txt").writeText("${if (withSwapchain) "swapchain" else "engine"},$pid,6\n")
+        unknownDeviceAliases.clear()
+    }
+
     /** Short collection pilot only; the 100-cycle/50-cycle stress gates remain separate. */
     @Test fun collectSameProcessTeardownTelemetry() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

@@ -35,6 +35,8 @@ class DiagnosticSurfaceActivity : Activity() {
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) { framePosted = false }
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    // Stage probe owns the buffer producer; never connect Canvas in that mode.
+                    if (intent.getBooleanExtra("native-stage-no-canvas", false)) return
                     val canvas = holder.lockCanvas() ?: return
                     try {
                         canvas.drawColor(Color.rgb(26, 31, 41))

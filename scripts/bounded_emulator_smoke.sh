@@ -170,6 +170,34 @@ grep -Eq '^OK \(6 tests\)' "$out/pixelcopy-instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$out/pixelcopy-instrumentation.txt"
 [[ "$export_rc" == 0 ]]
 python3 -m scripts.collect_fixture_telemetry "$out/telemetry" | tee "$out/telemetry/analysis.txt"
+# Fresh instrumentation process per native stage; original six-test pilot is already complete.
+for stage in engine swapchain; do
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell run-as com.androidmocks.app rm -rf cache/native-stage
+  stage_rc=0
+  timeout -k 5s 120s adb -s "$serial" shell am instrument -w -r \
+    -e class "com.androidmocks.app.NativeStageProbeTest#${stage}Only" \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/$stage-instrumentation.txt" || stage_rc=$?
+  mkdir -p "$out/native-stage/$stage"
+  stage_export_rc=0
+  for cycle in {1..6}; do
+    for prefix in control stage; do
+      for kind in fd device-fd unknown-fd meminfo; do
+        name="$prefix-$kind-$cycle.txt"
+        if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/native-stage/$name" > "$out/native-stage/$stage/$name"; then
+          stage_export_rc=1
+        fi
+      done
+    done
+  done
+  if ! adb_cmd exec-out run-as com.androidmocks.app cat cache/native-stage/completed.txt > "$out/native-stage/$stage/completed.txt"; then
+    stage_export_rc=1
+  fi
+  [[ "$stage_rc" == 0 && "$stage_export_rc" == 0 ]]
+  grep -Eq '^OK \(1 test\)' "$out/$stage-instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$out/$stage-instrumentation.txt"
+  python3 -m scripts.analyze_native_stage "$out/native-stage/$stage" "$stage" | tee "$out/native-stage/$stage/report.txt"
+done
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"

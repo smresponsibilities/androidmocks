@@ -38,7 +38,7 @@ def viewport_bounds(path):
 def ready(path):
     viewport_bounds(path)
     if not any(n.get("package") == "com.androidmocks.app"
-               and n.get("text") == "3D frame rendered"
+               and n.get("text") == "3D frame submitted"
                for n in ET.parse(path).iter("node")):
         raise ValueError("Fixture has not submitted a frame")
 

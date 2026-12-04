@@ -7,7 +7,7 @@
     <string name="open_fixture">Open 3D fixture</string>
     <string name="fixture_title">3D rendering experiment</string>
     <string name="fixture_waiting">Waiting for 3D surface</string>
-    <string name="fixture_ready">3D frame rendered</string>
+    <string name="fixture_ready">3D frame submitted</string>
     <string name="fixture_error">3D rendering unavailable</string>
     <string name="fixture_help">Drag to orbit. Use the buttons to zoom or reset.</string>
     <string name="fixture_reset">Reset view</string>

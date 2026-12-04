@@ -46,7 +46,7 @@ jobs:
       - name: Validate privacy resource policy
         run: python3 scripts/check_backup_policy.py
       - name: Build, unit test and lint
-        run: ./gradlew --no-daemon :core-model:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+        run: ./gradlew --no-daemon :core-model:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Print complete lint report
         if: always()
         run: |
@@ -118,7 +118,7 @@ jobs:
         env:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_GPU: swangle
-        run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API"
+        run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

@@ -1,0 +1,142 @@
+package com.androidmocks.app
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
+
+/** Observes actual surface buffers, never equates submission or copy success with presentation. */
+@RunWith(AndroidJUnit4::class)
+class FirstFramePixelCopyTest {
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
+        }
+    }
+
+    private data class Observation(val code: Int, val valid: Boolean, val details: String)
+
+    private fun classify(bitmap: Bitmap): Observation {
+        val groups = Array(4) { LongArray(3) }
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        for (i in pixels.indices) {
+            val r = Color.red(pixels[i])
+            val g = Color.green(pixels[i])
+            val b = Color.blue(pixels[i])
+            val low = minOf(r, g)
+            val high = maxOf(r, g)
+            val group = when {
+                r > 60 && 100*r > 135*g && 100*r > 135*b -> 0
+                g > 60 && 100*g > 135*r && 100*g > 135*b -> 1
+                b > 60 && 100*b > 135*r && 100*b > 135*g -> 2
+                low > 80 && 100*low > 145*b && 100*high < 145*low -> 3
+                else -> -1
+            }
+            if (group >= 0) {
+                groups[group][0]++
+                groups[group][1] += (i % bitmap.width).toLong()
+                groups[group][2] += (i / bitmap.width).toLong()
+            }
+        }
+        val details = groups.joinToString(";") { it.joinToString(",") }
+        val minimum = maxOf(30, pixels.size / 1000).toLong()
+        if (groups.any { it[0] < minimum }) return Observation(PixelCopy.SUCCESS, false, details)
+        val x = groups.map { it[1].toDouble() / it[0] }
+        val y = groups.map { it[2].toDouble() / it[0] }
+        return Observation(PixelCopy.SUCCESS,
+            x[0] < x[1] && x[2] < x[3] && y[0] < y[2] && y[1] < y[3], details)
+    }
+
+    private fun verifyBuffer(scenario: ActivityScenario<FixtureActivity>, generation: Int): SurfaceView {
+        val start = SystemClock.elapsedRealtime()
+        val deadline = start + 15_000
+        var attempt = 0
+        var last = "no submitted frame"
+        val main = Handler(Looper.getMainLooper())
+        var previousView: SurfaceView? = null
+        while (SystemClock.elapsedRealtime() < deadline && attempt < 30) {
+            val result = AtomicReference<Observation?>()
+            val completion = CountDownLatch(1)
+            val copiedView = AtomicReference<SurfaceView?>()
+            scenario.onActivity { activity ->
+                val views = descendants(activity.window.decorView).toList()
+                val viewport = views.filterIsInstance<SurfaceView>().single()
+                val submitted = views.filterIsInstance<TextView>().any {
+                    it.text.toString() == activity.getString(R.string.fixture_ready)
+                }
+                if (!submitted || !viewport.holder.surface.isValid ||
+                    viewport.width <= 0 || viewport.height <= 0) {
+                    completion.countDown()
+                    return@onActivity
+                }
+                copiedView.set(viewport)
+                val surface = viewport.holder.surface
+                val scale = minOf(1.0, 512.0 / maxOf(viewport.width, viewport.height))
+                val bitmap = Bitmap.createBitmap(
+                    maxOf(1, (viewport.width * scale).roundToInt()),
+                    maxOf(1, (viewport.height * scale).roundToInt()), Bitmap.Config.ARGB_8888)
+                try {
+                    PixelCopy.request(viewport, bitmap, { code ->
+                        try {
+                            val current = viewport.isAttachedToWindow &&
+                                viewport.holder.surface === surface && surface.isValid
+                            result.set(if (code == PixelCopy.SUCCESS && current) classify(bitmap)
+                                else Observation(code, false, "current=$current"))
+                        } finally {
+                            bitmap.recycle()
+                            completion.countDown()
+                        }
+                    }, main)
+                } catch (failure: RuntimeException) {
+                    bitmap.recycle()
+                    throw failure
+                }
+            }
+            assertTrue("PixelCopy callback timed out", completion.await(3, TimeUnit.SECONDS))
+            val observation = result.get()
+            if (observation != null) {
+                attempt++
+                val current = requireNotNull(copiedView.get())
+                if (previousView != null) assertTrue("Surface replaced during observation", previousView === current)
+                previousView = current
+                last = "code=${observation.code} valid=${observation.valid} ${observation.details}"
+                Log.i("AndroidMocksPixelCopy", "generation=$generation attempt=$attempt elapsedMs=${SystemClock.elapsedRealtime() - start} $last")
+                if (observation.valid) return current
+                assertTrue("Unrecoverable PixelCopy error: $last",
+                    observation.code == PixelCopy.SUCCESS ||
+                        observation.code == PixelCopy.ERROR_SOURCE_NO_DATA ||
+                        observation.code == PixelCopy.ERROR_TIMEOUT)
+            }
+            SystemClock.sleep(150)
+        }
+        throw AssertionError("No correct fixture buffer within bounded observation: generation=$generation attempts=$attempt $last")
+    }
+
+    @Test fun correctSurfacePixelsBeforeAndAfterActivityRecreation() {
+        ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+            val first = verifyBuffer(scenario, 1)
+            scenario.recreate()
+            val second = verifyBuffer(scenario, 2)
+            assertNotSame("Recreated activity must have a different viewport", first, second)
+        }
+    }
+}

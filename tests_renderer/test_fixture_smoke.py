@@ -18,7 +18,7 @@ class FixtureSmokeTest(unittest.TestCase):
         self.xml.write_text(
             '<hierarchy><node package="com.androidmocks.app" '
             'content-desc="Interactive synthetic 3D device" bounds="[40,40][120,120]"/>'
-            '<node package="com.androidmocks.app" text="3D frame rendered"/></hierarchy>'
+            '<node package="com.androidmocks.app" text="3D frame submitted"/></hierarchy>'
         )
 
     def colored(self, origin, flip=False):

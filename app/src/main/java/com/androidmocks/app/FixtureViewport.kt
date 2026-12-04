@@ -55,7 +55,7 @@ internal class FixtureViewport(
                 if (current.render(nanos) && !ready) {
                     ready = true
                     statusListener?.invoke(R.string.fixture_ready)
-                    Log.i(TAG, "Rendered original GLB fixture")
+                    Log.i(TAG, "Submitted original GLB fixture frame")
                 }
                 schedule()
             } catch (e: RuntimeException) {

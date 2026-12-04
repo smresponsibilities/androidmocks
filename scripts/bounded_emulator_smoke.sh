@@ -7,6 +7,8 @@ out="${3:?Evidence directory required}"
 mkdir -p "$out"
 test -s "$apk"
 avd="${4:?AVD name required}"
+test_apk="${5:?Instrumentation APK required}"
+test -s "$test_apk"
 serial=emulator-5554
 : "${ANDROID_AVD_HOME:?explicit shared AVD directory required}"
 test -s "$ANDROID_AVD_HOME/$avd.ini"
@@ -137,6 +139,16 @@ for attempt in 1 2; do
   adb_cmd logcat -b crash -d -v brief > "$out/crashes-after-$attempt.txt"
   python3 scripts/fixture_smoke.py crashes "$out/crashes-after-$attempt.txt"
 done
+# Independent surface-buffer observation, after the unchanged display smoke.
+adb_cmd install -t "$test_apk" | tee "$out/install-test.txt"
+grep -q '^Success' "$out/install-test.txt"
+timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
+  -e class com.androidmocks.app.FirstFramePixelCopyTest \
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/pixelcopy-instrumentation.txt"
+grep -Eq '^OK \(1 test\)' "$out/pixelcopy-instrumentation.txt"
+grep -q '^INSTRUMENTATION_CODE: -1' "$out/pixelcopy-instrumentation.txt"
+adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/after-instrumentation.txt"
+grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
 python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
 # Retain conservative detection on the fresh isolated guest, including native

@@ -12,6 +12,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.0.1-dev"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -24,6 +25,9 @@ kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core-model"))
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:core:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
     // SDK 37 is unavailable on the validated runner; isolated spike pin.
     //noinspection GradleDependency
     implementation("com.google.android.filament:filament-android:1.75.0")

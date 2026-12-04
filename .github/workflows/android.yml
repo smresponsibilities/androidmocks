@@ -59,10 +59,13 @@ jobs:
             echo "::error::Unexpected network or broad media permission"
             exit 1
           fi
-      - name: Install screenshot verification dependency
+      - name: Install emulator runtime and screenshot dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-pil
+          sudo apt-get install -y --no-install-recommends python3-pil libpulse0
+          mkdir -p evidence
+          dpkg-query -W python3-pil libpulse0 | tee evidence/host-packages.txt
+          ldconfig -p | grep -F 'libpulse.so.0'
       - name: Enable KVM
         run: |
           set -euo pipefail

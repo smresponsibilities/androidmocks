@@ -1229,4 +1229,3 @@ The supplied expanded review is normalized below. Parent tickets are completion 
 - Gate: T01–T12 evidence, no automatic tag.
 - Depends: B15-T01, B15-T02, B12-T02, B14-T02, B13-T03, SEC-T01, SEC-T02, QA-T01, QA-T02, QA-T03, REL-T01.
 - Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
-

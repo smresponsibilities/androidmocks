@@ -24,3 +24,14 @@ class MasterRoadmapTest(unittest.TestCase):
         self.data["tickets"][0].update(status="verified-done", evidence=[])
         with self.assertRaises(ValueError):
             validate(self.data)
+
+    def test_invalid_leaf_parent(self):
+        leaf = next(t for t in self.data["tickets"] if "-S" in t["id"])
+        leaf["parent"] = "M0-T01"
+        with self.assertRaises(ValueError):
+            validate(self.data)
+
+    def test_missing_order_entry(self):
+        self.data["topologicalOrder"].pop()
+        with self.assertRaises(ValueError):
+            validate(self.data)

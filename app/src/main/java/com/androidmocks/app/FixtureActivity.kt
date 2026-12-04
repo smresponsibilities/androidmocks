@@ -24,6 +24,7 @@ class FixtureActivity : Activity() {
         val help = TextView(this).apply { setText(R.string.fixture_help) }
         viewport = FixtureViewport(this).apply {
             statusListener = { status.setText(it) }
+            restorePose(savedInstanceState?.getDoubleArray(POSE_KEY))
         }
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun control(label: Int, action: () -> Unit) {
@@ -44,6 +45,11 @@ class FixtureActivity : Activity() {
         setContentView(column)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putDoubleArray(POSE_KEY, viewport.pose.savedValues())
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onStart() {
         super.onStart()
         viewport.setActive(true)
@@ -58,4 +64,6 @@ class FixtureActivity : Activity() {
         viewport.dispose()
         super.onDestroy()
     }
+
+    private companion object { const val POSE_KEY = "fixture.camera.pose.v1" }
 }

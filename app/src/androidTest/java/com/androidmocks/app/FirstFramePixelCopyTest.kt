@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.View
@@ -188,6 +189,44 @@ class FirstFramePixelCopyTest {
             awaitIdle(scenario, zoomed)
             val restored = verifyBuffer(scenario, 3) { it in original.span * 0.95..original.span * 1.05 }
             assertTrue("Reset replaced the viewport", restored.view === original.view)
+        }
+    }
+
+    @Test fun gestureAndZoomSurviveActivityRecreation() {
+        ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+            val original = verifyBuffer(scenario, 1)
+            val initial = awaitIdle(scenario, 0)
+            var saved = FixturePose.DEFAULT
+            scenario.onActivity { activity ->
+                val viewport = descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single()
+                val downTime = SystemClock.uptimeMillis()
+                fun send(action: Int, x: Float, y: Float) {
+                    val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+                    try { assertTrue(viewport.onTouchEvent(event)) } finally { event.recycle() }
+                }
+                send(MotionEvent.ACTION_DOWN, 80f, 80f)
+                send(MotionEvent.ACTION_MOVE, 90f, 85f)
+                send(MotionEvent.ACTION_UP, 90f, 85f)
+                viewport.zoom(0.85)
+                saved = viewport.pose
+                assertEquals(-0.08, saved.yaw, 1e-12)
+                assertEquals(0.04, saved.pitch, 1e-12)
+                assertEquals(0.255, saved.distance, 1e-12)
+            }
+            awaitIdle(scenario, initial)
+            val changed = verifyBuffer(scenario, 2) { it > original.span * 1.08 }
+            scenario.recreate()
+            val restored = verifyBuffer(scenario, 3) { it in changed.span * 0.95..changed.span * 1.05 }
+            assertNotSame(changed.view, restored.view)
+            val recreated = awaitIdle(scenario, 0)
+            scenario.onActivity { activity ->
+                val viewport = descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single()
+                assertEquals(saved, viewport.pose)
+                viewport.reset()
+                assertEquals(FixturePose.DEFAULT, viewport.pose)
+            }
+            awaitIdle(scenario, recreated)
+            verifyBuffer(scenario, 4) { it in original.span * 0.95..original.span * 1.05 }
         }
     }
 }

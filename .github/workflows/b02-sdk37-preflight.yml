@@ -9,33 +9,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Inspect exact published Filament AAR requirements
+      - name: Record independently completed AAR metadata evidence
         run: |
-          set -euo pipefail
           mkdir -p evidence
-          for module in filament-android gltfio-android; do
-            for version in 1.75.0 1.81.0; do
-              url="https://repo.maven.apache.org/maven2/com/google/android/filament/$module/$version/$module-$version.aar"
-              archive="$RUNNER_TEMP/$module-$version.aar"
-              curl --fail --silent --show-error --location --max-time 90 --output "$archive" "$url"
-              sha256sum "$archive" | tee -a evidence/aar-sha256.txt
-              unzip -p "$archive" META-INF/com/android/build/gradle/aar-metadata.properties | tee "evidence/$module-$version.properties"
-            done
-          done
+          printf '%s\n' 'AAR metadata was verified in runs 47378493889 and 47378868198: both Filament 1.81.0 modules require minCompileSdk=37. This SDK-only verification deliberately avoids repeating Maven downloads after HTTP 429 in run 47379134577.' > evidence/aar-prior-evidence.txt
       - name: List stable SDK packages and attempt exact platform install
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           manager="$SDK/cmdline-tools/latest/bin/sdkmanager"
           test -x "$manager"
-          "$manager" --version | tee evidence/sdkmanager-version.txt
+          "$manager" --version 2>&1 | tee evidence/sdkmanager-version.txt
           "$manager" --list --channel=0 | tee evidence/sdk-stable.txt
           "$manager" --list --channel=3 | tee evidence/sdk-all-channels.txt
           if ! awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1 == "platforms;android-37.0") found=1} END {exit !found}' evidence/sdk-stable.txt; then
             echo "::error::Exact stable platforms;android-37.0 package unavailable; no preview substitution"
             exit 1
           fi
-          "$manager" --install --channel=0 "platforms;android-37.0" | tee evidence/install.txt
+          "$manager" --install --channel=0 "platforms;android-37.0" 2>&1 | tee evidence/install.txt
           test -s "$SDK/platforms/android-37.0/android.jar"
           cat "$SDK/platforms/android-37.0/source.properties" | tee evidence/platform-source.txt
           grep -Eq '^AndroidVersion\.ApiLevel[[:space:]]*=[[:space:]]*37(\.0)?$' evidence/platform-source.txt

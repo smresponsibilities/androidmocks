@@ -503,3 +503,730 @@ For each ticket: read exact files and tagged upstream API; identify confirmed vs
 ## Research queue
 
 Search exact tagged Filament JNI native-window acquisition/release, Renderer.renderStandaloneView and readPixels signatures, Engine sharedContext and Stream APIs; inspect actual AAR and NDK binaries. Verify SDK37 runner installation and AGP/Gradle/Kotlin compatibility from official releases. Check Media3 CodecDB/RawAssetLoader/inspector-frame artifacts/minSdk and HDR capability. Verify Android 16KB docs, picker grants, PixelCopy, foreground service and scoped storage API variants. Do not treat search snippets as execution evidence.
+
+## Leaf-level audit intake (revision 2)
+
+The supplied expanded review is normalized below. Parent tickets are completion gates; leaf tickets execute in topological order. The JSON ledger is authoritative for dependencies and current status. Previous inventory is retained as historical intake. Proposed numeric limits require calibration; a missing metric is not zero. FD trend is evidence of leakage, not proof of its specific native cause. SurfaceFlinger latency is optional diagnostic evidence, not universal presentation proof; PixelCopy must check current-generation pixels. SHA1 alone cannot establish SHA256 provenance and signatures require authenticated keys. No blanket Throwable catches. SAF publish explicitly non-atomic, with provider cleanup failure surfaced. Native camera cleanup verified against tagged sources; no redundant destroyEntity call. 24 packaged native library entries and both APK alignment checks passed in CI 47358276890; release bundle and real 16 KiB execution remain open.
+
+### B01-T01 — Separate selected runtime/build/test inventory
+
+#### B01-T01-S01 — Selected runtime inventory and packaged APK map
+
+- Steps: Export exact selected configurations; cross-check archive native and DEX evidence; keep attribution unknown if not provable.
+- Gate: Mock runtime vulnerable vs build-only graph; actual APK and selected graph archived.
+- Depends: M0-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B01-T01-S02 — Complete independent artifact provenance
+
+- Steps: Verify every artifact SHA256 against independently fetched canonical bytes or authenticated publisher digest; SHA1 alone and untrusted signature keys insufficient; missing evidence blocks clearance.
+- Gate: Mismatch, missing checksum, untrusted key, unavailable canonical source and clean verified artifact fixtures.
+- Depends: B01-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B02-T02 — Native teardown and partial initialization
+
+#### B02-T02-S01 — Verify tagged destruction semantics
+
+- Steps: Inspect Engine.java, details/Engine.cpp, CameraManager.cpp, AssetLoader/ResourceLoader/UbershaderProvider and ModelViewer v1.75.0. Fresh camera owns its transform; existing destruction sequence valid; EntityManager.getEntityCount exists.
+- Gate: Exact upstream blob hashes and source line references recorded.
+- Depends: B02-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B02-T02-S02 — Fail-closed native session ownership
+
+- Steps: Explicit initialization/ready/closing/closed/fatal state; null before destroy, preserve original failure, abort unsafe JNI sequence on teardown failure; no automatic replacement after uncertain cleanup. Test partial-init and close faults. Separate surface lifetime only after measured decision.
+- Gate: Every successful allocation has a tested cleanup path, repeated close no-op, failed flush halts JNI, API26/36 smoke.
+- Depends: B02-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B02-T03 — Presentation readiness and viewport ROI
+
+#### B02-T03-S01 — Generation-aware first buffer readiness
+
+- Steps: Rename submit signal; instrument PixelCopy correct quadrants and time bounded observable buffer checks; investigate layer-specific SurfaceFlinger timestamps and distinguish stale/unavailable stats. No guaranteed latch from one vsync.
+- Gate: Per-generation timestamps, correct pixel assertions, API26/36 display captures; record unavailable stats rather than false pass.
+- Depends: B02-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B02-T04 — Demand rendering and pointer/camera persistence
+
+#### B02-T04-S01 — On-demand frame scheduler
+
+- Steps: Dirty generation, bounded retries for skipped beginFrame, suspend/resume invalidation; account for temporal convergence.
+- Gate: Frame counters stop after settle, redraw on changes, no stale callbacks.
+- Depends: B02-T03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B02-T04-S02 — Pointer continuity and saved pose
+
+- Steps: Active pointer ID handoff, cancel handling, finite bounded pose, save/restore on recreation.
+- Gate: Multi-pointer regression, rotation restore and gesture pixel checks.
+- Depends: B02-T04-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B02-T05 — Lifecycle/asset stress and hardware
+
+#### B02-T05-S01 — Multi-layer telemetry
+
+- Steps: FD, actual EntityManager.getEntityCount, native heap and PSS/graphics tracks with missing metrics explicit; post-warmup trend; no forced GC as sole leak proof.
+- Gate: Synthetic +1 FD/cycle and increasing graphics memory reject; flat noisy baseline accepted with calibrated thresholds.
+- Depends: B02-T04.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B02-T05-S02 — Emulator and physical stress
+
+- Steps: 100 surface cycles and 50 asset cycles; collect FD, entities, native/PSS, EGL/GL/Gfx, DMA-BUF where supported; record driver/device and per-cycle timing.
+- Gate: No crashes/ANR, no sustained resource leak, physical Adreno/Mali separate evidence.
+- Depends: B02-T05-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B03-T01 — Scoped photo ingress
+
+#### B03-T01-S01 — Scoped picker
+
+- Steps: PickVisualMedia and API26 fallback verified; no broad permissions.
+- Gate: Picker cancellation and fallback tests.
+- Depends: B02-T04, B01-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B03-T01-S02 — Bounded hashed private copy
+
+- Steps: Stream at most 50 MiB (proposed), validate supported signatures with bounded parser, stage/commit by hash, cleanup and redact.
+- Gate: Oversize, empty, corrupt, duplicate and denied provider cases.
+- Depends: B03-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B03-T01-S03 — Provider and privacy tests
+
+- Steps: Synthetic ContentProvider grants/stream failures and permission audit.
+- Gate: Transient/persistable and fault cases green.
+- Depends: B03-T01-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B03-T02 — Bounded decode and EXIF/color
+
+#### B03-T02-S01 — Header and decode memory bounds
+
+- Steps: Checked dimensions/pixel cap and total peak allocations; hardware limits from verified owner context.
+- Gate: Bomb and truncated input rejected without OOM.
+- Depends: B03-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B03-T02-S02 — Eight EXIF orientations
+
+- Steps: Verify decoder applies orientation once, API26/27 explicit matrices tested.
+- Gate: Eight asymmetric orientation charts; tolerances for lossy JPEG.
+- Depends: B03-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B03-T02-S03 — SDR color and HDR policy
+
+- Steps: sRGB conversion and Gainmap detection; removing gainmap alone is not general HDR tone mapping.
+- Gate: P3/ICC/alpha/Ultra HDR reference tests.
+- Depends: B03-T02-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B03-T02-S04 — Decode adversarial corpus
+
+- Steps: Generate licensed synthetic EXIF/ICC/bomb fixtures and verify bounded resources.
+- Gate: All API-tier tests, no unsupported benchmark claim.
+- Depends: B03-T02-S03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B03-T03 — Screen material/texture mapping
+
+#### B03-T03-S01 — Version-matched material compiler
+
+- Steps: Verify matc provenance/ABI, unlit original material, calibrated tone mapping.
+- Gate: Compile and load actual material; color chart.
+- Depends: B03-T02, B02-T04.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B03-T03-S02 — Contain and cover UV math
+
+- Steps: Pure Kotlin fit transform and finite crop controls.
+- Gate: Aspect and corner coordinate properties.
+- Depends: B03-T03-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B03-T03-S03 — GPU texture retirement
+
+- Steps: Verify upload callback and mip/anisotropy support; fence/ordered lifetime, no arbitrary two-frame safety assumption.
+- Gate: 50 swaps, no stale texture or leak.
+- Depends: B03-T03-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B03-T03-S04 — Screen mapping acceptance
+
+- Steps: Synthetic aspect, transparent and color markers.
+- Gate: T01 actual pixels on emulator and hardware.
+- Depends: B03-T03-S03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B04-T01 — Offscreen render target feasibility
+
+#### B04-T01-S01 — Standalone offscreen alpha spike
+
+- Steps: Verify exact APIs and isolated scene/view; compare standalone and headless fallback.
+- Gate: Real RGBA background/edge samples with postprocessing variants.
+- Depends: B03-T03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B04-T01-S02 — Shared camera projection
+
+- Steps: Share mathematical framing between preview and output, compare normalized landmarks.
+- Gate: Aspect and resolution parity.
+- Depends: B04-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B04-T01-S03 — Peak allocation estimator
+
+- Steps: Checked dimensions, color/depth/MSAA/readback/encode budgets; hardware maxima and measured headroom.
+- Gate: Overflow and oversize rejection.
+- Depends: B04-T01-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B04-T02 — Readback/PNG color and lifetime
+
+#### B04-T02-S01 — Async readback ownership
+
+- Steps: Verify callback signatures/thread, retain direct buffers until completion; avoid waiting on callback owner thread.
+- Gate: Cancel/failure and 20 readbacks.
+- Depends: B04-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B04-T02-S02 — Row order and alpha conversion
+
+- Steps: Empirical Y orientation and linear/display transfer; avoid Bitmap double-unpremultiply.
+- Gate: Asymmetric chart and black/white edge composite.
+- Depends: B04-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B04-T02-S03 — PNG golden and resource gate
+
+- Steps: Check alpha/fringes and measured resource trend.
+- Gate: T05 and repeat exports.
+- Depends: B04-T02-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B04-T03 — Still framing and publish transaction
+
+#### B04-T03-S01 — Private verified temp output
+
+- Steps: Encode and validate output integrity, not just header.
+- Gate: Truncation and cancellation tests.
+- Depends: B04-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B04-T03-S02 — MediaStore vs non-atomic SAF
+
+- Steps: Pending row publication; provider cleanup attempt with cleanupIncomplete warning; journal pending resources.
+- Gate: ENOSPC and provider deletion refusal.
+- Depends: B04-T03-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B04-T03-S03 — Publish fault injection
+
+- Steps: Cancellation, output validation, storage failures and process recovery.
+- Gate: No silent partial output; explicit cleanup outcome.
+- Depends: B04-T03-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B05-T01 — Immutable domain reducer and undo
+
+#### B05-T01-S01 — Platform-independent scene types
+
+- Steps: Immutable data and bounded finite values, original units.
+- Gate: JVM and architecture tests.
+- Depends: B01-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B05-T01-S02 — Coalesced undo and redo
+
+- Steps: Bound count and memory, gesture transaction, cancel and redo policy.
+- Gate: Random action sequences and history bounds.
+- Depends: B05-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B05-T02 — Camera math
+
+#### B05-T02-S01 — Quaternion camera math
+
+- Steps: Verify local/world multiplication convention, orbit/pan/dolly; finite normalized rotation.
+- Gate: Projection and pole tests.
+- Depends: B05-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B05-T02-S02 — Clipping and aspect
+
+- Steps: Compute bounds in camera space, not just distance; verify extreme cases.
+- Gate: No clipping in supported framing.
+- Depends: B05-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B05-T02-S03 — Math property tests
+
+- Steps: Exact reset, rotation equivalence and extreme inputs.
+- Gate: T02 JVM tests.
+- Depends: B05-T02-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B05-T03 — Accessible Compose editor
+
+#### B05-T03-S01 — Gesture arbitration
+
+- Steps: Explicit pointers and tap vs orbit/pinch/pan.
+- Gate: Multitouch and selection regression.
+- Depends: B05-T02, B02-T04.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B05-T03-S02 — Stable Compose viewport and accessibility
+
+- Steps: Retain identity, insets, 48dp targets and numeric controls.
+- Gate: Font scale/rotation/TalkBack, no unwanted reallocation.
+- Depends: B05-T03-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B06-T01 — Original procedural device factory
+
+#### B06-T01-S01 — Parametric original mesh
+
+- Steps: Rounded geometry and material slots, smooth normals and no copied CAD.
+- Gate: Determinism and topology.
+- Depends: B02-T05.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B06-T01-S02 — Screen/glass layering and UV
+
+- Steps: Verified depth/precision/materials, no fixed separation guarantee.
+- Gate: Depth and UV charts at varied pose.
+- Depends: B06-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B06-T01-S03 — Optional foldable model
+
+- Steps: Capability-gated independent hinge/screen metadata; not MVP promise.
+- Gate: Limits and independent screens.
+- Depends: B06-T01-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B06-T01-S04 — Validator and turntable
+
+- Steps: Khronos, deterministic hashes and actual front/rear/oblique render.
+- Gate: Zero errors/warnings and visual review.
+- Depends: B06-T01-S03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B06-T02 — GLB validation and provenance
+
+#### B06-T02-S01 — Bounded GLB parser
+
+- Steps: Checked chunks/accessors/buffers/images/URI/extensions/counts and budgets before JNI.
+- Gate: Malformed and overflow/fuzz fixtures.
+- Depends: B06-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B06-T02-S02 — Provenance and adversarial tests
+
+- Steps: Hash/rights manifest and negative corpus.
+- Gate: No native invocation on rejection.
+- Depends: B06-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B07-T01 — Studio IBL and compression
+
+#### B07-T01-S01 — Verify CC0 HDRIs
+
+- Steps: Individual rights, source and output hashes.
+- Gate: License manifest check.
+- Depends: B06-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B07-T01-S02 — Bake and load IBL
+
+- Steps: Tagged cmgen/KTX signatures and measured size/quality, no arbitrary 512KB promise.
+- Gate: Real load and rotation highlights.
+- Depends: B07-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B07-T01-S03 — PBR material controls
+
+- Steps: Original metallic/glass presets and adjustable reflections.
+- Gate: Visual and color fidelity comparisons.
+- Depends: B07-T01-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B07-T02 — Shadows and screen color
+
+#### B07-T02-S01 — Transparent contact shadow
+
+- Steps: Verify actual material and shadow API; alpha composition.
+- Gate: Transparent unshadowed pixels and grounded shadow.
+- Depends: B07-T01, B04-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B07-T02-S02 — Color pipeline calibration
+
+- Steps: Measure tone map effects, verify supported bypass/composite alternative; no presumed invertibility.
+- Gate: 24-patch chart, calibrated tolerance.
+- Depends: B07-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B07-T03 — DOF, adaptive AA and background
+
+#### B07-T03-S01 — Focus and DOF
+
+- Steps: Verify tagged camera/DOF parameters and focus distance.
+- Gate: Sharpness fixture and real GPU performance.
+- Depends: B07-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B07-T03-S02 — Adaptive AA tiers
+
+- Steps: Measure FXAA/TAA/MSAA availability and memory; no forced unsupported combination.
+- Gate: Quality/performance comparison.
+- Depends: B07-T03-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B07-T03-S03 — Local palette/backgrounds
+
+- Steps: Deterministic bounded palette extraction and gradients/images.
+- Gate: Synthetic palette and contrast tests.
+- Depends: B07-T03-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B08-T01 — GPU-to-codec feasibility
+
+#### B08-T01-S01 — Verify exact GPU interop APIs
+
+- Steps: Tagged Engine/Texture/Renderer/Stream and Android EGL APIs; do not assume shared context or imported texture support.
+- Gate: API matrix, source paths and actual compile probe.
+- Depends: B02-T05, B04-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B08-T01-S02 — Encoder drain and mux state machine
+
+- Steps: Surface codec capability, concurrent drain, EOS and output format, cancellation.
+- Gate: Backpressure/fault tests and raw PTS trace.
+- Depends: B08-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B08-T01-S03 — Direct swapchain timestamp spike
+
+- Steps: Separate monotonic render time from media PTS; test presentation time semantics and stalls.
+- Gate: VFX01/02 actual decoded markers and PTS.
+- Depends: B08-T01-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B08-T01-S04 — Explicit EGL bridge alternatives
+
+- Steps: Prove sharing and fences or producer-consumer generation and buffer ownership; one frame in flight where needed.
+- Gate: VFX01/02 on physical devices.
+- Depends: B08-T01-S03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B08-T01-S05 — CPU diagnostic and ADR
+
+- Steps: Readback reference with verified YUV/codec support; choose route only from hardware results.
+- Gate: Independent oracle and documented failed routes.
+- Depends: B08-T01-S04.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B08-T02 — Rational Kotlin timebase and marker oracle
+
+#### B08-T02-S01 — Checked rational timebase
+
+- Steps: Kotlin exact arithmetic and Python contract parity including bounds.
+- Gate: 1000 vectors and overflow rejection.
+- Depends: B08-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B08-T02-S02 — Hardware marker oracle
+
+- Steps: CRC visual marker, decode independent pixels and demux PTS, preserve raw order and reject duplicates before sorting.
+- Gate: 300 frames each rational rate.
+- Depends: B08-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B08-T02-S03 — Measured container timescale
+
+- Steps: Parse actual MP4 timescale, derive tolerance from observed quantization.
+- Gate: No arbitrary tolerance expansion.
+- Depends: B08-T02-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B08-T03 — Backpressure and hardware certification
+
+#### B08-T03-S01 — Codec fault suite
+
+- Steps: Cancel and inject failure across drain/EOS/storage; verify bounded cleanup.
+- Gate: Ten repetitions and no partial output.
+- Depends: B08-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B08-T03-S02 — Physical GPU codec certification
+
+- Steps: Adreno/Mali device/driver/codec/thermal and resource evidence.
+- Gate: VFX06 actual hardware.
+- Depends: B08-T03-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B09-T01 — VFR source frame provider
+
+#### B09-T01-S01 — Metadata and VFR sample index
+
+- Steps: Preserve decode/presentation distinctions; B-frame timestamps may be nonmonotonic in decode order.
+- Gate: Valid B-frames and corrupt track cases.
+- Depends: B08-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B09-T01-S02 — Deterministic hold-last provider
+
+- Steps: Seek previous sync and decode forward, generation and frame-latch ownership; avoid stale callback assumptions.
+- Gate: Source marker identity and bounded seek.
+- Depends: B09-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B09-T01-S03 — VFR trim corpus
+
+- Steps: Irregular timestamps, non-keyframe trim, rotation and truncated tail.
+- Gate: VFX03 Python oracle.
+- Depends: B09-T01-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B09-T02 — External texture and transform
+
+#### B09-T02-S01 — Stream ownership spike
+
+- Steps: Verify NATIVE/ACQUIRED tagged APIs, supported buffers and release callbacks.
+- Gate: No torn/stale frames or unverified zero-copy promise.
+- Depends: B09-T01, B03-T03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B09-T02-S02 — External UV transforms
+
+- Steps: Empirical crop/rotation/fit composition exactly once.
+- Gate: Corner markers and actual transform matrix.
+- Depends: B09-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B09-T02-S03 — Codec crop test
+
+- Steps: Use genuinely nonaligned encoded dimensions and actual crop metadata; 1920 is divisible by 16.
+- Gate: Visible border, no padding or double rotation.
+- Depends: B09-T02-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B09-T03 — Preview/export clock and HDR/trim
+
+#### B09-T03-S01 — Preview vs virtual export and HDR
+
+- Steps: Separate clocks, verify SDR tone-map capability or reject clearly.
+- Gate: Stall-independent export and unsupported HDR case.
+- Depends: B09-T02, B05-T03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B09-T03-S02 — Trim UI and thumbnails
+
+- Steps: Verify Media3 artifact/minSdk, bounded thumbnail work and accessible numeric fields.
+- Gate: Exclusive trim bounds and seek cancellation.
+- Depends: B09-T03-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B10-T01 — Deterministic timeline
+
+#### B10-T01-S01 — Typed integer-time tracks
+
+- Steps: Define duplicate/cut policy and interpolation contracts.
+- Gate: Schema invariants.
+- Depends: B05-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B10-T01-S02 — SLERP and Bezier evaluator
+
+- Steps: Bounded solver with measured error, shortest path and normalized output.
+- Gate: Steep curve, sign equivalence, cut endpoints.
+- Depends: B10-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B10-T01-S03 — Determinism tests
+
+- Steps: Repeat evaluation, reverse seek, hold and endpoints.
+- Gate: T08 property tests.
+- Depends: B10-T01-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B10-T02 — Timeline authoring and playhead export
+
+#### B10-T02-S01 — Timeline authoring
+
+- Steps: Keyframe UI and accessible timecode steps.
+- Gate: Editing and preset append.
+- Depends: B10-T01, B05-T03, B04-T03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B10-T02-S02 — Still/video parity
+
+- Steps: Freeze same evaluation timestamp; compare actual decoded video when B11 available.
+- Gate: Landmark parity, video dependency remains explicit.
+- Depends: B10-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B11-T01 — Codec profiles
+
+#### B11-T01-S01 — Codec capability negotiation
+
+- Steps: Actual size/rate/alignment/profile; optional CodecDB only after artifact evidence.
+- Gate: No silent downgrade.
+- Depends: B08-T03, B09-T03, B10-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B11-T01-S02 — Capability probe matrix
+
+- Steps: Mock plus physical device reports.
+- Gate: Supported presets and configure failure.
+- Depends: B11-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B11-T02 — Video export jobs and transaction
+
+#### B11-T02-S01 — Frozen job and foreground execution
+
+- Steps: Verify API-specific service restrictions, storage and thermal, explicit cancellation.
+- Gate: Lifecycle and foreground permission tests.
+- Depends: B11-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B11-T02-S02 — Export transaction and recovery
+
+- Steps: Validated MP4; pending row journal and SAF cleanup warning, orphan reaper.
+- Gate: Process-death and provider faults.
+- Depends: B11-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B11-T02-S03 — End-to-end export stress
+
+- Steps: Cancel, storage full, process kill and EOS.
+- Gate: T07 hardware evidence.
+- Depends: B11-T02-S02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B12-T01 — Motion sensor fusion
+
+#### B12-T01-S01 — Lifecycle sensor adapter
+
+- Steps: Register only while resumed, verify rotation vector fallback and display remap.
+- Gate: Absent sensor and rotation tests.
+- Depends: B10-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B12-T01-S02 — Motion pose filtering
+
+- Steps: Quaternion convention, time-based smoothing and reduced-motion policy.
+- Gate: Synthetic jitter and physical latency.
+- Depends: B12-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B12-T02 — Motion recording
+
+#### B12-T02-S01 — Explicit recording and replay
+
+- Steps: Monotonic time mapping, simplification and frozen export isolation.
+- Gate: Deterministic replay.
+- Depends: B12-T01, B10-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B13-T01 — Project index and atomic autosave
+
+#### B13-T01-S01 — Project index
+
+- Steps: Room metadata if justified, reconcile disk source of truth.
+- Gate: Index consistency.
+- Depends: B05-T01, B10-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B13-T01-S02 — Canonical scene and atomic storage
+
+- Steps: Checked serialization, backup and filesystem atomic move support; recover on failure.
+- Gate: Crash injection and roundtrip.
+- Depends: B13-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B13-T02 — Migration and relink
+
+#### B13-T02-S01 — Version migration and relink
+
+- Steps: Read-only future version and preserve original; missing media relink.
+- Gate: Golden schema and corruption cases.
+- Depends: B13-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B13-T03 — Portable archive hardening
+
+#### B13-T03-S01 — Bounded archive transaction
+
+- Steps: Streaming caps, duplicate/path/symlink validation and hash manifest.
+- Gate: Zip slip/bomb/tamper and no staged leftovers.
+- Depends: B13-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B14-T01 — Multi-device and picking
+
+#### B14-T01-S01 — Multi-device scene budget
+
+- Steps: Stable node/media refs and measured GPU constraints.
+- Gate: Memory guard and independent screens.
+- Depends: B06-T01, B10-T01, B03-T03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B14-T01-S02 — Picking and gesture disambiguation
+
+- Steps: Verify View.pick callback and coordinate transform.
+- Gate: Tap vs orbit and stale result.
+- Depends: B14-T01-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B14-T02 — Text and sticker layers
+
+#### B14-T02-S01 — Licensed text/sticker renderer
+
+- Steps: Shared layout and alpha, fonts with provenance.
+- Gate: Preview/PNG/MP4 parity.
+- Depends: B14-T01, B04-T03.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B15-T01 — Onboarding and accessibility
+
+#### B15-T01-S01 — Onboarding and accessibility
+
+- Steps: Synthetic skippable demo, errors and reduced motion.
+- Gate: TalkBack/font scale/keyboard and usability pilot.
+- Depends: B07-T03, B11-T02, B13-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B15-T02 — Release build and signing
+
+#### B15-T02-S01 — R8 and signed binary gates
+
+- Steps: Targeted JNI keep rules, actual symbol availability, signed APK/AAB and split checks.
+- Gate: 16K device, packaged permissions, release checksum.
+- Depends: EXTRA-T02, B01-T02.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+#### B15-T02-S02 — Minified release execution
+
+- Steps: Run actual export and smoke on release builds.
+- Gate: No stripped JNI, hardware tests.
+- Depends: B15-T02-S01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+
+### B15-T03 — Final hardware/offline distribution
+
+#### B15-T03-S01 — Final physical/offline release matrix
+
+- Steps: Physical GPU/low memory, privacy, license notice and explicit maintainer approval.
+- Gate: T01–T12 evidence, no automatic tag.
+- Depends: B15-T01, B15-T02, B12-T02, B14-T02, B13-T03, SEC-T01, SEC-T02, QA-T01, QA-T02, QA-T03, REL-T01.
+- Failure: Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.
+

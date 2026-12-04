@@ -243,10 +243,13 @@ class FirstFramePixelCopyTest {
     }
 
     /** Snapshot FD classes without retaining private paths or descriptor identities. */
+    private val unknownDeviceAliases = mutableMapOf<String, Int>()
+
     private fun recordDescriptorClasses(directory: File, prefix: String, cycle: Int) {
         val names = requireNotNull(File("/proc/self/fd").list()).sorted()
         val groups = sortedMapOf<String, Int>()
         val devices = sortedMapOf<String, Int>()
+        val unknownGroups = sortedMapOf<String, Int>()
         for (name in names) {
             val label = try {
                 val target = Os.readlink("/proc/self/fd/$name")
@@ -258,6 +261,12 @@ class FirstFramePixelCopyTest {
                     target.startsWith("/dev/") -> {
                         val subtype = classifyDeviceTarget(target)
                         devices[subtype] = (devices[subtype] ?: 0) + 1
+                        if (subtype == "other_device") {
+                            // Process-local aliases only. Neither target strings nor stable hashes leave memory.
+                            val id = unknownDeviceAliases.getOrPut(target) { unknownDeviceAliases.size + 1 }
+                            val key = "group_$id"
+                            unknownGroups[key] = (unknownGroups[key] ?: 0) + 1
+                        }
                         "device"
                     }
                     target.startsWith("/memfd:") || target.startsWith("memfd:") -> "memfd"
@@ -272,6 +281,8 @@ class FirstFramePixelCopyTest {
         check(devices.values.sum() == (groups["device"] ?: 0))
         File(directory, "${prefix}fd-$cycle.txt").writeText(histogram(groups))
         File(directory, "${prefix}device-fd-$cycle.txt").writeText(histogram(devices))
+        check(unknownGroups.values.sum() == (devices["other_device"] ?: 0))
+        File(directory, "${prefix}unknown-fd-$cycle.txt").writeText(histogram(unknownGroups))
     }
 
     /** Short collection pilot only; the 100-cycle/50-cycle stress gates remain separate. */
@@ -382,6 +393,20 @@ class FirstFramePixelCopyTest {
             recordDescriptorClasses(directory, "", cycle)
             recordMeminfo(File(directory, "meminfo-$cycle.txt"))
         }
+        // Observe delayed reclaim without forcing GC or creating another renderer.
+        val tailStart = SystemClock.elapsedRealtime()
+        for (seconds in listOf(5, 15, 30)) {
+            val remaining = tailStart + seconds * 1000L - SystemClock.elapsedRealtime()
+            if (remaining > 0) SystemClock.sleep(remaining)
+            instrumentation.waitForIdleSync()
+            check(Process.myPid() == pid)
+            instrumentation.runOnMainSync { check(EntityManager.get().entityCount == 0) }
+            recordDescriptorClasses(directory, "tail-", seconds)
+            recordMeminfo(File(directory, "tail-meminfo-$seconds.txt"))
+            File(directory, "tail-time-$seconds.txt").writeText(
+                "$seconds,${SystemClock.elapsedRealtime() - tailStart},$pid\n")
+        }
+        unknownDeviceAliases.clear()
     }
 
     @Test fun multiPointerDispatchHandsOffWithoutJumpAndCancels() {

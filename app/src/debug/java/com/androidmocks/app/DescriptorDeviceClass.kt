@@ -12,7 +12,10 @@ internal fun classifyDeviceTarget(rawTarget: String): String {
         target == "/dev/ion" || target.startsWith("/dev/dma_heap/") -> "dma_allocator"
         target == "/dev/kgsl-3d0" || target.startsWith("/dev/dri/") ||
             target.startsWith("/dev/mali") -> "gpu_device"
-        target in setOf("/dev/goldfish_pipe", "/dev/qemu_pipe") -> "emulator_pipe"
+        target in setOf("/dev/goldfish_pipe", "/dev/goldfish_pipe_dprctd", "/dev/qemu_pipe") -> "emulator_pipe"
+        target == "/dev/goldfish_address_space" -> "emulator_address_space"
+        target == "/dev/goldfish_sync" -> "emulator_sync"
+        target.startsWith("/dev/vport") || target.startsWith("/dev/virtio-ports/") -> "emulator_port"
         target.startsWith("/dev/graphics/") -> "graphics_device"
         target == "/dev/sw_sync" || target == "/dev/sync" -> "sync_device"
         else -> "other_device"

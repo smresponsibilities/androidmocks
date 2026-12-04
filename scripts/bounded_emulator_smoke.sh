@@ -152,8 +152,15 @@ timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
 mkdir -p "$out/telemetry"
 export_rc=0
 for cycle in {1..6}; do
-  for kind in meta meminfo fd device-fd control-fd control-device-fd control-meminfo activity-fd activity-device-fd activity-meminfo surface-fd surface-device-fd surface-meminfo; do
+  for kind in meta meminfo fd device-fd unknown-fd control-fd control-device-fd control-unknown-fd control-meminfo activity-fd activity-device-fd activity-unknown-fd activity-meminfo surface-fd surface-device-fd surface-unknown-fd surface-meminfo; do
     if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/fixture-telemetry/$kind-$cycle.txt" > "$out/telemetry/$kind-$cycle.txt"; then
+      export_rc=1
+    fi
+  done
+done
+for seconds in 5 15 30; do
+  for kind in fd device-fd unknown-fd meminfo time; do
+    if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/fixture-telemetry/tail-$kind-$seconds.txt" > "$out/telemetry/tail-$kind-$seconds.txt"; then
       export_rc=1
     fi
   done

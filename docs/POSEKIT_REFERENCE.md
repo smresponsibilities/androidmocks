@@ -83,3 +83,29 @@ Build the first model from original geometry in meters, with separate front scre
 ### Result recording
 
 For each experiment record commit, exact Filament version, ABI, Android API, renderer backend, GPU/driver, scene fixture hash, test command, measured result, raw log or image path, and known limitations. Mark unexecuted experiments pending. If the engine fails on the target hardware, retain the failure and update the ADR with evidence; do not remove hardware or correctness gates.
+
+## Video export feasibility handoff (B08)
+
+Research reviewed 2026-12-04. All routes are untested in AndroidMocks; select the simplest route that meets actual decoded-frame and timestamp gates, not the one that merely generates a playable file.
+
+| Route | Public API evidence | Decision |
+| --- | --- | --- |
+| A: Filament directly into codec input Surface | [Renderer Java API](https://github.com/google/filament/blob/main/android/filament-android/src/main/java/com/google/android/filament/Renderer.java) exposes setPresentationTime before endFrame; documented in terms of display scheduling and can be ignored on unsupported backends. | First minimal experiment, not yet a media PTS guarantee. Verify codec output. Avoid copyFrame SET_PRESENTATION_TIME because it uses the monotonic clock. |
+| B: Filament output into explicit EGL compositor | [EGLExt](https://developer.android.com/reference/android/opengl/EGLExt) provides eglPresentationTimeANDROID; [MediaCodec](https://developer.android.com/reference/android/media/MediaCodec) supplies encoder surface and output metadata. | If A fails, validate texture or SurfaceTexture transfer, fences, color and frame ownership. Submit intended media nanoseconds before eglSwapBuffers. Do not assume cross-context texture sharing. |
+| C: Media3 processing stage | [VideoFrameProcessor](https://developer.android.com/reference/androidx/media3/common/VideoFrameProcessor) supports controlled output-frame presentation. | Candidate downstream compositor or normalization stage; prove exact frame association and integration with 3D output at pinned version. API may be unstable. |
+| D: bounded CPU readback | [Renderer readback API](https://github.com/google/filament/blob/main/android/filament-android/src/main/java/com/google/android/filament/Renderer.java) | Diagnostic reference only. Benchmark memory and latency before considering a production fallback. |
+
+### Experiments and rejection criteria
+
+- VFX01: Encode a 2-second 30 fps sequence of 60 independently numbered synthetic frames. Capture requested media time, submission time, encoded buffer PTS, and decoded frame ID. Normalize any container start offset explicitly. Reject dropped, repeated, reordered presentation frames or clock-dependent drift; codec decode order is not necessarily presentation order. Prefer disabling B-frames for the first test where supported.
+- VFX02: Repeat the same timeline with deliberate 20–100 ms stalls between submissions. Compare decoded frame IDs and presentation times to VFX01. Frame spacing must follow timeline rather than elapsed wall time. If beginFrame returns false, retry the same frame with bounded timeout; never advance the timeline on a skipped submission.
+- VFX03: Feed source media with known nonuniform timestamps, including a non-keyframe trim start. Seek to previous sync sample, decode forward, select the sample at or before target time, and apply crop/orientation once. Test held source frame versus newly selected frame. [Filament Stream](https://github.com/google/filament/blob/main/android/filament-android/src/main/java/com/google/android/filament/Stream.java) exposes native and acquired stream modes; verify ownership, timestamps and synchronization at the actual release tag. A frame-available callback alone does not prove that the rendered texture corresponds to the intended sample.
+- VFX04: Run 10 seconds at 30 fps and 30000/1001 fps, using rational integer arithmetic. Expected frame count is the number of samples whose time is strictly below duration. Use 64-bit checked operations or exact rational arithmetic; do not accumulate rounded frame intervals. Verify codec/container timestamp quantization separately.
+- VFX05: Cancel during decoder wait, GPU fence wait, encoder drain and output publication. Inject codec failure, invalid format, low storage and timeout. Release each owned resource exactly once; no visible partial export. Do not block UI or renderer owner while waiting for a callback that requires that same thread.
+- VFX06: Run the chosen route on real Adreno and Mali devices, recording API, driver, backend, codec, memory, thermal and throughput. Emulator software graphics is a smoke test, not a hardware certification. Record failures and revise ADR 0002 before marking B08 done.
+
+### Reference timing contract
+
+For output frame n, fps numerator p and denominator q, expected media time in microseconds is floor(n * 1000000 * q / p). Requested source time is trimStartUs plus mapped timeline time, with explicit hold/loop behavior; end is exclusive. Freeze all scene parameters and deterministic shader inputs per frame. Do not use Filament's wall-clock material time for export animation. For direct Surface encoding, prove that requested PTS survives the whole render/encode/mux/decode path. If it does not, keep B08 open and test the next route.
+
+Report the frame sequence, timestamp deltas, first/last frame, actual duration, peak PSS and failures. Keep synthetic fixtures original and independently generated. No PoseKit videos or UI frames are required for these experiments.

@@ -29,6 +29,8 @@ jobs:
           cache-disabled: true
       - name: Generate candidate locks and verification metadata
         run: |
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
           ./gradlew --no-daemon --no-build-cache --write-locks --write-verification-metadata sha256 :app:dependencies :core-model:dependencies :core-model:test :app:lintDebug :app:assembleDebug
           test -s app/gradle.lockfile
           test -s core-model/gradle.lockfile

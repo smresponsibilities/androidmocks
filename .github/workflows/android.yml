@@ -46,7 +46,7 @@ jobs:
       - name: Validate privacy resource policy
         run: python3 scripts/check_backup_policy.py
       - name: Build, unit test and lint
-        run: ./gradlew --no-daemon :core-model:test :app:lintDebug :app:assembleDebug
+        run: ./gradlew --no-daemon :core-model:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - name: Print complete lint report
         if: always()
         run: |

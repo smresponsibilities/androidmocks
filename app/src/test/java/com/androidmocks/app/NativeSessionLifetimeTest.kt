@@ -1,0 +1,105 @@
+package com.androidmocks.app
+
+import org.junit.Assert.*
+import org.junit.Test
+import com.androidmocks.app.NativeSessionLifetime.Slot
+import com.androidmocks.app.NativeSessionLifetime.State
+
+class NativeSessionLifetimeTest {
+    private val creation = listOf(
+        Slot.ENGINE, Slot.SYNCHRONIZE, Slot.RENDERER, Slot.SCENE, Slot.VIEW,
+        Slot.CAMERA, Slot.SKYBOX, Slot.LIGHT, Slot.MATERIALS, Slot.ASSET_LOADER,
+        Slot.RESOURCES, Slot.MODEL, Slot.SWAP_CHAIN,
+    )
+
+    @Test fun everyPartialAllocationPrefixUsesDependencyOrder() {
+        for (count in 1..creation.size) {
+            val life = NativeSessionLifetime()
+            val destroyed = mutableListOf<Slot>()
+            val acquired = creation.take(count)
+            acquired.forEach { slot -> life.acquire(slot, { slot }) { destroyed.add(it) } }
+            if (count < creation.size) {
+                try {
+                    life.acquire(creation[count], { throw IllegalArgumentException("factory failed") }) { _: Nothing ->
+                        fail("Unallocated resource must not be destroyed")
+                    }
+                    fail("Expected initialization failure")
+                } catch (_: IllegalArgumentException) { }
+            } else life.ready()
+            life.close()
+            life.close()
+            assertEquals(Slot.entries.filter { it in acquired }, destroyed)
+            assertEquals(State.CLOSED, life.state)
+        }
+    }
+
+    @Test fun everyCleanupFailureStopsLaterNativeCalls() {
+        for (bad in Slot.entries) {
+            val life = NativeSessionLifetime()
+            val called = mutableListOf<Slot>()
+            creation.forEach { slot ->
+                life.register(slot) {
+                    called.add(slot)
+                    if (slot == bad) throw IllegalStateException("injected")
+                }
+            }
+            life.ready()
+            try {
+                life.close()
+                fail("Expected fatal cleanup failure")
+            } catch (failure: NativeCleanupFailure) {
+                assertEquals(bad, failure.slot)
+                assertEquals("injected", failure.cause?.message)
+            }
+            life.close()
+            assertEquals(Slot.entries.take(bad.ordinal + 1), called)
+            assertEquals(State.FATAL_ERROR, life.state)
+        }
+    }
+
+    @Test fun errorsAreNotSwallowedAndNeverContinueCleanup() {
+        val life = NativeSessionLifetime()
+        var engineDestroyed = false
+        val error = UnsatisfiedLinkError("injected JNI error")
+        life.register(Slot.SYNCHRONIZE) { throw error }
+        life.register(Slot.ENGINE) { engineDestroyed = true }
+        try {
+            life.close()
+            fail("Expected JNI error")
+        } catch (caught: UnsatisfiedLinkError) {
+            assertSame(error, caught)
+        }
+        life.close()
+        assertFalse(engineDestroyed)
+        assertEquals(State.FATAL_ERROR, life.state)
+    }
+
+    @Test fun ownerThreadIsEnforcedBeforeNativeCall() {
+        val life = NativeSessionLifetime()
+        var destroyed = false
+        life.register(Slot.ENGINE) { destroyed = true }
+        life.ready()
+        val result = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val other = Thread {
+            try { life.close() } catch (failure: IllegalStateException) { result.set(failure) }
+        }
+        other.start()
+        other.join(2000)
+        assertFalse(other.isAlive)
+        assertTrue(result.get() is IllegalStateException)
+        assertFalse(destroyed)
+        life.close()
+        assertTrue(destroyed)
+    }
+
+    @Test fun duplicateRegistrationAndUseAfterCloseRejected() {
+        val life = NativeSessionLifetime()
+        life.register(Slot.ENGINE) {}
+        assertThrows(IllegalStateException::class.java) { life.register(Slot.ENGINE) {} }
+        life.ready()
+        life.requireReady()
+        life.close()
+        assertThrows(IllegalStateException::class.java) { life.requireReady() }
+        assertThrows(IllegalStateException::class.java) { life.register(Slot.VIEW) {} }
+    }
+}

@@ -23,6 +23,7 @@ android {
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core-model"))
+    testImplementation("junit:junit:4.13.2")
     // SDK 37 is unavailable on the validated runner; isolated spike pin.
     //noinspection GradleDependency
     implementation("com.google.android.filament:filament-android:1.75.0")

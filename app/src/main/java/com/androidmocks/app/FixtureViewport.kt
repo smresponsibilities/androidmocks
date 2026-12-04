@@ -26,6 +26,7 @@ import com.google.android.filament.gltfio.UbershaderProvider
 import java.nio.ByteBuffer
 import kotlin.math.cos
 import kotlin.math.sin
+import com.androidmocks.app.NativeSessionLifetime.Slot
 
 /** All native resources are confined to the main thread and to one surface lifetime. */
 internal class FixtureViewport(
@@ -101,7 +102,8 @@ internal class FixtureViewport(
         } catch (e: java.io.IOException) {
             fail(e)
         } catch (e: LinkageError) {
-            fail(e)
+            // A missing JNI symbol may leave native state unknown. Do not restart.
+            throw e
         }
     }
 
@@ -165,9 +167,16 @@ internal class FixtureViewport(
         release()
     }
 
-    private fun fail(error: Throwable) {
+    private fun fail(error: Exception) {
+        // A failed native teardown is not a recoverable viewport error.
+        if (error is NativeCleanupFailure) throw error
         Log.e(TAG, "Fixture renderer failed", error)
-        release()
+        try {
+            release()
+        } catch (cleanup: NativeCleanupFailure) {
+            cleanup.addSuppressed(error)
+            throw cleanup
+        }
         statusListener?.invoke(R.string.fixture_error)
     }
 
@@ -196,57 +205,91 @@ private class RenderSession private constructor(private val engine: Engine) {
     private var assets: AssetLoader? = null
     private var resources: ResourceLoader? = null
     private var model: FilamentAsset? = null
-    private var closed = false
+    private val lifetime = NativeSessionLifetime().apply {
+        register(Slot.ENGINE) { engine.destroy() }
+        register(Slot.SYNCHRONIZE) { engine.flushAndWait() }
+    }
 
     companion object {
         fun open(surface: Surface, bytes: ByteBuffer): RenderSession {
             val owner = RenderSession(Engine.create(Engine.Backend.OPENGL))
             try {
                 owner.initialize(surface, bytes)
+                owner.lifetime.ready()
                 return owner
-            } catch (e: RuntimeException) {
-                owner.close()
-                throw e
-            } catch (e: LinkageError) {
-                owner.close()
-                throw e
+            } catch (failure: RuntimeException) {
+                try {
+                    owner.close()
+                } catch (cleanup: NativeCleanupFailure) {
+                    cleanup.addSuppressed(failure)
+                    throw cleanup
+                }
+                throw failure
             }
+            // Never catch Error here to attempt further JNI calls on unknown state.
         }
     }
 
     private fun initialize(surface: Surface, bytes: ByteBuffer) {
-        renderer = engine.createRenderer()
-        val world = engine.createScene().also { scene = it }
-        val renderView = engine.createView().also { view = it }
-        cameraEntity = EntityManager.get().create()
+        renderer = lifetime.acquire(Slot.RENDERER, { engine.createRenderer() }, engine::destroyRenderer)
+        val world = lifetime.acquire(Slot.SCENE, { engine.createScene() }, engine::destroyScene)
+            .also { scene = it }
+        val renderView = lifetime.acquire(Slot.VIEW, { engine.createView() }, engine::destroyView)
+            .also { view = it }
+        cameraEntity = lifetime.acquire(Slot.CAMERA, { EntityManager.get().create() }) {
+            engine.destroyCameraComponent(it)
+            EntityManager.get().destroy(it)
+        }
         val lens = engine.createCamera(cameraEntity).also { camera = it }
         lens.setExposure(16f, 1f / 125f, 100f)
         renderView.scene = world
         renderView.camera = lens
-        val background = Skybox.Builder().color(0.10f, 0.12f, 0.16f, 1f).build(engine)
+        val background = lifetime.acquire(Slot.SKYBOX, {
+            Skybox.Builder().color(0.10f, 0.12f, 0.16f, 1f).build(engine)
+        }) {
+            world.skybox = null
+            engine.destroySkybox(it)
+        }
         sky = background
         world.skybox = background
-        lightEntity = EntityManager.get().create()
+        lightEntity = lifetime.acquire(Slot.LIGHT, { EntityManager.get().create() }) {
+            engine.destroyEntity(it)
+            EntityManager.get().destroy(it)
+        }
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(1f, 1f, 1f).intensity(100_000f)
             .direction(-0.3f, -0.5f, -1f).build(engine, lightEntity)
         world.addEntity(lightEntity)
-        val provider = UbershaderProvider(engine).also { materials = it }
-        val loader = AssetLoader(engine, provider, EntityManager.get()).also { assets = it }
-        val resourceLoader = ResourceLoader(engine).also { resources = it }
-        val asset = requireNotNull(loader.createAsset(bytes)) { "GLB import failed" }
+        val provider = lifetime.acquire(Slot.MATERIALS, { UbershaderProvider(engine) }) {
+            it.destroyMaterials()
+            it.destroy()
+        }.also { materials = it }
+        val loader = lifetime.acquire(Slot.ASSET_LOADER, {
+            AssetLoader(engine, provider, EntityManager.get())
+        }, AssetLoader::destroy).also { assets = it }
+        val resourceLoader = lifetime.acquire(Slot.RESOURCES, { ResourceLoader(engine) },
+            ResourceLoader::destroy).also { resources = it }
+        val asset = lifetime.acquire(Slot.MODEL, {
+            requireNotNull(loader.createAsset(bytes)) { "GLB import failed" }
+        }) {
+            world.removeEntities(it.entities)
+            loader.destroyAsset(it)
+        }
         model = asset
         resourceLoader.loadResources(asset)
         asset.releaseSourceData()
         world.addEntities(asset.entities)
-        swap = engine.createSwapChain(surface)
+        swap = lifetime.acquire(Slot.SWAP_CHAIN, { engine.createSwapChain(surface) },
+            engine::destroySwapChain)
     }
 
     fun resize(width: Int, height: Int) {
+        lifetime.requireReady()
         view?.viewport = Viewport(0, 0, width, height)
     }
 
     fun cameraPose(yaw: Double, pitch: Double, distance: Double, width: Int, height: Int) {
+        lifetime.requireReady()
         val lens = camera ?: return
         val aspect = width.toDouble() / height
         val radius = distance / minOf(1.0, aspect / 0.55)
@@ -256,6 +299,7 @@ private class RenderSession private constructor(private val engine: Engine) {
     }
 
     fun render(nanos: Long): Boolean {
+        lifetime.requireReady()
         val target = swap ?: return false
         val draw = renderer ?: return false
         val renderView = view ?: return false
@@ -265,31 +309,20 @@ private class RenderSession private constructor(private val engine: Engine) {
     }
 
     fun close() {
-        if (closed) return
-        closed = true
-        swap?.let { engine.destroySwapChain(it) }
-        engine.flushAndWait()
-        model?.let {
-            scene?.removeEntities(it.entities)
-            assets?.destroyAsset(it)
-        }
-        resources?.destroy()
-        assets?.destroy()
-        materials?.destroyMaterials()
-        materials?.destroy()
-        scene?.skybox = null
-        sky?.let { engine.destroySkybox(it) }
-        view?.let { engine.destroyView(it) }
-        renderer?.let { engine.destroyRenderer(it) }
-        scene?.let { engine.destroyScene(it) }
-        if (lightEntity != 0) {
-            engine.destroyEntity(lightEntity)
-            EntityManager.get().destroy(lightEntity)
-        }
-        if (cameraEntity != 0) {
-            engine.destroyCameraComponent(cameraEntity)
-            EntityManager.get().destroy(cameraEntity)
-        }
-        engine.destroy()
+        lifetime.checkOwner()
+        // Remove all externally usable handles before entering native teardown.
+        swap = null
+        model = null
+        resources = null
+        assets = null
+        materials = null
+        sky = null
+        view = null
+        renderer = null
+        scene = null
+        camera = null
+        lightEntity = 0
+        cameraEntity = 0
+        lifetime.close()
     }
 }

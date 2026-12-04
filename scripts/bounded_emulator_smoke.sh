@@ -145,7 +145,7 @@ grep -q '^Success' "$out/install-test.txt"
 timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.FirstFramePixelCopyTest \
   com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/pixelcopy-instrumentation.txt"
-grep -Eq '^OK \(2 tests\)' "$out/pixelcopy-instrumentation.txt"
+grep -Eq '^OK \(3 tests\)' "$out/pixelcopy-instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$out/pixelcopy-instrumentation.txt"
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"

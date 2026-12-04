@@ -42,11 +42,9 @@ internal class FixtureViewport(
     internal var submittedFrameCount = 0L
         private set
     internal val redrawPending: Boolean get() = redraw.pending || scheduled
-    private var yaw = 0.0
-    private var pitch = 0.0
-    private var distance = 0.30
-    private var lastX = 0f
-    private var lastY = 0f
+    internal var pose = FixturePose.DEFAULT
+        private set
+    private val drag = FixtureDrag()
     private var w = 0
     private var h = 0
     private val choreographer = Choreographer.getInstance()
@@ -55,7 +53,7 @@ internal class FixtureViewport(
         val current = session
         if (active && !disposed && current != null && w > 0 && h > 0 && redraw.pending) {
             try {
-                current.cameraPose(yaw, pitch, distance, w, h)
+                current.cameraPose(pose.yaw, pose.pitch, pose.distance, w, h)
                 val accepted = current.render(nanos)
                 redraw.record(accepted)
                 if (accepted) {
@@ -81,7 +79,10 @@ internal class FixtureViewport(
     fun setActive(value: Boolean) {
         if (disposed || active == value) return
         active = value
-        if (value) requestRender() else stopFrames()
+        if (value) requestRender() else {
+            drag.cancel()
+            stopFrames()
+        }
     }
 
     private fun requestRender() {
@@ -146,35 +147,53 @@ internal class FixtureViewport(
         h = 0
     }
 
-    fun reset() {
-        yaw = 0.0
-        pitch = 0.0
-        distance = 0.30
+    private fun applyPose(value: FixturePose) {
+        if (pose == value || disposed) return
+        pose = value
         requestRender()
+    }
+
+    fun restorePose(values: DoubleArray?) {
+        drag.cancel()
+        applyPose(FixturePose.restore(values))
+    }
+
+    fun reset() {
+        drag.cancel()
+        applyPose(FixturePose.DEFAULT)
     }
 
     fun zoom(factor: Double) {
-        distance = (distance * factor).coerceIn(0.18, 0.65)
-        requestRender()
+        applyPose(pose.zoom(factor))
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        fun pointer(index: Int) = FixturePointer(
+            event.getPointerId(index), event.getX(index), event.getY(index))
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                lastX = event.x
-                lastY = event.y
+                drag.begin(pointer(event.actionIndex))
                 return true
             }
+            MotionEvent.ACTION_POINTER_DOWN -> return true
             MotionEvent.ACTION_MOVE -> {
-                yaw = (yaw - (event.x - lastX) * 0.008) % (Math.PI * 2)
-                pitch = (pitch + (event.y - lastY) * 0.008).coerceIn(-1.25, 1.25)
-                lastX = event.x
-                lastY = event.y
-                requestRender()
+                applyPose(drag.move((0 until event.pointerCount).map(::pointer), pose))
                 return true
             }
-            MotionEvent.ACTION_UP -> { performClick(); return true }
-            MotionEvent.ACTION_CANCEL -> return true
+            MotionEvent.ACTION_POINTER_UP -> {
+                drag.lift(event.getPointerId(event.actionIndex),
+                    (0 until event.pointerCount).filter { it != event.actionIndex }.map(::pointer))
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                drag.cancel()
+                performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                drag.cancel()
+                return true
+            }
         }
         return super.onTouchEvent(event)
     }
@@ -206,6 +225,7 @@ internal class FixtureViewport(
     }
 
     private fun release() {
+        drag.cancel()
         stopFrames()
         val old = session
         session = null

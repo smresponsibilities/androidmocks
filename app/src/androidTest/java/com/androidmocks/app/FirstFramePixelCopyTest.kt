@@ -10,6 +10,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -239,6 +242,30 @@ class FirstFramePixelCopyTest {
         }
     }
 
+    /** Snapshot FD classes without retaining private paths or descriptor identities. */
+    private fun descriptorClasses(): String {
+        val names = requireNotNull(File("/proc/self/fd").list()).sorted()
+        val groups = sortedMapOf<String, Int>()
+        for (name in names) {
+            val label = try {
+                val target = Os.readlink("/proc/self/fd/$name")
+                when {
+                    target == "anon_inode:[sync_file]" || target == "anon_inode:sync_file" -> "sync_file"
+                    target.startsWith("anon_inode:") -> "other_anon_inode"
+                    target.startsWith("socket:") -> "socket"
+                    target.startsWith("pipe:") -> "pipe"
+                    target.startsWith("/dev/") -> "device"
+                    target.startsWith("/memfd:") || target.startsWith("memfd:") -> "memfd"
+                    else -> "other"
+                }
+            } catch (failure: ErrnoException) {
+                if (failure.errno == OsConstants.ENOENT) "vanished" else throw failure
+            }
+            groups[label] = (groups[label] ?: 0) + 1
+        }
+        return groups.entries.joinToString("\n", postfix = "\n") { (label, count) -> "$label,$count" }
+    }
+
     /** Short collection pilot only; the 100-cycle/50-cycle stress gates remain separate. */
     @Test fun collectSameProcessTeardownTelemetry() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -246,6 +273,22 @@ class FirstFramePixelCopyTest {
         check(!directory.exists() || directory.deleteRecursively())
         check(directory.mkdirs())
         val pid = Process.myPid()
+        fun recordMeminfo(path: File) {
+            val descriptor = instrumentation.uiAutomation.executeShellCommand("dumpsys meminfo -d $pid")
+            val raw = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
+                stream.reader(Charsets.UTF_8).readText()
+            }
+            path.writeText(raw)
+            assertTrue("Empty detailed memory report", raw.isNotBlank())
+        }
+        // Collector-only control: no renderer creation; same cadence, same shell pipe.
+        for (cycle in 1..6) {
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(500)
+            check(Process.myPid() == pid)
+            File(directory, "control-fd-$cycle.txt").writeText(descriptorClasses())
+            recordMeminfo(File(directory, "control-meminfo-$cycle.txt"))
+        }
         for (cycle in 1..6) {
             var activeEntities = -1
             ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
@@ -267,12 +310,8 @@ class FirstFramePixelCopyTest {
             val metadata = "$cycle,$pid,$fds,$entities,$nativeHeap,$activeEntities"
             File(directory, "meta-$cycle.txt").writeText("$metadata\n")
             Log.i("AndroidMocksTelemetry", metadata)
-            val descriptor = instrumentation.uiAutomation.executeShellCommand("dumpsys meminfo -d $pid")
-            val raw = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
-                stream.reader(Charsets.UTF_8).readText()
-            }
-            File(directory, "meminfo-$cycle.txt").writeText(raw)
-            assertTrue("Empty detailed memory report at cycle $cycle", raw.isNotBlank())
+            File(directory, "fd-$cycle.txt").writeText(descriptorClasses())
+            recordMeminfo(File(directory, "meminfo-$cycle.txt"))
         }
     }
 

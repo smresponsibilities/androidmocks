@@ -1,0 +1,107 @@
+name: Surface stress compile-only
+on:
+  push:
+    branches: [test/b02-surface-stress]
+permissions:
+  contents: read
+concurrency:
+  group: surface-stress-compile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify wrapper and JDK
+        run: |
+          echo "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Locate Android SDK tools
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -x "$SDK/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          for dir in cmdline-tools/latest/bin platform-tools; do
+            echo "$SDK/$dir" >> "$GITHUB_PATH"
+          done
+      - name: SDK
+        run: sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
+      - name: Restore Gradle dependency cache
+        uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      - name: Validate privacy resource policy
+        run: python3 scripts/check_backup_policy.py
+      - name: Build and unit test
+        id: compile
+        run: ./gradlew --no-daemon :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify generated fixture in debug APK
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/debug/app-debug.apk | tee evidence/fixture-debug.txt
+      - name: Audit packaged permissions
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" | tee permissions.txt
+          if grep -E 'android.permission.(INTERNET|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|MANAGE_EXTERNAL_STORAGE)' permissions.txt; then
+            echo "::error::Unexpected network or broad media permission"
+            exit 1
+          fi
+      - name: Prove compiled stress class in actual instrumentation APK
+        run: |
+          set -euo pipefail
+          TEST_APK=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          DEXDUMP="$ANDROID_HOME/build-tools/36.0.0/dexdump"
+          test -x "$DEXDUMP"
+          test -s "$TEST_APK"
+          mkdir -p evidence
+          sha256sum app/build/outputs/apk/debug/app-debug.apk "$TEST_APK" | tee evidence/apk-sha256.txt
+          python3 - "$TEST_APK" "$DEXDUMP" <<'PY'
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+          from zipfile import ZipFile
+          expected = "Lcom/androidmocks/app/SurfaceLifecycleStressTest;"
+          found = []
+          with ZipFile(sys.argv[1]) as apk, tempfile.TemporaryDirectory() as tmp:
+              dexes = [i for i in apk.infolist() if re.fullmatch(r"classes(?:[0-9]+)?\.dex", i.filename)]
+              if not dexes or len({i.filename for i in dexes}) != len(dexes):
+                  raise ValueError("Missing or duplicate DEX files")
+              for entry in dexes:
+                  path = Path(tmp) / entry.filename
+                  path.write_bytes(apk.read(entry))
+                  report = subprocess.check_output([sys.argv[2], str(path)], text=True)
+                  if re.search(r"(?m)^\s*Class descriptor\s*:\s*'" + re.escape(expected) + r"'\s*$", report):
+                      found.append(entry.filename)
+          if len(found) != 1:
+              raise ValueError(f"Expected exactly one compiled stress class; found {found}")
+          message = f"PASS: {expected} defined in {found[0]} (compile only; no instrumentation executed)"
+          print(message)
+          Path("evidence/stress-class.txt").write_text(message + "\n")
+          PY
+      - name: Strict lint (mandatory)
+        if: always() && steps.compile.outcome == 'success'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          ./gradlew --no-daemon :app:lintDebug 2>&1 | tee evidence/lint-build.txt
+      - name: Preserve lint evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          find app/build -type f -name 'lint-results-debug.txt' -print -exec cp {} evidence/lint-results-debug.txt \; 2>/dev/null || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: surface-stress-compile-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7

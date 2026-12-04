@@ -48,7 +48,14 @@ adb_cmd shell getprop ro.build.fingerprint > "$out/fingerprint.txt"
 adb_cmd shell input keyevent 82
 adb_cmd install "$apk" | tee "$out/install.txt"
 grep -q '^Success' "$out/install.txt"
-adb_cmd logcat -c
+# Fresh, isolated AVD: read the crash buffer rather than requiring a
+# clear operation on the main log buffer (fails on API 26).
+adb_cmd logcat -b crash -d -v brief > "$out/crashes-before.txt"
+if grep -q 'FATAL EXCEPTION' "$out/crashes-before.txt"; then
+  cat "$out/crashes-before.txt"
+  echo "Unexpected fatal exception before launch"
+  exit 1
+fi
 for attempt in 1 2; do
   echo "Launch $attempt"
   adb_cmd shell am force-stop com.androidmocks.app
@@ -69,6 +76,6 @@ for attempt in 1 2; do
   [[ "$found" == 1 ]]
   adb_cmd shell pidof com.androidmocks.app
 done
-adb_cmd logcat -d -s AndroidRuntime:E > "$out/crashes.txt"
+adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
 if grep -q 'FATAL EXCEPTION' "$out/crashes.txt"; then cat "$out/crashes.txt"; exit 1; fi
 echo "PASS: API $api APK installed and launched twice with expected UI"

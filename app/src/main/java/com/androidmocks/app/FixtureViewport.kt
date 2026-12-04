@@ -38,6 +38,10 @@ internal class FixtureViewport(
     private var disposed = false
     private var ready = false
     private var scheduled = false
+    private val redraw = DemandFrameBudget()
+    internal var submittedFrameCount = 0L
+        private set
+    internal val redrawPending: Boolean get() = redraw.pending || scheduled
     private var yaw = 0.0
     private var pitch = 0.0
     private var distance = 0.30
@@ -49,13 +53,18 @@ internal class FixtureViewport(
     private val frameCallback = Choreographer.FrameCallback { nanos ->
         scheduled = false
         val current = session
-        if (active && !disposed && current != null && w > 0 && h > 0) {
+        if (active && !disposed && current != null && w > 0 && h > 0 && redraw.pending) {
             try {
                 current.cameraPose(yaw, pitch, distance, w, h)
-                if (current.render(nanos) && !ready) {
-                    ready = true
-                    statusListener?.invoke(R.string.fixture_ready)
-                    Log.i(TAG, "Submitted original GLB fixture frame")
+                val accepted = current.render(nanos)
+                redraw.record(accepted)
+                if (accepted) {
+                    submittedFrameCount++
+                    if (!ready) {
+                        ready = true
+                        statusListener?.invoke(R.string.fixture_ready)
+                        Log.i(TAG, "Submitted original GLB fixture frame")
+                    }
                 }
                 schedule()
             } catch (e: RuntimeException) {
@@ -70,12 +79,19 @@ internal class FixtureViewport(
     }
 
     fun setActive(value: Boolean) {
+        if (disposed || active == value) return
         active = value
-        if (value) schedule() else stopFrames()
+        if (value) requestRender() else stopFrames()
+    }
+
+    private fun requestRender() {
+        if (disposed) return
+        redraw.invalidate()
+        schedule()
     }
 
     private fun schedule() {
-        if (!scheduled && active && !disposed && session != null && w > 0 && h > 0) {
+        if (!scheduled && redraw.pending && active && !disposed && session != null && w > 0 && h > 0) {
             scheduled = true
             choreographer.postFrameCallback(frameCallback)
         }
@@ -84,6 +100,7 @@ internal class FixtureViewport(
     private fun stopFrames() {
         choreographer.removeFrameCallback(frameCallback)
         scheduled = false
+        redraw.clear()
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -97,6 +114,7 @@ internal class FixtureViewport(
             val bytes = context.assets.open("fixture.glb").use { it.readBytes() }
             require(bytes.size in 1..20_000)
             session = RenderSession.open(holder.surface, ByteBuffer.wrap(bytes))
+            requestRender()
         } catch (e: RuntimeException) {
             fail(e)
         } catch (e: java.io.IOException) {
@@ -111,8 +129,12 @@ internal class FixtureViewport(
         w = width
         h = height
         try {
-            if (width > 0 && height > 0) session?.resize(width, height)
-            schedule()
+            if (width > 0 && height > 0) {
+                session?.resize(width, height)
+                requestRender()
+            } else {
+                stopFrames()
+            }
         } catch (e: RuntimeException) {
             fail(e)
         }
@@ -128,10 +150,12 @@ internal class FixtureViewport(
         yaw = 0.0
         pitch = 0.0
         distance = 0.30
+        requestRender()
     }
 
     fun zoom(factor: Double) {
         distance = (distance * factor).coerceIn(0.18, 0.65)
+        requestRender()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -146,6 +170,7 @@ internal class FixtureViewport(
                 pitch = (pitch + (event.y - lastY) * 0.008).coerceIn(-1.25, 1.25)
                 lastX = event.x
                 lastY = event.y
+                requestRender()
                 return true
             }
             MotionEvent.ACTION_UP -> { performClick(); return true }

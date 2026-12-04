@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -137,6 +138,48 @@ class FirstFramePixelCopyTest {
             scenario.recreate()
             val second = verifyBuffer(scenario, 2)
             assertNotSame("Recreated activity must have a different viewport", first, second)
+        }
+    }
+
+    private fun awaitIdle(scenario: ActivityScenario<FixtureActivity>, after: Long): Long {
+        val deadline = SystemClock.elapsedRealtime() + 15_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            var count = 0L
+            var pending = true
+            scenario.onActivity { activity ->
+                val viewport = descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single()
+                count = viewport.submittedFrameCount
+                pending = viewport.redrawPending
+            }
+            if (!pending && count > after) {
+                SystemClock.sleep(500)
+                scenario.onActivity { activity ->
+                    val viewport = descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single()
+                    assertEquals("Idle viewport submitted more frames", count, viewport.submittedFrameCount)
+                    assertTrue("Idle viewport retained pending callback", !viewport.redrawPending)
+                }
+                Log.i("AndroidMocksPixelCopy", "idle submittedFrames=$count previous=$after")
+                return count
+            }
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("Viewport did not reach idle after frame $after")
+    }
+
+    @Test fun staticViewportIdlesAndRedrawsForZoomAndReset() {
+        ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+            verifyBuffer(scenario, 1)
+            val initial = awaitIdle(scenario, 0)
+            scenario.onActivity { activity ->
+                descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single().zoom(0.85)
+            }
+            val zoomed = awaitIdle(scenario, initial)
+            verifyBuffer(scenario, 2)
+            scenario.onActivity { activity ->
+                descendants(activity.window.decorView).filterIsInstance<FixtureViewport>().single().reset()
+            }
+            awaitIdle(scenario, zoomed)
+            verifyBuffer(scenario, 3)
         }
     }
 }

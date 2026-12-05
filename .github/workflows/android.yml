@@ -50,19 +50,6 @@ jobs:
           ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true wrapper --gradle-version 9.9.3 --distribution-type bin --gradle-distribution-sha256-sum 4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b
           echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c - | tee evidence/wrapper-verification.txt
           cp gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties gradlew gradlew.bat evidence/
-      - name: Record candidate dependency publication status
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          for module in filament-android gltfio-android; do
-            for version in 1.81.0 1.81.1; do
-              for repo in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
-                url="$repo/com/google/android/filament/$module/$version/$module-$version.pom"
-                code="$(curl -LsS --connect-timeout 10 --max-time 20 -o /dev/null -w '%{http_code}' "$url")" || code=transport_error
-                printf '%s %s\n' "$code" "$url" | tee -a evidence/maven-publication.txt
-              done
-            done
-          done
       - name: Validate privacy resource policy
         run: python3 scripts/check_backup_policy.py
       - name: Generate unreviewed locks and verification metadata
@@ -70,7 +57,23 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
-          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true --no-build-cache -Dandroidmocks.utp.resolveArtifacts=true -Dandroidmocks.utp.output="$PWD/evidence/utp-selected.json" --write-locks --write-verification-metadata sha256 :app:dependencies :core-model:dependencies :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug :app:writeUtpCandidateGraphs
+          # Only the confirmed Maven Central 429 is retryable. Keep every attempt log.
+          for attempt in 1 2 3; do
+            rc=0
+            ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true --no-build-cache -Dandroidmocks.utp.resolveArtifacts=true -Dandroidmocks.utp.output="$PWD/evidence/utp-selected.json" --write-locks --write-verification-metadata sha256 :app:dependencies :core-model:dependencies :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug :app:writeUtpCandidateGraphs 2>&1 | tee "evidence/lock-generation-$attempt.txt" || rc=$?
+            if [[ "$rc" == 0 ]]; then break; fi
+            if [[ "$attempt" == 3 ]] || ! grep -Fq 'Received status code 429 from server: Too Many Requests' "evidence/lock-generation-$attempt.txt" || ! grep -Fq 'https://repo.maven.apache.org/maven2/com/google/android/filament/' "evidence/lock-generation-$attempt.txt"; then
+              exit "$rc"
+            fi
+            # These are generated, unreviewed files; never reuse partial trust/lock state.
+            for path in app/gradle.lockfile core-model/gradle.lockfile gradle.lockfile gradle/verification-metadata.xml; do
+              if git ls-files --error-unmatch "$path" >/dev/null 2>&1; then
+                echo "Refusing to remove tracked trust file: $path"; exit 1
+              fi
+              rm -f "$path"
+            done
+            sleep "$((attempt * 45))"
+          done
           test -s app/gradle.lockfile
           test -s core-model/gradle.lockfile
           test -s gradle/verification-metadata.xml
@@ -90,7 +93,7 @@ jobs:
             version=1.81.1
             url="https://repo.maven.apache.org/maven2/com/google/android/filament/$module/$version/$module-$version.aar"
             temp="$(mktemp)"
-            curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 "$url" -o "$temp"
+            curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 --retry 2 --retry-delay 30 --retry-max-time 180 "$url" -o "$temp"
             case "$module" in
               filament-android) expected=74f727ea9afc1114c114886f17271f6ae1cc9b47311eb8705bd48357ce3ed3b8 ;;
               gltfio-android) expected=09b076f36f0248f6471e04611a928550e8aef42c55d5f5ab0fb258e8cc522ac9 ;;

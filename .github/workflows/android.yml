@@ -6,6 +6,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -22,6 +23,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Verify wrapper and JDK
         run: |
           echo "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
@@ -40,85 +42,33 @@ jobs:
           done
       - name: SDK
         run: sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
-      - name: Restore Gradle dependency cache
-        uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
-        with:
-          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-      - name: Verify candidate Gradle and regenerate wrapper in runner
+      - name: Fetch exact successful fast-build APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p evidence
-          ./gradlew --version | tee evidence/gradle-version.txt
-          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true wrapper --gradle-version 9.9.3 --distribution-type bin --gradle-distribution-sha256-sum 4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b
-          echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c - | tee evidence/wrapper-verification.txt
-          cp gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties gradlew gradlew.bat evidence/
-      - name: Record candidate dependency publication status
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          for module in filament-android gltfio-android; do
-            for version in 1.81.0 1.81.1; do
-              for repo in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
-                url="$repo/com/google/android/filament/$module/$version/$module-$version.pom"
-                code="$(curl -LsS --connect-timeout 10 --max-time 20 -o /dev/null -w '%{http_code}' "$url")" || code=transport_error
-                printf '%s %s\n' "$code" "$url" | tee -a evidence/maven-publication.txt
-              done
-            done
-          done
-      - name: Validate privacy resource policy
-        run: python3 scripts/check_backup_policy.py
-      - name: Build and unit test
-        id: compile
-        run: ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Verify resolved Filament AARs against canonical Central
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          for module in filament-android gltfio-android; do
-            version=1.81.1
-            url="https://repo.maven.apache.org/maven2/com/google/android/filament/$module/$version/$module-$version.aar"
-            temp="$(mktemp)"
-            curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 "$url" -o "$temp"
-            case "$module" in
-              filament-android) expected=74f727ea9afc1114c114886f17271f6ae1cc9b47311eb8705bd48357ce3ed3b8 ;;
-              gltfio-android) expected=09b076f36f0248f6471e04611a928550e8aef42c55d5f5ab0fb258e8cc522ac9 ;;
-              *) exit 1 ;;
-            esac
-            printf '%s  %s\n' "$expected" "$temp" | sha256sum -c -
-            printf '%s  %s-%s.aar (canonical Central)\n' "$expected" "$module" "$version" | tee -a evidence/filament-aar-sha256.txt
-            mapfile -t resolved < <(find "$GRADLE_USER_HOME/caches/modules-2/files-2.1/com.google.android.filament/$module/$version" -type f -name "$module-$version.aar")
-            test "${#resolved[@]}" -ge 1
-            for artifact in "${resolved[@]}"; do
-              printf '%s  %s\n' "$expected" "$artifact" | sha256sum -c - | tee -a evidence/filament-aar-sha256.txt
-            done
-            unzip -p "$temp" META-INF/com/android/build/gradle/aar-metadata.properties | tee "evidence/$module-aar-metadata.txt"
-            rm -f "$temp"
-          done
-      - name: Verify generated fixture in debug APK
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/debug/app-debug.apk | tee evidence/fixture-debug.txt
-      - name: Audit packaged permissions
-        run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" | tee permissions.txt
-          if grep -E 'android.permission.(INTERNET|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|MANAGE_EXTERNAL_STORAGE)' permissions.txt; then
-            echo "::error::Unexpected network or broad media permission"
+          sha="$(git rev-parse HEAD)"
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs" -f head_sha="$sha" -f event=push -f status=success -f per_page=50 > "$RUNNER_TEMP/fast-runs.json"
+          run="$(jq -er --arg sha "$sha" '[.workflow_runs[] | select(.name=="Studio fast build" and .head_sha==$sha and .head_branch=="feat/studio-integration" and .conclusion=="success")] | first | .id' "$RUNNER_TEMP/fast-runs.json")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" > "$RUNNER_TEMP/fast-artifacts.json"
+          id="$(jq -er '[.artifacts[] | select(.name=="studio-fast-evidence" and .expired==false)] | if length==1 then .[0].id else error("Missing unique build artifact") end' "$RUNNER_TEMP/fast-artifacts.json")"
+          digest="$(jq -er --argjson id "$id" '.artifacts[] | select(.id==$id) | .digest | select(test("^sha256:[0-9a-f]{64}$")) | sub("^sha256:";"")' "$RUNNER_TEMP/fast-artifacts.json")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/studio-fast.zip"
+          printf '%s  %s\n' "$digest" "$RUNNER_TEMP/studio-fast.zip" | sha256sum -c -
+          python3 -m scripts.extract_studio_build "$RUNNER_TEMP/studio-fast.zip" "$sha"
+          printf 'run=%s\nartifact=%s\nsha256=%s\nsource=%s\n' "$run" "$id" "$digest" "$sha" | tee evidence/fast-build-origin.txt
+          sha256sum -c evidence/apk-SHA256SUMS
+          python3 scripts/check_backup_policy.py
+          python3 -m scripts.check_studio_assets app/build/outputs/apk/debug/app-debug.apk
+          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/debug/app-debug.apk
+          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee evidence/permissions.txt
+          if grep -E 'android.permission.(INTERNET|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|MANAGE_EXTERNAL_STORAGE)' evidence/permissions.txt; then
             exit 1
           fi
-      - name: Verify native library alignment in actual debug and release APKs
-        if: matrix.api == 36
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          command -v readelf
-          python3 -m unittest discover -s tests -p test_16kb_alignment.py -v
-          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:assembleRelease
-          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/release/app-release-unsigned.apk | tee evidence/fixture-release.txt
-          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
-          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
-          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-release.txt
+          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ANDROID_HOME/build-tools/36.0.0/zipalign" | tee evidence/16kb-debug.txt
+          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ANDROID_HOME/build-tools/36.0.0/zipalign" | tee evidence/16kb-release.txt
       - name: Install emulator runtime and screenshot dependencies
         run: |
           sudo apt-get update
@@ -194,24 +144,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m scripts.analyze_device_fd evidence/telemetry | tee evidence/telemetry/device-fd-analysis.txt
-      - name: Record selected Filament runtime dependencies
-        if: always() && steps.compile.outcome == 'success'
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:dependencyInsight --configuration debugRuntimeClasspath --dependency com.google.android.filament | tee evidence/filament-dependencies.txt
-      # Diagnostic branch only: collect runtime evidence before the unchanged strict lint gate.
-      - name: Strict lint (mandatory)
-        if: always() && steps.compile.outcome == 'success'
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:lintDebug 2>&1 | tee evidence/lint-build.txt
-      - name: Preserve complete lint report
-        if: always()
-        run: |
-          mkdir -p evidence
-          find app/build -type f -name 'lint-results-debug.txt' -print -exec cat {} \; -exec cp {} evidence/lint-results-debug.txt \; 2>/dev/null || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

@@ -161,12 +161,12 @@ jobs:
           # Do not rely on the potentially stale 'latest' symlink or patch AVD target by hand.
           old="$ANDROID_HOME/cmdline-tools/latest/bin"
           "$old/sdkmanager" --version | tee evidence/runner-cmdline-tools-version.txt
-          "$old/sdkmanager" --install "cmdline-tools;24.0"
-          tools="$ANDROID_HOME/cmdline-tools/24.0/bin"
+          "$old/sdkmanager" --install "cmdline-tools;20.0"
+          tools="$ANDROID_HOME/cmdline-tools/20.0/bin"
           test -x "$tools/sdkmanager"
           test -x "$tools/avdmanager"
           "$tools/sdkmanager" --version | tee evidence/qualified-cmdline-tools-version.txt
-          grep -Eq '^24\.0([[:space:]]|$)' evidence/qualified-cmdline-tools-version.txt
+          grep -Eq '^20\.0([[:space:]]|$)' evidence/qualified-cmdline-tools-version.txt
           "$tools/sdkmanager" "emulator" "$image"
           # Compare generated metadata only; never boot the old-tool AVD.
           mkdir -p "$RUNNER_TEMP/old-avd"

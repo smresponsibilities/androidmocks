@@ -738,15 +738,17 @@
       "parent": "B10",
       "priority": "P1",
       "title": "Deterministic timeline",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B05-T02",
         "B10-T01-S03"
       ],
       "implementation": "Integer time, typed tracks, interpolation/shortest-path SLERP, duplicate timestamp policy.\n2026-12-06 parity refinement: Timeline uses integer microseconds and per-segment easing, hold, zero-duration cut and optional focus parameters. No dependency on full ground catcher.",
-      "verification": "T08 property tests and repeated deterministic evaluation.\nAdditional acceptance: Golden endpoints, cuts, rational samples, shortest quaternion path, repeatable replay.",
+      "verification": "T08 property tests and repeated deterministic evaluation.\nAdditional acceptance: Golden endpoints, cuts, rational samples, shortest quaternion path, repeatable replay.\nSlice 5 candidate: pure evaluator 68bd2e8 plus motion authoring and playhead preview, not yet target CI certified. Exact native gate, still-pixel parity, lifecycle/persistence and physical timing remain pending.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/68bd2e857e6f8584694496b028aacbf35eb49c6d"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -754,7 +756,7 @@
       "parent": "B10",
       "priority": "P1",
       "title": "Timeline authoring and playhead export",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B10-T01",
         "B05-T03",
@@ -762,9 +764,11 @@
         "B10-T02-S02"
       ],
       "implementation": "Accessible keyframe editing and exact playhead still; video parity depends on actual B08/B11 evidence.\n2026-12-06 parity refinement: Timeline UI with play/pause/scrub, add/duplicate/delete/reorder, per-segment durations and reusable motion append.",
-      "verification": "Scrubbing/keyframe tests and projected landmark comparison once video available.\nAdditional acceptance: Still at playhead exactly matches evaluated frame; return to selected keyframe after playback.",
+      "verification": "Scrubbing/keyframe tests and projected landmark comparison once video available.\nAdditional acceptance: Still at playhead exactly matches evaluated frame; return to selected keyframe after playback.\nSlice 5 candidate: pure evaluator 68bd2e8 plus motion authoring and playhead preview, not yet target CI certified. Exact native gate, still-pixel parity, lifecycle/persistence and physical timing remain pending.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/68bd2e857e6f8584694496b028aacbf35eb49c6d"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2409,14 +2413,16 @@
       "parent": "B10-T01",
       "title": "Typed integer-time tracks",
       "priority": "P1",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B05-T02"
       ],
       "implementation": "Define duplicate/cut policy and interpolation contracts.\n2026-12-06 parity refinement: Typed keyframes: camera pose, holdUs, transitionUs, segment curve; optional focus track when DOF certified.",
-      "verification": "Schema invariants.\nAdditional acceptance: Reject overflow and invalid negative times; exact cut policy and stable serialization.",
+      "verification": "Schema invariants.\nAdditional acceptance: Reject overflow and invalid negative times; exact cut policy and stable serialization.\nSlice 5 candidate: pure evaluator 68bd2e8 plus motion authoring and playhead preview, not yet target CI certified. Exact native gate, still-pixel parity, lifecycle/persistence and physical timing remain pending.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/68bd2e857e6f8584694496b028aacbf35eb49c6d"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2424,14 +2430,16 @@
       "parent": "B10-T01",
       "title": "SLERP and Bezier evaluator",
       "priority": "P1",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B10-T01-S01"
       ],
       "implementation": "Bounded solver with measured error, shortest path and normalized output.\n2026-12-06 parity refinement: Shortest-path SLERP, bounded Bezier inverse, smooth focus interpolation; explicit zero-duration cut.",
-      "verification": "Steep curve, sign equivalence, cut endpoints.\nAdditional acceptance: Sign equivalence, endpoints, cut, hold, monotone time and numerical error.",
+      "verification": "Steep curve, sign equivalence, cut endpoints.\nAdditional acceptance: Sign equivalence, endpoints, cut, hold, monotone time and numerical error.\nSlice 5 candidate: pure evaluator 68bd2e8 plus motion authoring and playhead preview, not yet target CI certified. Exact native gate, still-pixel parity, lifecycle/persistence and physical timing remain pending.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/68bd2e857e6f8584694496b028aacbf35eb49c6d"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2439,14 +2447,16 @@
       "parent": "B10-T01",
       "title": "Determinism tests",
       "priority": "P1",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B10-T01-S02"
       ],
       "implementation": "Repeat evaluation, reverse seek, hold and endpoints.",
-      "verification": "T08 property tests.",
+      "verification": "T08 property tests.\nSlice 5 candidate: pure evaluator 68bd2e8 plus motion authoring and playhead preview, not yet target CI certified. Exact native gate, still-pixel parity, lifecycle/persistence and physical timing remain pending.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/68bd2e857e6f8584694496b028aacbf35eb49c6d"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2454,16 +2464,18 @@
       "parent": "B10-T02",
       "title": "Timeline authoring",
       "priority": "P1",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B10-T01",
         "B05-T03",
         "B04-T03"
       ],
       "implementation": "Keyframe UI and accessible timecode steps.\n2026-12-06 parity refinement: One-thumb timeline authoring; live motion previews append without destroying existing keyframes; saved pose entry.",
-      "verification": "Editing and preset append.\nAdditional acceptance: Accessible timing, undo, replay, preset append, edit selected frame.",
+      "verification": "Editing and preset append.\nAdditional acceptance: Accessible timing, undo, replay, preset append, edit selected frame.\nSlice 5 candidate: pure evaluator 68bd2e8 plus motion authoring and playhead preview, not yet target CI certified. Exact native gate, still-pixel parity, lifecycle/persistence and physical timing remain pending.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/68bd2e857e6f8584694496b028aacbf35eb49c6d"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2471,14 +2483,16 @@
       "parent": "B10-T02",
       "title": "Still/video parity",
       "priority": "P1",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B10-T02-S01"
       ],
       "implementation": "Freeze same evaluation timestamp; compare actual decoded video when B11 available.\n2026-12-06 parity refinement: Same evaluator for preview, still at playhead and export.",
-      "verification": "Landmark parity, video dependency remains explicit.\nAdditional acceptance: Same timestamp transform, image comparison and deterministic repeat.",
+      "verification": "Landmark parity, video dependency remains explicit.\nAdditional acceptance: Same timestamp transform, image comparison and deterministic repeat.\nSlice 5 candidate: pure evaluator 68bd2e8 plus motion authoring and playhead preview, not yet target CI certified. Exact native gate, still-pixel parity, lifecycle/persistence and physical timing remain pending.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/68bd2e857e6f8584694496b028aacbf35eb49c6d"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {

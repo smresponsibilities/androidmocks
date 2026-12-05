@@ -71,6 +71,31 @@ class MotionTimelineTest {
         assertEquals(0L,MotionTimeline(listOf(MotionKeyframe(a,0,0))).frameCount(30))
     }
 
+    @Test fun historyUsesValueEqualityAndRemovalNeverMutatesOriginal() {
+        val motion = MotionTimeline(listOf(MotionKeyframe(a,10,20),MotionKeyframe(b,30,0)))
+        assertEquals(motion,MotionTimeline(motion.keyframes))
+        val base = Scene(motion=motion)
+        val editor = EditorState.create(base)
+        assertSame(editor,editor.reduce(EditorAction.Edit(base.copy(motion=MotionTimeline(motion.keyframes)))))
+        val edited = motion.replace(0,motion.keyframes.first().copy(holdUs=25))
+        assertEquals(60L,motion.durationUs)
+        assertEquals(75L,edited.durationUs)
+        val state=editor.reduce(EditorAction.Edit(base.copy(motion=edited)))
+        assertEquals(base,state.reduce(EditorAction.Undo).scene)
+        assertEquals(1,requireNotNull(edited.remove(0)).keyframes.size)
+        assertNull(edited.remove(0)?.remove(0))
+    }
+
+    @Test fun presetsRetainStartingPoseAndRespectDeviceZoomBounds() {
+        for (device in StudioDevice.entries) for (preset in StudioMotionPreset.entries) {
+            val home=device.homeRig()
+            val keys=preset.keyframes(home,device)
+            assertEquals(home,keys.first().rig)
+            assertTrue(keys.all { it.rig.distanceMeters in device.minDistance..2.0 })
+            assertTrue(MotionTimeline(keys).durationUs>0)
+        }
+    }
+
     @Test fun inputBoundsAndImmutableCopiesRejectMalformedEdits() {
         assertThrows(IllegalArgumentException::class.java) { MotionTimeline(emptyList()) }
         assertThrows(IllegalArgumentException::class.java) { MotionKeyframe(a,-1,0) }

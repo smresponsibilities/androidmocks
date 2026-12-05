@@ -11,6 +11,7 @@ import java.util.concurrent.Executors
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.view.MotionEvent
+import android.view.Choreographer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -34,6 +35,24 @@ class MainActivity : ComponentActivity() {
     internal var studioViewport: FixtureViewport? = null
         private set
     private var started = false
+    private var motionPreviewUs by mutableStateOf<Long?>(null)
+    private var motionPlaying by mutableStateOf(false)
+    private var motionIndex by mutableIntStateOf(0)
+    private var motionError by mutableStateOf(false)
+    private var motionStartNs = 0L
+    private var motionStartUs = 0L
+    private val motionClock = Choreographer.getInstance()
+    private val motionFrame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            val timeline = editor.scene.motion
+            if (!started || !motionPlaying || timeline == null) { pauseMotion(); return }
+            val elapsed = ((frameTimeNanos-motionStartNs)/1_000L).coerceAtLeast(0L)
+            val time = (motionStartUs+elapsed).coerceAtMost(timeline.durationUs)
+            showMotionTime(time)
+            if (time == timeline.durationUs) pauseMotion()
+            else motionClock.postFrameCallback(this)
+        }
+    }
     private var gestureId = 0L
     private val touch = StudioTouch()
     private val photoWorker = Executors.newSingleThreadExecutor()
@@ -98,6 +117,7 @@ class MainActivity : ComponentActivity() {
 
     private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int) {
         if (exportBusy || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
+        pauseMotion()
         exportBusy = true
         exportMessage = R.string.still_working
         val generation = ++exportGeneration
@@ -168,20 +188,116 @@ class MainActivity : ComponentActivity() {
         setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground, ::selectLighting, ::selectComposition, ::setContactShadows,
             ::resetCamera, { zoom(0.85) }, { zoom(1.18) }, ::undo, ::redo,
             hasPhoto, importing, photoError, screenFit, ::pickPhoto, ::clearPhoto, ::changeFit,
-            exportBusy, exportMessage, ::exportStill) } }
+            exportBusy, exportMessage, ::exportStill,
+            motionPreviewUs, motionPlaying, motionIndex, motionError, ::addMotionPose, ::selectMotionPose,
+            ::replaceMotionPose, ::removeMotionPose, ::updateMotionSegment, ::appendMotionPreset,
+            ::scrubMotion, ::toggleMotion, ::exitMotionPreview) } }
     }
 
     private fun viewport(): FixtureViewport = studioViewport ?: FixtureViewport(this).apply {
         statusListener = { status = it }
         studioTouch = { event -> touch.handle(event) }
-        showStudioScene(editor.scene)
+        showStudioScene(displayScene())
         showPhoto(photo,screenFit)
         setActive(started)
         studioViewport = this
     }
 
+    private fun displayScene(): Scene {
+        val scene = editor.scene
+        val timeline = scene.motion
+        val time = motionPreviewUs
+        return if (timeline != null && time != null) scene.withStudioRig(timeline.evaluate(time.coerceIn(0,timeline.durationUs))) else scene
+    }
+
     private fun dispatch(action: EditorAction) {
+        pauseMotion()
+        motionPreviewUs = null
+        val previous = editor.scene
         editor = editor.reduce(action)
+        if (previous.motion != editor.scene.motion) {
+            motionIndex = motionIndex.coerceIn(0,(editor.scene.motion?.keyframes?.lastIndex ?: 0))
+        }
+        studioViewport?.showStudioScene(editor.scene)
+    }
+
+    internal fun addMotionPose() = editMotion {
+        val pose = MotionKeyframe(currentRig(),holdUs=500_000)
+        val next = it?.append(listOf(pose)) ?: MotionTimeline(listOf(pose))
+        motionIndex = next.keyframes.lastIndex
+        next
+    }
+
+    internal fun selectMotionPose(index: Int) {
+        val key = editor.scene.motion?.keyframes?.getOrNull(index) ?: return
+        motionIndex = index
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(key.rig)))
+    }
+
+    internal fun replaceMotionPose() = editMotion { timeline ->
+        timeline?.let { it.replace(motionIndex,it.keyframes[motionIndex].copy(rig=currentRig())) }
+    }
+
+    internal fun removeMotionPose() = editMotion { it?.remove(motionIndex) }
+
+    internal fun updateMotionSegment(holdUs: Long, transitionUs: Long, ease: MotionEase) = editMotion { timeline ->
+        timeline?.let { it.replace(motionIndex,it.keyframes[motionIndex].copy(
+            holdUs=holdUs,transitionUs=transitionUs,ease=ease)) }
+    }
+
+    internal fun appendMotionPreset(preset: StudioMotionPreset) = editMotion { timeline ->
+        val start = timeline?.keyframes?.last()?.rig ?: currentRig()
+        val added = preset.keyframes(start,editor.scene.device)
+        val next = timeline?.append(added.drop(1)) ?: MotionTimeline(added)
+        motionIndex = next.keyframes.lastIndex
+        next
+    }
+
+    private fun editMotion(change: (MotionTimeline?) -> MotionTimeline?) {
+        if (exportBusy || editor.activeGestureId != null) return
+        val oldIndex = motionIndex
+        try {
+            val next = change(editor.scene.motion)
+            dispatch(EditorAction.Edit(editor.scene.copy(motion=next)))
+            motionIndex = motionIndex.coerceIn(0,next?.keyframes?.lastIndex ?: 0)
+            motionError = false
+        } catch (_: IllegalArgumentException) {
+            motionIndex = oldIndex
+            motionError = true
+        }
+    }
+
+    private fun showMotionTime(timeUs: Long) {
+        val motion = editor.scene.motion ?: return
+        motionPreviewUs = timeUs.coerceIn(0,motion.durationUs)
+        studioViewport?.showStudioScene(displayScene())
+    }
+
+    internal fun scrubMotion(timeUs: Long) {
+        if (exportBusy || editor.activeGestureId != null) return
+        pauseMotion()
+        showMotionTime(timeUs)
+    }
+
+    internal fun toggleMotion() {
+        if (motionPlaying) { pauseMotion(); return }
+        val motion = editor.scene.motion ?: return
+        if (!started || exportBusy || editor.activeGestureId != null || motion.durationUs == 0L) return
+        motionStartUs = (motionPreviewUs ?: 0L).let { if (it >= motion.durationUs) 0L else it }
+        motionStartNs = System.nanoTime()
+        motionPlaying = true
+        showMotionTime(motionStartUs)
+        motionClock.postFrameCallback(motionFrame)
+    }
+
+    private fun pauseMotion() {
+        motionClock.removeFrameCallback(motionFrame)
+        motionPlaying = false
+    }
+
+    internal fun exitMotionPreview() {
+        pauseMotion()
+        motionPreviewUs = null
         studioViewport?.showStudioScene(editor.scene)
     }
 
@@ -233,8 +349,9 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
-    override fun onStop() { touch.cancel(); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onStop() { pauseMotion(); touch.cancel(); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
+        pauseMotion()
         photoGeneration++
         photoTask?.cancel(true)
         photoWorker.shutdownNow()
@@ -254,6 +371,7 @@ class MainActivity : ComponentActivity() {
         private fun sample(e: MotionEvent, excluded: Int = -1) =
             (0 until e.pointerCount).filter { it != excluded }.associate { e.getPointerId(it) to (e.getX(it) to e.getY(it)) }
         fun handle(e: MotionEvent): Boolean {
+            if (motionPreviewUs != null || exportBusy) return true
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     cancel()
@@ -305,13 +423,17 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
     reset: () -> Unit, zoomIn: () -> Unit, zoomOut: () -> Unit, undo: () -> Unit, redo: () -> Unit,
     hasPhoto: Boolean, importing: Boolean, photoError: Boolean, fit: ScreenFit,
     pickPhoto: () -> Unit, clearPhoto: () -> Unit, changeFit: (ScreenFit) -> Unit,
-    exportBusy: Boolean, exportMessage: Int, exportStill: (Boolean, Boolean, StillAspect, Int) -> Unit) {
+    exportBusy: Boolean, exportMessage: Int, exportStill: (Boolean, Boolean, StillAspect, Int) -> Unit,
+    motionTime: Long?, motionPlaying: Boolean, motionIndex: Int, motionError: Boolean,
+    addPose: () -> Unit, selectPose: (Int) -> Unit, replacePose: () -> Unit, removePose: () -> Unit,
+    updateSegment: (Long, Long, MotionEase) -> Unit, appendPreset: (StudioMotionPreset) -> Unit,
+    scrubMotion: (Long) -> Unit, toggleMotion: () -> Unit, exitPreview: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var transparent by rememberSaveable { mutableStateOf(true) }
     var aspectName by rememberSaveable { mutableStateOf(StillAspect.MATCH.name) }
     val aspect = StillAspect.valueOf(aspectName)
     var longEdge by rememberSaveable { mutableIntStateOf(1440) }
-    val tabs = listOf(R.string.studio_device, R.string.studio_camera, R.string.studio_background, R.string.studio_export)
+    val tabs = listOf(R.string.studio_device, R.string.studio_camera, R.string.studio_background, R.string.studio_motion, R.string.studio_export)
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.safeDrawingPadding().fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -327,7 +449,7 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                 AndroidView(factory = { viewport() },
                     modifier = if (ratio == null) Modifier.fillMaxSize() else Modifier.aspectRatio(ratio))
             }
-            TabRow(selectedTabIndex = tab) {
+            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
                 tabs.forEachIndexed { index, label ->
                     Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(label), maxLines = 1) })
                 }
@@ -397,6 +519,9 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                         Text(stringResource(R.string.studio_contact_shadows_help),
                             style = MaterialTheme.typography.bodySmall)
                     }
+                    3 -> MotionPanel(state.scene.motion,motionTime,motionPlaying,motionIndex,motionError,
+                        !exportBusy,addPose,selectPose,replacePose,removePose,updateSegment,appendPreset,
+                        scrubMotion,toggleMotion,exitPreview)
                     else -> {
                         Text(stringResource(R.string.still_aspect),style = MaterialTheme.typography.labelMedium)
                         val ratios = listOf(R.string.still_match,R.string.ratio_square,R.string.ratio_portrait,
@@ -408,6 +533,7 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                                     onClick = { aspectName = candidate.name },label = { Text(stringResource(ratios[index])) })
                             }
                         }
+                        if (motionTime != null) Text(stringResource(R.string.motion_export_frame,motionTime/1_000_000.0))
                         Text(stringResource(R.string.still_resolution),style = MaterialTheme.typography.labelMedium)
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (edge in listOf(1080,1440,2048)) FilterChip(selected = longEdge == edge,

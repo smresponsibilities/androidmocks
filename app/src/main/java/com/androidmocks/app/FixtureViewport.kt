@@ -49,6 +49,7 @@ internal class FixtureViewport(
 ) : SurfaceView(context), SurfaceHolder.Callback {
     var statusListener: ((Int) -> Unit)? = null
     private var studioScene: EditorScene? = null
+    internal val displayedStudioRig: CameraRig? get() = studioScene?.studioRig
     var studioTouch: ((MotionEvent) -> Boolean)? = null
     private var loadedDevice: StudioDevice? = null
     private var photo: Bitmap? = null

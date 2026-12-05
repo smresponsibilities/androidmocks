@@ -82,6 +82,20 @@ class MotionTimeline(keyframes: List<MotionKeyframe>) {
         return poses.last().rig
     }
 
+    override fun equals(other: Any?): Boolean = other is MotionTimeline && poses == other.poses
+    override fun hashCode(): Int = poses.hashCode()
+
+    fun replace(index: Int, value: MotionKeyframe): MotionTimeline {
+        require(index in poses.indices)
+        return MotionTimeline(poses.toMutableList().apply { set(index,value) })
+    }
+
+    fun remove(index: Int): MotionTimeline? {
+        require(index in poses.indices)
+        val next=poses.toMutableList().apply { removeAt(index) }
+        return if (next.isEmpty()) null else MotionTimeline(next)
+    }
+
     /** Append preserves existing endpoint and hold; no hidden duplicate removal. */
     fun append(next: List<MotionKeyframe>) = MotionTimeline(poses+next)
 

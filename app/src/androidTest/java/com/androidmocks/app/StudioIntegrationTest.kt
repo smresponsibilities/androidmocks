@@ -208,6 +208,33 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun timelineScrubUsesDisplayedPoseAndDoesNotPolluteUndo() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var count = frame(scenario,0)
+            val home = StudioDevice.PHONE.homeRig()
+            val hero = com.androidmocks.model.StudioComposition.HERO.rig(StudioDevice.PHONE)
+            scenario.onActivity {
+                it.addMotionPose()
+                it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
+                it.addMotionPose()
+                it.scrubMotion(0)
+                assertEquals(home,requireNotNull(it.studioViewport).displayedStudioRig)
+            }
+            count = frame(scenario,count)
+            scenario.onActivity {
+                it.scrubMotion(2_000_000)
+                assertEquals(hero,requireNotNull(it.studioViewport).displayedStudioRig)
+                it.undo()
+                it.scrubMotion(0)
+                assertEquals(home,requireNotNull(it.studioViewport).displayedStudioRig)
+                it.exitMotionPreview()
+                assertEquals(hero,requireNotNull(it.studioViewport).displayedStudioRig)
+                assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount)
+            }
+            frame(scenario,count)
+        }
+    }
+
     @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var count = frame(scenario,0)

@@ -67,7 +67,7 @@ python3 scripts/fixture_smoke.py crashes "$out/crashes-before.txt"
 for attempt in 1 2; do
   echo "Launch $attempt"
   adb_cmd shell am force-stop com.androidmocks.app
-  adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/launch-$attempt.txt"
+  adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity --ez fixture_diagnostics true | tee "$out/launch-$attempt.txt"
   grep -q 'Status: ok' "$out/launch-$attempt.txt"
   found=0
   for poll in 1 2 3; do
@@ -269,7 +269,7 @@ done
 grep -Eq '^OK \(1 test\)' "$asset_dir/instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$asset_dir/instrumentation.txt"
 python3 -m scripts.analyze_retained_asset_stress "$asset_dir" | tee "$asset_dir/report.txt"
-adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/after-instrumentation.txt"
+adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity --ez fixture_diagnostics true | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
 python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
@@ -278,4 +278,16 @@ python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
 python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
 kill -0 "$emu_pid"
 adb_cmd shell pidof com.androidmocks.app
+# Default launcher and actual Studio integration, in addition to existing fixture checks.
+adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/studio-launch.txt"
+grep -q 'Status: ok' "$out/studio-launch.txt"
+adb_cmd shell am force-stop com.androidmocks.app
+timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
+  -e class com.androidmocks.app.StudioIntegrationTest \
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/studio-instrumentation.txt"
+grep -Eq '^OK \(1 test\)' "$out/studio-instrumentation.txt"
+grep -q '^INSTRUMENTATION_CODE: -1' "$out/studio-instrumentation.txt"
+adb_cmd logcat -b crash -d -v brief > "$out/studio-crashes.txt"
+python3 scripts/fixture_smoke.py crashes "$out/studio-crashes.txt"
 echo "PASS: API $api APK installed and launched twice with expected UI"

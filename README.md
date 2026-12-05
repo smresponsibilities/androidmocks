@@ -2,7 +2,7 @@
 
 An independent, offline-first Android studio for turning screenshots and screen recordings into 3D device mockups.
 
-**Status: planning only.** No APK, rendering engine, device models, or supported-device claims exist yet. AndroidMocks is not affiliated with PoseKit, Google, Samsung or other device manufacturers.
+**Status: Studio integration candidate.** See [shipping plan](docs/STUDIO_SHIPPING_PLAN.md). No public release or supported-device certification yet.
 
 ## Start here
 

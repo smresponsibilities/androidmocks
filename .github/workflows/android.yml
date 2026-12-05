@@ -1,7 +1,9 @@
-name: B02 retained engine asset stress
+name: Studio full emulator release gate
 on:
-  push:
-    branches: [audit/b02-retained-asset-stress]
+  workflow_dispatch:
+  pull_request:
+    types: [ready_for_review]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
@@ -9,6 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feat/studio-integration'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -46,7 +49,7 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           ./gradlew --version | tee evidence/gradle-version.txt
-          ./gradlew --no-daemon wrapper --gradle-version 9.9.3 --distribution-type bin --gradle-distribution-sha256-sum 4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true wrapper --gradle-version 9.9.3 --distribution-type bin --gradle-distribution-sha256-sum 4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b
           echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c - | tee evidence/wrapper-verification.txt
           cp gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties gradlew gradlew.bat evidence/
       - name: Record candidate dependency publication status
@@ -66,7 +69,7 @@ jobs:
         run: python3 scripts/check_backup_policy.py
       - name: Build and unit test
         id: compile
-        run: ./gradlew --no-daemon :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+        run: ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify resolved Filament AARs against canonical Central
         run: |
           set -euo pipefail
@@ -111,7 +114,7 @@ jobs:
           mkdir -p evidence
           command -v readelf
           python3 -m unittest discover -s tests -p test_16kb_alignment.py -v
-          ./gradlew --no-daemon :app:assembleRelease
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:assembleRelease
           python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/release/app-release-unsigned.apk | tee evidence/fixture-release.txt
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
@@ -196,14 +199,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          ./gradlew --no-daemon :app:dependencyInsight --configuration debugRuntimeClasspath --dependency com.google.android.filament | tee evidence/filament-dependencies.txt
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:dependencyInsight --configuration debugRuntimeClasspath --dependency com.google.android.filament | tee evidence/filament-dependencies.txt
       # Diagnostic branch only: collect runtime evidence before the unchanged strict lint gate.
       - name: Strict lint (mandatory)
         if: always() && steps.compile.outcome == 'success'
         run: |
           set -euo pipefail
           mkdir -p evidence
-          ./gradlew --no-daemon :app:lintDebug 2>&1 | tee evidence/lint-build.txt
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:lintDebug 2>&1 | tee evidence/lint-build.txt
       - name: Preserve complete lint report
         if: always()
         run: |

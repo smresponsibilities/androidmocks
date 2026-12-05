@@ -107,9 +107,44 @@ class Detail:
     bevel: float
 
 
-def detail_mesh(part, center, side, segments):
+def lens_rim(part, segments):
+    """Open machined ring; cap and side normals are deliberately discontinuous."""
+    d = part
+    outer = ring(d.width, d.height, d.radius, segments)
+    opening = d.width - .0016
+    inner = ring(opening, opening, opening*.48, segments)
+    n = len(outer)
+    pos, normals, indices = [], [], []
+    def layer(points, z, normal):
+        start = len(pos)
+        for x,y,nx,ny in points:
+            pos.append((x,y,z))
+            normals.append(normal(nx,ny))
+        return start
+    def bridge(a,b,reverse=False):
+        for i in range(n):
+            j=(i+1)%n
+            tris=(a+i,a+j,b+j,a+i,b+j,b+i)
+            if reverse:
+                tris=tuple(tris[k] for k in (0,2,1,3,5,4))
+            indices.extend(tris)
+    lo,hi=-d.thickness/2,d.thickness/2
+    a=layer(outer,lo,lambda x,y:(x,y,0))
+    b=layer(outer,hi,lambda x,y:(x,y,0))
+    bridge(a,b)
+    a=layer(inner,lo,lambda x,y:(-x,-y,0))
+    b=layer(inner,hi,lambda x,y:(-x,-y,0))
+    bridge(a,b,True)
+    for z,sign in ((lo,-1),(hi,1)):
+        a=layer(outer,z,lambda x,y:(0,0,sign))
+        b=layer(inner,z,lambda x,y:(0,0,sign))
+        bridge(a,b,sign<0)
+    return pos,normals,indices
+
+
+def detail_mesh(part, center, side, segments, hollow=False):
     """Reuse the closed bevelled solid; proper rotations preserve triangle winding."""
-    positions, normals, indices = enclosure(part, segments)
+    positions, normals, indices = lens_rim(part, segments) if hollow else enclosure(part, segments)
     def rotate(v):
         x,y,z=v
         if side == "rear":
@@ -138,7 +173,7 @@ def device_details(d):
         y=cy+(lens_count-1)*(.5)*(2*lens_radius+gap)-i*(2*lens_radius+gap)
         yield f"rear-lens-rim-{i+1}", Detail(2*lens_radius,2*lens_radius,.0011,lens_radius*.95,.00025), (cx,y,rear-.00185),"rear",3
         diameter=2*lens_radius-.0018
-        yield f"rear-lens-glass-{i+1}", Detail(diameter,diameter,.0008,diameter*.48,.00018), (cx,y,rear-.0025),"rear",4
+        yield f"rear-lens-glass-{i+1}", Detail(diameter,diameter,.00105,diameter*.48,.00018), (cx,y,rear-.001795),"rear",4
     for i,y in enumerate((d.height*.23,d.height*.06)):
         width=d.thickness*.46
         height=min(.014,d.height*.115)
@@ -153,15 +188,17 @@ def make_glb(device, segments=12):
          "nodes":[{"name":"enclosure","mesh":0},{"name":"screen","mesh":1}],
          "meshes":[],"accessors":[],"bufferViews":[],"buffers":[],
          "extensionsUsed":["KHR_materials_unlit"],
-         "materials":[{"name":"enclosure","pbrMetallicRoughness":{"baseColorFactor":[.16,.19,.23,1],
-                       "metallicFactor":.65,"roughnessFactor":.32}},
+         "materials":[{"name":"enclosure","pbrMetallicRoughness":{"baseColorFactor":[.22,.24,.28,1],
+                       "metallicFactor":.92,"roughnessFactor":.26}},
                       {"name":"screen","extensions":{"KHR_materials_unlit":{}},
                        "pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0,"roughnessFactor":1}},
-                      {"name":"camera-plate","pbrMetallicRoughness":{"baseColorFactor":[.075,.085,.10,1],"metallicFactor":.25,"roughnessFactor":.42}},
+                      {"name":"camera-plate","pbrMetallicRoughness":{"baseColorFactor":[.05,.055,.07,1],"metallicFactor":0,"roughnessFactor":.14}},
                       {"name":"machined-detail","pbrMetallicRoughness":{"baseColorFactor":[.30,.32,.36,1],"metallicFactor":.8,"roughnessFactor":.24}},
-                      {"name":"lens-glass","pbrMetallicRoughness":{"baseColorFactor":[.018,.033,.055,1],"metallicFactor":.12,"roughnessFactor":.16}}],
+                      {"name":"lens-glass","pbrMetallicRoughness":{"baseColorFactor":[.012,.018,.035,1],"metallicFactor":0,"roughnessFactor":.04}},
+                      {"name":"front-bezel","pbrMetallicRoughness":{"baseColorFactor":[.012,.014,.018,1],"metallicFactor":0,"roughnessFactor":.05}},
+                      {"name":"rear-back","pbrMetallicRoughness":{"baseColorFactor":[.11,.13,.16,1],"metallicFactor":0,"roughnessFactor":.42}}],
          "images":[],"textures":[{"source":0,"sampler":0}],
-         "samplers":[{"magFilter":9729,"minFilter":9729,"wrapS":33071,"wrapT":33071}]}
+         "samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":33071,"wrapT":33071}]}
     binary=bytearray()
 
     def view(data,target=None):
@@ -184,20 +221,24 @@ def make_glb(device, segments=12):
         doc["accessors"].append(item)
         return len(doc["accessors"])-1
 
-    def mesh(name,pos,normals,indices,material,uv=None):
+    def mesh(name,pos,normals,indices,material,uv=None,groups=None):
         attrs={"POSITION":floats(pos,3,True),"NORMAL":floats(normals,3)}
         if uv is not None:
             attrs["TEXCOORD_0"]=floats(uv,2)
-        doc["accessors"].append({"bufferView":view(struct.pack("<"+"H"*len(indices),*indices),34963),
-                                  "componentType":5123,"count":len(indices),"type":"SCALAR"})
-        doc["meshes"].append({"name":name,"primitives":[{"attributes":attrs,"indices":len(doc["accessors"])-1,
-                                                        "material":material,"mode":4}]})
+        primitives=[]
+        for group,mat in (groups if groups is not None else [(indices,material)]):
+            doc["accessors"].append({"bufferView":view(struct.pack("<"+"H"*len(group),*group),34963),
+                                      "componentType":5123,"count":len(group),"type":"SCALAR"})
+            primitives.append({"attributes":attrs,"indices":len(doc["accessors"])-1,"material":mat,"mode":4})
+        doc["meshes"].append({"name":name,"primitives":primitives})
 
-    mesh("enclosure",*enclosure(device,segments),0)
+    p,n,i=enclosure(device,segments)
+    cap=4*(segments+1)*3
+    mesh("enclosure",p,n,i,0,groups=[(i[:-2*cap],0),(i[-cap:],5),(i[-2*cap:-cap],6)])
     p,n,i,uv=screen(device,segments)
     mesh("screen",p,n,i,1,uv)
     for name,part,center,side,material in device_details(device):
-        p,n,i=detail_mesh(part,center,side,min(segments,8))
+        p,n,i=detail_mesh(part,center,side,min(segments,8),hollow=name.startswith("rear-lens-rim-"))
         index=len(doc["meshes"])
         mesh(name,p,n,i,material)
         doc["nodes"].append({"name":name,"mesh":index})

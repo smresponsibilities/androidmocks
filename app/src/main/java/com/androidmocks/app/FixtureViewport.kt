@@ -217,7 +217,7 @@ internal class FixtureViewport(
                 Filament.init()
                 Gltfio.init()
                 val editing = studioScene
-                val probe = if (editing != null) context.assets.open("studio-reflections.rgba32f").use {
+                val probe = if (editing != null) context.assets.open("studio-reflections.amibl").use {
                     it.readBytes()
                 } else null
                 RenderSession.open(readModel(editing?.device),probe).also {
@@ -485,33 +485,42 @@ internal class RenderSession private constructor(private val engine: Engine) {
 
     /** The debug fixture keeps its historical lighting; only the Studio owns a probe. */
     private fun installEnvironment(world: Scene, bytes: ByteArray) {
-        val edge = 32
-        val levels = 6
-        require(bytes.size == (0 until levels).sumOf { level ->
+        val header = ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        require(bytes.size >= 124 && header.int == 0x42494d41 && header.int == 1)
+        val edge = header.int
+        val levels = header.int
+        require(edge == 64 && levels == 7)
+        val sh = FloatArray(27) { header.float }
+        require(sh.all { it.isFinite() })
+        require(bytes.size == 124 + (0 until levels).sumOf { level ->
             val size = edge shr level
-            size * size * 6 * 16
+            size * size * 6 * 8
         })
         val texture = lifetime.acquire(Slot.REFLECTION_TEXTURE, {
             Texture.Builder().width(edge).height(edge).levels(levels)
                 .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
                 .format(Texture.InternalFormat.RGBA16F).build(engine)
         },engine::destroyTexture)
-        var offset = 0
+        var offset = header.position()
         for (level in 0 until levels) {
             val size = edge shr level
-            val count = size * size * 6 * 16
+            val count = size * size * 6 * 8
             val buffer = ByteBuffer.allocateDirect(count).order(java.nio.ByteOrder.nativeOrder())
-            val source = ByteBuffer.wrap(bytes,offset,count).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-            while (source.hasRemaining()) buffer.putFloat(source.float)
+            if (java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN) {
+                buffer.put(bytes,offset,count)
+            } else {
+                val source = ByteBuffer.wrap(bytes,offset,count).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                while (source.hasRemaining()) buffer.putShort(source.short)
+            }
             buffer.flip()
             texture.setImage(engine,level,0,0,0,size,size,6,
-                Texture.PixelBufferDescriptor(buffer,Texture.Format.RGBA,Texture.Type.FLOAT,4))
+                Texture.PixelBufferDescriptor(buffer,Texture.Format.RGBA,Texture.Type.HALF,4))
             offset += count
         }
         val indirect = lifetime.acquire(Slot.INDIRECT_LIGHT, {
             IndirectLight.Builder().reflections(texture)
-                .irradiance(1,floatArrayOf(.22f,.22f,.24f))
-                .intensity(28_000f).build(engine)
+                .radiance(3,sh)
+                .intensity(26_000f).build(engine)
         }) {
             world.indirectLight = null
             engine.destroyIndirectLight(it)
@@ -631,6 +640,17 @@ internal class RenderSession private constructor(private val engine: Engine) {
         manager.setDirection(instance,preset.x,preset.y,preset.z)
         manager.setColor(instance,preset.red,preset.green,preset.blue)
         manager.setIntensity(instance,preset.lux)
+        scene?.indirectLight?.let { ibl ->
+            val yaw = when (preset) {
+                StudioLighting.NEUTRAL -> 0.0
+                StudioLighting.WARM -> -30.0
+                StudioLighting.EDGE -> 55.0
+            } * Math.PI / 180.0
+            val c = kotlin.math.cos(yaw).toFloat()
+            val s = kotlin.math.sin(yaw).toFloat()
+            ibl.setRotation(floatArrayOf(c,0f,-s,0f,1f,0f,s,0f,c))
+            ibl.setIntensity(26_000f)
+        }
     }
 
     fun background(color: StudioBackground) {

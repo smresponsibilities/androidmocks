@@ -56,7 +56,10 @@ class GenericDeviceTest(unittest.TestCase):
                 p=doc["meshes"][0]["primitives"][0]
                 pos=values(doc,binary,p["attributes"]["POSITION"])
                 norm=values(doc,binary,p["attributes"]["NORMAL"])
-                indices=[x[0] for x in values(doc,binary,p["indices"])]
+                parts=doc["meshes"][0]["primitives"]
+                self.assertEqual([0,5,6],[q["material"] for q in parts])
+                self.assertTrue(all(q["attributes"]==p["attributes"] for q in parts))
+                indices=[x[0] for q in parts for x in values(doc,binary,q["indices"])]
                 edges=collections.Counter()
                 directed=collections.Counter()
                 self.assertEqual(len(pos),len(norm))
@@ -122,6 +125,23 @@ class GenericDeviceTest(unittest.TestCase):
                     self.assertGreater(max(x for x,y,z in pos),d.width/2)
                     self.assertLess(max(abs(z) for x,y,z in pos),d.thickness/2)
             self.assertEqual(1,meshes["screen"]["material"])
+            self.assertEqual(9987,doc["samplers"][0]["minFilter"])
+            for j in range(1,lenses+1):
+                rim=meshes[f"rear-lens-rim-{j}"]
+                glass=meshes[f"rear-lens-glass-{j}"]
+                rp=values(doc,binary,rim["attributes"]["POSITION"])
+                gp=values(doc,binary,glass["attributes"]["POSITION"])
+                self.assertAlmostEqual(min(z for _,_,z in gp)-min(z for _,_,z in rp),.00008,places=7)
+                # Center ray must miss every rim triangle: no cap can hide the glass.
+                cx=(min(x for x,_,_ in rp)+max(x for x,_,_ in rp))/2
+                cy=(min(y for _,y,_ in rp)+max(y for _,y,_ in rp))/2
+                ids=[x[0] for x in values(doc,binary,rim["indices"])]
+                for a,b,c in zip(ids[::3],ids[1::3],ids[2::3]):
+                    xyz=[rp[k] for k in (a,b,c)]
+                    signs=[(q[0]-p[0])*(cy-p[1])-(q[1]-p[1])*(cx-p[0])
+                           for p,q in zip(xyz,xyz[1:]+xyz[:1])]
+                    self.assertFalse(min(signs)>1e-12 or max(signs)<-1e-12)
+
 
     def test_lod_monotonic(self):
         for d in PRESETS.values():

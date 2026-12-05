@@ -1,15 +1,16 @@
 """Original synthetic studio probe, GGX importance-prefiltered cubemap, no external assets.
 
-Raw RGBA32F little-endian: mip-major, six faces +X/-X/+Y/-Y/+Z/-Z, row-major.
-The GPU stores RGBA16F. The direct key and constant diffuse fill are separate.
+AMIB v1: 124-byte little-endian header (magic/version/size/levels + 27 SH floats),
+then RGBA16F mip-major, six faces +X/-X/+Y/-Y/+Z/-Z, row-major.
 """
 import math
 import struct
 
-SIZE=32
-LEVELS=6
+SIZE=64
+LEVELS=7
 SAMPLES=128
-FILENAME="studio-reflections.rgba32f"
+FILENAME="studio-reflections.amibl"
+HEADER=struct.Struct("<4sIII27f")
 
 
 def dot(a,b):
@@ -32,21 +33,70 @@ def direction(face,u,v):
                       (u,-v,1),(-u,-v,-1))[face])
 
 
-# Broad high-radiance key and narrow rim lobes over a low neutral environment.
-PANELS=(
-    (normalize((-1,.7,1)),14,(2.6,2.3,2.0)),
-    (normalize((1,.1,.45)),38,(1.2,1.45,1.9)),
-    (normalize((.1,1,-.7)),10,(.65,.70,.75)),
+def softbox(center, up_hint, hw, hh, feather, color):
+    c=normalize(center)
+    right=normalize(cross(up_hint,c))
+    return c,right,cross(c,right),hw,hh,feather,color
+
+
+SOFTBOXES=(
+    softbox((-.75,.55,.85),(0,1,0),.38,.52,.045,(8.,7.5,7.)),
+    softbox((.92,.12,.36),(0,1,0),.16,.68,.035,(4.2,5.,6.4)),
+    softbox((.05,.96,-.25),(0,0,1),.58,.24,.055,(3.,3.1,3.4)),
 )
 
 
+def smoothstep(a,b,x):
+    t=max(0.,min(1.,(x-a)/(b-a)))
+    return t*t*(3.-2.*t)
+
+
 def radiance(n):
-    rgb=[.10,.105,.12]
-    for center,sharpness,color in PANELS:
-        weight=math.exp(sharpness*(dot(n,center)-1))
-        for c in range(3):
-            rgb[c]+=weight*color[c]
+    floor=.045*max(0.,-n[1])
+    sky=.035*max(0.,n[1])
+    rgb=[.030+floor+.9*sky,.032+floor+sky,.038+floor+1.15*sky]
+    for c,right,up,hw,hh,f,color in SOFTBOXES:
+        z=dot(n,c)
+        if z<=.05:
+            continue
+        x,y=abs(dot(n,right)/z),abs(dot(n,up)/z)
+        if x>=hw+f or y>=hh+f:
+            continue
+        w=(1.-smoothstep(hw-f,hw+f,x))*(1.-smoothstep(hh-f,hh+f,y))
+        w*=.8+.2*max(0.,1.-.5*((x/hw)**2+(y/hh)**2))
+        for k in range(3):
+            rgb[k]+=w*color[k]
     return tuple(rgb)
+
+
+def solid_angle(x,y,size):
+    # Exact integral over a cubemap texel, not the center-point differential.
+    def area(u,v):
+        return math.atan2(u*v,math.sqrt(1.+u*u+v*v))
+    u0,v0=2*x/size-1,2*y/size-1
+    u1,v1=2*(x+1)/size-1,2*(y+1)/size-1
+    return area(u1,v1)-area(u0,v1)-area(u1,v0)+area(u0,v0)
+
+
+def sh_radiance(size=SIZE, sample=radiance):
+    """Orthonormal real SH, l(l+1)+m, Condon-Shortley signs; RGB interleaved."""
+    coeff=[[0.,0.,0.] for _ in range(9)]
+    for face in range(6):
+        for y in range(size):
+            for x in range(size):
+                n=direction(face,2*(x+.5)/size-1,2*(y+.5)/size-1)
+                nx,ny,nz=n
+                basis=(.28209479177387814,-.4886025119029199*ny,
+                       .4886025119029199*nz,-.4886025119029199*nx,
+                       1.0925484305920792*nx*ny,-1.0925484305920792*ny*nz,
+                       .31539156525252005*(3*nz*nz-1),-1.0925484305920792*nx*nz,
+                       .5462742152960396*(nx*nx-ny*ny))
+                w=solid_angle(x,y,size)
+                rgb=sample(n)
+                for i,b in enumerate(basis):
+                    for k in range(3):
+                        coeff[i][k]+=b*w*rgb[k]
+    return [v for c in coeff for v in c]
 
 
 def radical_inverse(i):
@@ -92,7 +142,7 @@ def prefilter(n,samples):
 
 
 def make_probe():
-    data=bytearray()
+    data=bytearray(HEADER.pack(b"AMIB",1,SIZE,LEVELS,*sh_radiance()))
     for level in range(LEVELS):
         size=SIZE>>level
         samples=kernel(level) if level else None
@@ -101,5 +151,5 @@ def make_probe():
                 for x in range(size):
                     n=direction(face,2*(x+.5)/size-1,2*(y+.5)/size-1)
                     rgb=prefilter(n,samples) if samples is not None else radiance(n)
-                    data.extend(struct.pack("<4f",*rgb,1.))
+                    data.extend(struct.pack("<4e",*rgb,1.))
     return bytes(data)

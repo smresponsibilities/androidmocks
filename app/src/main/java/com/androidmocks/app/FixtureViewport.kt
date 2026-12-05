@@ -483,7 +483,7 @@ private class RenderSession private constructor(private val engine: Engine) {
             while (source.hasRemaining()) buffer.putFloat(source.float)
             buffer.flip()
             texture.setImage(engine,level,0,0,0,size,size,6,
-                PixelBufferDescriptor(buffer,Texture.Format.RGBA,Texture.Type.FLOAT,4))
+                Texture.PixelBufferDescriptor(buffer,Texture.Format.RGBA,Texture.Type.FLOAT,4))
             offset += count
         }
         val indirect = lifetime.acquire(Slot.INDIRECT_LIGHT, {

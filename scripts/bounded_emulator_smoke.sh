@@ -55,9 +55,19 @@ adb_cmd shell getprop ro.build.fingerprint > "$out/fingerprint.txt"
 # Capture guest diagnostics continuously in case host dies before cleanup.
 adb -s "$serial" logcat -v threadtime > "$out/live-logcat.txt" 2>&1 &
 log_pid=$!
-adb_cmd shell input keyevent 82
-adb_cmd shell cmd package list packages android > "$out/package-readiness.txt"
-grep -q '^package:android' "$out/package-readiness.txt"
+# Boot-completed can precede stable ADB and PackageManager availability.
+deadline=$((SECONDS + 90))
+ready=0
+while (( SECONDS < deadline )); do
+  if adb_cmd shell cmd package list packages android > "$out/package-readiness.txt" 2>> "$out/package-readiness-errors.txt" &&
+     grep -q '^package:android' "$out/package-readiness.txt" &&
+     adb_cmd shell input keyevent 82 >> "$out/package-readiness-errors.txt" 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 3
+done
+[[ "$ready" == 1 ]]
 adb_cmd install "$apk" 2>&1 | tee "$out/install.txt"
 grep -q '^Success' "$out/install.txt"
 # Fresh, isolated AVD: read the crash buffer rather than requiring a

@@ -30,4 +30,11 @@
     <string name="studio_device_help">Choose an original device shape. Photo import comes next.</string>
     <string name="studio_camera_help">Drag to orbit. Pinch to zoom and drag with two fingers to pan.</string>
     <string name="studio_export_pending">Image export is not available in this build.</string>
+    <string name="photo_import">Import photo</string>
+    <string name="photo_replace">Replace photo</string>
+    <string name="photo_clear">Clear</string>
+    <string name="photo_loading">Preparing photo…</string>
+    <string name="photo_error">Could not open this image. Try a JPEG, PNG or WebP under 50 MiB.</string>
+    <string name="photo_contain">Contain</string>
+    <string name="photo_cover">Cover</string>
 </resources>

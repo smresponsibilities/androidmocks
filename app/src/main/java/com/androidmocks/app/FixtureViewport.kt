@@ -1,6 +1,9 @@
 package com.androidmocks.app
 
 import android.content.Context
+import android.graphics.Bitmap
+import com.google.android.filament.Texture
+import com.google.android.filament.TextureSampler
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
@@ -41,6 +44,24 @@ internal class FixtureViewport(
     private var studioScene: EditorScene? = null
     var studioTouch: ((MotionEvent) -> Boolean)? = null
     private var loadedDevice: StudioDevice? = null
+    private var photo: Bitmap? = null
+    private var fit = ScreenFit.CONTAIN
+
+    fun showPhoto(value: Bitmap?, mode: ScreenFit) {
+        if (disposed || (photo === value && fit == mode)) return
+        photo = value
+        fit = mode
+        try {
+            val current = session
+            val device = studioScene?.device
+            if (current != null && device != null) {
+                if (value == null) current.replaceModel(readModel(device))
+                else current.setScreen(screenPixels(value,device,mode))
+                requestRender()
+            }
+        } catch (e: RuntimeException) { fail(e) }
+        catch (e: java.io.IOException) { fail(e) }
+    }
 
     fun showStudioScene(value: EditorScene) {
         if (disposed || studioScene == value) return
@@ -51,6 +72,7 @@ internal class FixtureViewport(
             if (current != null && loadedDevice != value.device) {
                 current.replaceModel(readModel(value.device))
                 loadedDevice = value.device
+                photo?.let { current.setScreen(screenPixels(it,value.device,fit)) }
                 ready = false
                 statusListener?.invoke(R.string.fixture_waiting)
             }
@@ -158,7 +180,10 @@ internal class FixtureViewport(
                 RenderSession.open(readModel(editing?.device)).also {
                     session = it
                     loadedDevice = editing?.device
-                    editing?.let { scene -> it.background(scene.background) }
+                    editing?.let { scene ->
+                        it.background(scene.background)
+                        photo?.let { bitmap -> it.setScreen(screenPixels(bitmap,scene.device,fit)) }
+                    }
                     engineOpenCount++
                 }
             }
@@ -318,6 +343,7 @@ private class RenderSession private constructor(private val engine: Engine) {
     private var assets: AssetLoader? = null
     private var resources: ResourceLoader? = null
     private var model: FilamentAsset? = null
+    private var screenTexture: Texture? = null
     private val lifetime = NativeSessionLifetime().apply {
         register(Slot.ENGINE) { engine.destroy() }
         register(Slot.SYNCHRONIZE) { engine.flushAndWait() }
@@ -390,7 +416,39 @@ private class RenderSession private constructor(private val engine: Engine) {
                 loader.destroyAsset(owned)
             }
         }
+        lifetime.register(Slot.SCREEN_TEXTURE) { destroyScreenTexture() }
         loadModel(bytes)
+    }
+
+    private fun destroyScreenTexture() {
+        val old = screenTexture ?: return
+        screenTexture = null
+        engine.destroyTexture(old)
+        engine.flushAndWait()
+    }
+
+    fun setScreen(pixels: ScreenPixels) {
+        lifetime.requireReady()
+        val entity = requireNotNull(model).getEntitiesByName("screen").single()
+        val manager = engine.renderableManager
+        val instance = manager.getInstance(entity)
+        check(instance != 0 && manager.getPrimitiveCount(instance) == 1)
+        val material = requireNotNull(manager.getMaterialInstanceAt(instance,0))
+        check(material.material.hasParameter("baseColorMap"))
+        val next = Texture.Builder().width(pixels.width).height(pixels.height).levels(1)
+            .sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.SRGB8_A8).build(engine)
+        val old = screenTexture
+        // Own the new handle immediately; a JNI mutation failure is fatal, not a blind retry.
+        screenTexture = next
+        try {
+            next.setImage(engine,0,Texture.PixelBufferDescriptor(pixels.rgba,Texture.Format.RGBA,Texture.Type.UBYTE))
+            material.setParameter("baseColorMap",next,TextureSampler(TextureSampler.MagFilter.LINEAR))
+            engine.flushAndWait()
+            if (old != null) engine.destroyTexture(old)
+            engine.flushAndWait()
+        } catch (failure: RuntimeException) {
+            throw NativeCleanupFailure(Slot.SCREEN_TEXTURE,failure)
+        }
     }
 
     private fun loadModel(bytes: ByteBuffer) {
@@ -413,6 +471,7 @@ private class RenderSession private constructor(private val engine: Engine) {
             requireNotNull(scene).removeEntities(previous.entities)
             requireNotNull(assets).destroyAsset(previous)
             engine.flushAndWait()
+            destroyScreenTexture()
         } catch (failure: RuntimeException) {
             throw NativeCleanupFailure(Slot.MODEL, failure)
         }

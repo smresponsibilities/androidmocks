@@ -1,6 +1,10 @@
 package com.androidmocks.app
 
 import android.os.Bundle
+import android.graphics.Bitmap
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import java.util.concurrent.Executors
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.view.MotionEvent
@@ -26,6 +30,57 @@ class MainActivity : ComponentActivity() {
     private var started = false
     private var gestureId = 0L
     private val touch = StudioTouch()
+    private val photoWorker = Executors.newSingleThreadExecutor()
+    private var photoTask: java.util.concurrent.Future<*>? = null
+    private var photoGeneration = 0L
+    private var photo: Bitmap? = null
+    private var hasPhoto by mutableStateOf(false)
+    private var importing by mutableStateOf(false)
+    private var photoError by mutableStateOf(false)
+    private var screenFit by mutableStateOf(ScreenFit.CONTAIN)
+    private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            val generation = ++photoGeneration
+            photoTask?.cancel(true)
+            importing = true
+            photoError = false
+            photoTask = photoWorker.submit {
+                val result = try { PhotoImport.read(applicationContext,uri) }
+                    catch (_: java.io.IOException) { null }
+                    catch (_: RuntimeException) { null }
+                runOnUiThread {
+                    if (isDestroyed || generation != photoGeneration) result?.recycle()
+                    else {
+                        importing = false
+                        if (result == null) photoError = true
+                        else {
+                            val previous = photo
+                            photo = result
+                            hasPhoto = true
+                            studioViewport?.showPhoto(result,screenFit)
+                            previous?.recycle()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private fun pickPhoto() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    private fun changeFit(mode: ScreenFit) {
+        screenFit = mode
+        studioViewport?.showPhoto(photo,mode)
+    }
+    private fun clearPhoto() {
+        photoGeneration++
+        photoTask?.cancel(true)
+        importing = false
+        photoError = false
+        val previous = photo
+        photo = null
+        hasPhoto = false
+        studioViewport?.showPhoto(null,screenFit)
+        previous?.recycle()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,13 +91,15 @@ class MainActivity : ComponentActivity() {
         }
         restoreStudio(savedInstanceState)
         setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground,
-            ::resetCamera, { zoom(0.85) }, { zoom(1.18) }, ::undo, ::redo) } }
+            ::resetCamera, { zoom(0.85) }, { zoom(1.18) }, ::undo, ::redo,
+            hasPhoto, importing, photoError, screenFit, ::pickPhoto, ::clearPhoto, ::changeFit) } }
     }
 
     private fun viewport(): FixtureViewport = studioViewport ?: FixtureViewport(this).apply {
         statusListener = { status = it }
         studioTouch = { event -> touch.handle(event) }
         showStudioScene(editor.scene)
+        showPhoto(photo,screenFit)
         setActive(started)
         studioViewport = this
     }
@@ -91,7 +148,14 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
     override fun onStop() { touch.cancel(); started = false; studioViewport?.setActive(false); super.onStop() }
-    override fun onDestroy() { studioViewport?.dispose(); studioViewport = null; super.onDestroy() }
+    override fun onDestroy() {
+        photoGeneration++
+        photoTask?.cancel(true)
+        photoWorker.shutdownNow()
+        studioViewport?.dispose(); studioViewport = null
+        photo?.recycle(); photo = null
+        super.onDestroy()
+    }
 
     private inner class StudioTouch {
         private var id: Long? = null
@@ -146,7 +210,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun StudioScreen(state: EditorState, status: Int, viewport: () -> FixtureViewport,
     chooseDevice: (StudioDevice) -> Unit, chooseBackground: (StudioBackground) -> Unit,
-    reset: () -> Unit, zoomIn: () -> Unit, zoomOut: () -> Unit, undo: () -> Unit, redo: () -> Unit) {
+    reset: () -> Unit, zoomIn: () -> Unit, zoomOut: () -> Unit, undo: () -> Unit, redo: () -> Unit,
+    hasPhoto: Boolean, importing: Boolean, photoError: Boolean, fit: ScreenFit,
+    pickPhoto: () -> Unit, clearPhoto: () -> Unit, changeFit: (ScreenFit) -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     val tabs = listOf(R.string.studio_device, R.string.studio_camera, R.string.studio_background, R.string.studio_export)
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -176,7 +242,20 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                                     label = { Text(stringResource(labels[i])) })
                             }
                         }
-                        Text(stringResource(R.string.studio_device_help))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(onClick = pickPhoto, enabled = !importing) {
+                                Text(stringResource(if (hasPhoto) R.string.photo_replace else R.string.photo_import))
+                            }
+                            if (hasPhoto) TextButton(onClick = clearPhoto) { Text(stringResource(R.string.photo_clear)) }
+                        }
+                        if (importing) Text(stringResource(R.string.photo_loading))
+                        if (photoError) Text(stringResource(R.string.photo_error))
+                        if (hasPhoto) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = fit == ScreenFit.CONTAIN, onClick = { changeFit(ScreenFit.CONTAIN) },
+                                label = { Text(stringResource(R.string.photo_contain)) })
+                            FilterChip(selected = fit == ScreenFit.COVER, onClick = { changeFit(ScreenFit.COVER) },
+                                label = { Text(stringResource(R.string.photo_cover)) })
+                        }
                     }
                     1 -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

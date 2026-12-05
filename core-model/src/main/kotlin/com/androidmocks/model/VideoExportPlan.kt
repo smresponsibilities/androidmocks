@@ -1,0 +1,88 @@
+package com.androidmocks.model
+
+/** Explicit SDR AVC output options. No codec capability or performance promise. */
+enum class VideoQuality(val shortEdge: Int,val bitRate: Int) {
+    HD(720,4_000_000), FULL_HD(1080,8_000_000)
+}
+enum class VideoFraming { PORTRAIT, LANDSCAPE, SQUARE }
+
+data class VideoOutput(val quality: VideoQuality,val framing: VideoFraming) {
+    val size: CanvasSize get() {
+        val short=quality.shortEdge
+        val long=short*16/9
+        return when(framing) {
+            VideoFraming.PORTRAIT -> CanvasSize(short,long)
+            VideoFraming.LANDSCAPE -> CanvasSize(long,short)
+            VideoFraming.SQUARE -> CanvasSize(short,short)
+        }
+    }
+    val rate=VideoRate(30)
+    val bitRate: Int get()=quality.bitRate
+}
+
+/** Snapshot contract; source ownership is the caller's responsibility.
+ * Fingerprint identifies the prepared screen pixels, not a transient provider URI.
+ * Motion uses half-open sampling. Video is always opaque and silent in this slice.
+ */
+data class VideoExportPlan(val scene: Scene,val output: VideoOutput,val screenSha256: String?=null) {
+    val motion: MotionTimeline=requireNotNull(scene.motion)
+    val durationUs: Long get()=motion.durationUs
+    val frameCount: Long get()=output.rate.frameCount(durationUs)
+    init {
+        require(durationUs>0)
+        require(screenSha256==null || screenSha256.matches(Regex("[0-9a-f]{64}")))
+        require(motion.keyframes.all { it.rig.distanceMeters in scene.device.minDistance..2.0 })
+    }
+    fun timestampUs(index: Long)=output.rate.frameTimeUs(index,durationUs)
+    fun rigAt(index: Long)=motion.evaluate(timestampUs(index))
+    // Planning estimate, not a guaranteed upper bound or sufficient-free-space proof.
+    val estimatedPayloadBytes: Long get()=(durationUs*output.bitRate+7_999_999)/8_000_000
+}
+
+/** Pure job state machine. Only a fully verified staged file may begin publication.
+ * Terminal results never transition again. Owner must serialize events.
+ */
+enum class VideoStage { PREPARING, ENCODING, VERIFYING, READY_TO_PUBLISH, PUBLISHING, SUCCEEDED, FAILED, CANCELLED }
+
+data class VideoJobState private constructor(val totalFrames: Long,val submitted: Long,val stage: VideoStage) {
+    val canCancel: Boolean get()=stage in setOf(VideoStage.PREPARING,VideoStage.ENCODING,VideoStage.VERIFYING,VideoStage.READY_TO_PUBLISH)
+    val terminal: Boolean get()=stage in setOf(VideoStage.SUCCEEDED,VideoStage.FAILED,VideoStage.CANCELLED)
+    fun start(): VideoJobState {
+        check(stage==VideoStage.PREPARING)
+        return copy(stage=VideoStage.ENCODING)
+    }
+    fun submittedFrame(index: Long): VideoJobState {
+        check(stage==VideoStage.ENCODING && index==submitted && submitted<totalFrames)
+        return copy(submitted=submitted+1)
+    }
+    fun encoded(): VideoJobState {
+        check(stage==VideoStage.ENCODING && submitted==totalFrames)
+        return copy(stage=VideoStage.VERIFYING)
+    }
+    fun verified(actualCount: Long): VideoJobState {
+        check(stage==VideoStage.VERIFYING && actualCount==totalFrames)
+        return copy(stage=VideoStage.READY_TO_PUBLISH)
+    }
+    fun publish(): VideoJobState {
+        check(stage==VideoStage.READY_TO_PUBLISH)
+        return copy(stage=VideoStage.PUBLISHING)
+    }
+    fun published(): VideoJobState {
+        check(stage==VideoStage.PUBLISHING)
+        return copy(stage=VideoStage.SUCCEEDED)
+    }
+    fun cancel(): VideoJobState {
+        check(canCancel)
+        return copy(stage=VideoStage.CANCELLED)
+    }
+    fun fail(): VideoJobState {
+        check(!terminal)
+        return copy(stage=VideoStage.FAILED)
+    }
+    companion object {
+        fun create(totalFrames: Long): VideoJobState {
+            require(totalFrames in 1..36_000)
+            return VideoJobState(totalFrames,0,VideoStage.PREPARING)
+        }
+    }
+}

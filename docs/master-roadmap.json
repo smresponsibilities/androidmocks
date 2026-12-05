@@ -782,7 +782,7 @@
       "parent": "B11",
       "priority": "P0",
       "title": "Codec profiles",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B08-T03",
         "B09-T03",
@@ -790,7 +790,7 @@
         "B11-T01-S02"
       ],
       "implementation": "Query actual capability alignment/rates/bitrates, research optional Media3 CodecDB artifact/API before pin; no silent downgrade.",
-      "verification": "Mock matrices and real device capability probes.",
+      "verification": "Mock matrices and real device capability probes.\nSlice 6C candidate: explicit output profiles, immutable plan and fail-closed pure job transitions, Android advertised AVC capability filter. Actual codec configuration/encode, snapshot media ownership, cancellation cleanup and transaction publication remain open.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -800,13 +800,13 @@
       "parent": "B11",
       "priority": "P0",
       "title": "Video export jobs and transaction",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B11-T01",
         "B11-T02-S03"
       ],
       "implementation": "Freeze scene, verify foreground service rules by SDK, bounded cancellation/drain/storage, validated temp output and recover pending rows.\n2026-12-06 parity refinement: Frozen scene job, progress/cancel and verified publish; separate current-frame export, video and bounded batch stills.",
-      "verification": "T07 cancel/kill/ENOSPC/EOS, real hardware export; no corrupt visible outputs.\nAdditional acceptance: No corrupt partial output; deterministic timestamps, batch memory budget, recovery.",
+      "verification": "T07 cancel/kill/ENOSPC/EOS, real hardware export; no corrupt visible outputs.\nAdditional acceptance: No corrupt partial output; deterministic timestamps, batch memory budget, recovery.\nSlice 6C candidate: explicit output profiles, immutable plan and fail-closed pure job transitions, Android advertised AVC capability filter. Actual codec configuration/encode, snapshot media ownership, cancellation cleanup and transaction publication remain open.",
       "owner": "agent + physical device owner",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2525,7 +2525,7 @@
         "B10-T01"
       ],
       "implementation": "Actual size/rate/alignment/profile; optional CodecDB only after artifact evidence.\n2026-12-06 parity refinement: 1080p30 H264 baseline; expose 60fps/2K/4K only after actual size/rate/crop and encoder test. HEVC alpha not assumed on Android.",
-      "verification": "No silent downgrade.\nAdditional acceptance: Probe and execute codec; unsupported capability hidden or explained; no silent downgrade.\nNative 47567675378 API36 direct surface 30-frame exact PTS pass, API26 configure failed before rendering. Legacy profile+level correction pending; independent decoded marker, physical and 1080p remain open.",
+      "verification": "No silent downgrade.\nAdditional acceptance: Probe and execute codec; unsupported capability hidden or explained; no silent downgrade.\nNative 47567675378 API36 direct surface 30-frame exact PTS pass, API26 configure failed before rendering. Legacy profile+level correction pending; independent decoded marker, physical and 1080p remain open.\nSlice 6C candidate: explicit output profiles, immutable plan and fail-closed pure job transitions, Android advertised AVC capability filter. Actual codec configuration/encode, snapshot media ownership, cancellation cleanup and transaction publication remain open.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47567675378"
@@ -2552,12 +2552,12 @@
       "parent": "B11-T02",
       "title": "Frozen job and foreground execution",
       "priority": "P0",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B11-T01"
       ],
       "implementation": "Verify API-specific service restrictions, storage and thermal, explicit cancellation.",
-      "verification": "Lifecycle and foreground permission tests.",
+      "verification": "Lifecycle and foreground permission tests.\nSlice 6C candidate: explicit output profiles, immutable plan and fail-closed pure job transitions, Android advertised AVC capability filter. Actual codec configuration/encode, snapshot media ownership, cancellation cleanup and transaction publication remain open.",
       "owner": "agent + physical device owner",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2567,12 +2567,12 @@
       "parent": "B11-T02",
       "title": "Export transaction and recovery",
       "priority": "P0",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B11-T02-S01"
       ],
       "implementation": "Validated MP4; pending row journal and SAF cleanup warning, orphan reaper.",
-      "verification": "Process-death and provider faults.",
+      "verification": "Process-death and provider faults.\nSlice 6C candidate: explicit output profiles, immutable plan and fail-closed pure job transitions, Android advertised AVC capability filter. Actual codec configuration/encode, snapshot media ownership, cancellation cleanup and transaction publication remain open.",
       "owner": "agent + physical device owner",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."

@@ -248,7 +248,13 @@ class MainActivity : ComponentActivity() {
     internal fun appendMotionPreset(preset: StudioMotionPreset) = editMotion { timeline ->
         val start = timeline?.keyframes?.last()?.rig ?: currentRig()
         val added = preset.keyframes(start,editor.scene.device)
-        val next = timeline?.append(added.drop(1)) ?: MotionTimeline(added)
+        val next = if (timeline == null) MotionTimeline(added) else {
+            // The terminal transition was previously ignored. Configure the newly active
+            // segment from the preset while preserving the user's existing terminal hold.
+            val last = timeline.keyframes.last()
+            timeline.replace(timeline.keyframes.lastIndex,last.copy(
+                transitionUs=added.first().transitionUs,ease=added.first().ease)).append(added.drop(1))
+        }
         motionIndex = next.keyframes.lastIndex
         next
     }
@@ -332,8 +338,12 @@ class MainActivity : ComponentActivity() {
             val rig = CameraRig(Vec3(data[0], data[1], data[2]), Rotation(data[3], data[4], data[5], data[6]),
                 data[7], data[8])
             val lighting = StudioLighting.valueOf(saved.getString("studio.lighting") ?: StudioLighting.NEUTRAL.name)
+            val motion = saved.getDoubleArray("studio.motion")?.let {
+                runCatching { MotionTimeline.decode(it) }.getOrNull()
+            }
             editor = EditorState.create(Scene(device = device, background = background, lighting = lighting,
-                contactShadows = saved.getBoolean("studio.contactShadows",false)).withStudioRig(rig))
+                contactShadows = saved.getBoolean("studio.contactShadows",false),motion=motion).withStudioRig(rig))
+            motionIndex = saved.getInt("studio.motionIndex",0).coerceIn(0,motion?.keyframes?.lastIndex ?: 0)
         } catch (_: IllegalArgumentException) { /* Invalid saved state retains defaults. */ }
     }
 
@@ -346,6 +356,8 @@ class MainActivity : ComponentActivity() {
         outState.putString("studio.background", editor.scene.background.name)
         outState.putString("studio.lighting", editor.scene.lighting.name)
         outState.putBoolean("studio.contactShadows", editor.scene.contactShadows)
+        editor.scene.motion?.let { outState.putDoubleArray("studio.motion",it.encode()) }
+        outState.putInt("studio.motionIndex",motionIndex)
         super.onSaveInstanceState(outState)
     }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }

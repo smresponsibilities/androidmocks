@@ -113,7 +113,40 @@ class MotionTimeline(keyframes: List<MotionKeyframe>) {
         return (durationUs*fps+999_999L)/1_000_000L
     }
 
+    /** Bounded Activity-state transport, not the future persisted project schema.
+     * Version followed by fixed 15-value keyframe records. Integer times are exactly
+     * representable in Double under the five-minute bound.
+     */
+    fun encode(): DoubleArray {
+        val data=DoubleArray(1+poses.size*RECORD_SIZE)
+        data[0]=1.0
+        for ((i,k) in poses.withIndex()) {
+            val r=k.rig
+            val q=r.orientation
+            doubleArrayOf(r.target.x,r.target.y,r.target.z,q.x,q.y,q.z,q.w,
+                r.distanceMeters,r.verticalFovDegrees,k.holdUs.toDouble(),k.transitionUs.toDouble(),
+                k.ease.x1,k.ease.y1,k.ease.x2,k.ease.y2).copyInto(data,1+i*RECORD_SIZE)
+        }
+        return data
+    }
+
     companion object {
+        private const val RECORD_SIZE=15
+        fun decode(data: DoubleArray): MotionTimeline {
+            require(data.size in (1+RECORD_SIZE)..(1+MAX_KEYFRAMES*RECORD_SIZE))
+            require(data[0]==1.0 && (data.size-1)%RECORD_SIZE==0)
+            fun time(value: Double): Long {
+                require(value in 0.0..MAX_DURATION_US.toDouble() && value==value.toLong().toDouble())
+                return value.toLong()
+            }
+            return MotionTimeline(List((data.size-1)/RECORD_SIZE) { i ->
+                val p=1+i*RECORD_SIZE
+                val rig=CameraRig(Vec3(data[p],data[p+1],data[p+2]),
+                    Rotation(data[p+3],data[p+4],data[p+5],data[p+6]),data[p+7],data[p+8])
+                MotionKeyframe(rig,time(data[p+9]),time(data[p+10]),
+                    MotionEase(data[p+11],data[p+12],data[p+13],data[p+14]))
+            })
+        }
         const val MAX_KEYFRAMES=128
         const val MAX_DURATION_US=300_000_000L
     }

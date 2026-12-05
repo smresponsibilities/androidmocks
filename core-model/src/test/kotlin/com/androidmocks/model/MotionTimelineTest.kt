@@ -86,6 +86,22 @@ class MotionTimelineTest {
         assertNull(edited.remove(0)?.remove(0))
     }
 
+    @Test fun activityTransportRoundTripsAndRejectsMalformedRecords() {
+        val motion=MotionTimeline(listOf(MotionKeyframe(a,123,456,MotionEase.EASE_OUT),
+            MotionKeyframe(c,789,0)))
+        val data=motion.encode()
+        assertEquals(motion,MotionTimeline.decode(data))
+        assertThrows(IllegalArgumentException::class.java) { MotionTimeline.decode(data.copyOf(data.size-1)) }
+        for ((index,value) in listOf(0 to 2.0,10 to .5,10 to Double.NaN,11 to -1.0,4 to 2.0)) {
+            val bad=data.copyOf()
+            bad[index]=value
+            assertThrows(IllegalArgumentException::class.java) { MotionTimeline.decode(bad) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            MotionTimeline.decode(DoubleArray(1+129*15))
+        }
+    }
+
     @Test fun presetsRetainStartingPoseAndRespectDeviceZoomBounds() {
         for (device in StudioDevice.entries) for (preset in StudioMotionPreset.entries) {
             val home=device.homeRig()

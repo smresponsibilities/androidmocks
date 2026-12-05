@@ -172,6 +172,39 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun contactShadowsKeepScreenAndTransparentExportAcrossDeviceReplacement() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var count = frame(scenario,0)
+            scenario.onActivity { it.setContactShadows(true) }
+            count = frame(scenario,count)
+            scenario.onActivity { it.selectDevice(StudioDevice.TABLET) }
+            count = frame(scenario,count)
+            val latch = CountDownLatch(1)
+            val result = java.util.concurrent.atomic.AtomicReference<ByteArray>()
+            scenario.onActivity { activity ->
+                assertTrue(requireNotNull(activity.studioViewport).captureStill(true,256) { size,rgba ->
+                    try { result.set(StillPng.encode(size,rgba)) }
+                    finally { latch.countDown() }
+                })
+            }
+            assertTrue("Shadow-enabled PNG readback timed out",latch.await(20,TimeUnit.SECONDS))
+            val bytes = requireNotNull(result.get())
+            val bitmap = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            try {
+                assertEquals(0,Color.alpha(bitmap.getPixel(2,2)))
+                val pixels = IntArray(bitmap.width*bitmap.height)
+                bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+                assertTrue(pixels.count { Color.alpha(it) == 255 } > 30)
+            } finally { bitmap.recycle() }
+            count = frame(scenario,count)
+            scenario.onActivity { it.setContactShadows(false) }
+            count = frame(scenario,count)
+            scenario.onActivity { it.undo() }
+            frame(scenario,count)
+            scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
+        }
+    }
+
     @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var count = frame(scenario,0)

@@ -85,6 +85,7 @@ internal class FixtureViewport(
             }
             if (previous?.background != value.background) current?.background(value.background)
             if (previous?.lighting != value.lighting) current?.lighting(value.lighting)
+            if (previous?.contactShadows != value.contactShadows) current?.contactShadows(value.contactShadows)
             requestRender()
         } catch (e: RuntimeException) { fail(e) }
         catch (e: java.io.IOException) { fail(e) }
@@ -222,6 +223,7 @@ internal class FixtureViewport(
                     editing?.let { scene ->
                         it.background(scene.background)
                         it.lighting(scene.lighting)
+                        it.contactShadows(scene.contactShadows)
                         photo?.let { bitmap -> it.setScreen(screenPixels(bitmap,scene.device,fit)) }
                     }
                     engineOpenCount++
@@ -386,6 +388,8 @@ private class RenderSession private constructor(private val engine: Engine) {
     private var screenTexture: Texture? = null
     private var backdrop: FilamentAsset? = null
     private var gradientActive = false
+    private var studioSession = false
+    private var contactShadowsEnabled = false
     private val lifetime = NativeSessionLifetime().apply {
         register(Slot.ENGINE) { engine.destroy() }
         register(Slot.SYNCHRONIZE) { engine.flushAndWait() }
@@ -441,6 +445,7 @@ private class RenderSession private constructor(private val engine: Engine) {
             .color(1f, 1f, 1f).intensity(100_000f)
             .direction(-0.3f, -0.5f, -1f).build(engine, lightEntity)
         world.addEntity(lightEntity)
+        studioSession = probe != null
         if (probe != null) installEnvironment(world,probe)
         val provider = lifetime.acquire(Slot.MATERIALS, { UbershaderProvider(engine) }) {
             it.destroyMaterials()
@@ -548,6 +553,7 @@ private class RenderSession private constructor(private val engine: Engine) {
         resourceLoader.loadResources(asset)
         asset.releaseSourceData()
         world.addEntities(asset.entities)
+        if (studioSession) configureModelShadows(asset)
     }
 
     fun replaceModel(bytes: ByteBuffer) {
@@ -564,6 +570,50 @@ private class RenderSession private constructor(private val engine: Engine) {
             throw NativeCleanupFailure(Slot.MODEL, failure)
         }
         loadModel(bytes)
+    }
+
+    /** Native filtered self-shadowing only; no invisible floor or fabricated shadow matte. */
+    private fun configureModelShadows(asset: FilamentAsset) {
+        val manager = engine.renderableManager
+        val screens = asset.getEntitiesByName("screen").toSet()
+        for (entity in asset.renderableEntities) {
+            val instance = manager.getInstance(entity)
+            val enabled = contactShadowsEnabled && entity !in screens
+            manager.setCastShadows(instance,enabled)
+            manager.setReceiveShadows(instance,enabled)
+            manager.setScreenSpaceContactShadows(instance,enabled)
+        }
+    }
+
+    fun contactShadows(enabled: Boolean) {
+        lifetime.requireReady()
+        check(studioSession)
+        if (contactShadowsEnabled == enabled) return
+        contactShadowsEnabled = enabled
+        val manager = engine.lightManager
+        val instance = manager.getInstance(lightEntity)
+        check(instance != 0)
+        if (enabled) {
+            val options = LightManager.ShadowOptions().apply {
+                mapSize = 1024
+                shadowFar = 4f
+                shadowNearHint = .05f
+                shadowFarHint = 3f
+                screenSpaceContactShadows = true
+                stepCount = 12
+                maxShadowDistance = .025f
+                shadowBulbRadius = .045f
+            }
+            manager.setShadowOptions(instance,options)
+        }
+        manager.setShadowCaster(instance,enabled)
+        model?.let(::configureModelShadows)
+        view?.let(::configureViewShadows)
+    }
+
+    private fun configureViewShadows(target: View) {
+        target.setShadowType(if (contactShadowsEnabled) View.ShadowType.PCSS else View.ShadowType.PCF)
+        target.setShadowingEnabled(contactShadowsEnabled)
     }
 
     fun lighting(preset: StudioLighting) {
@@ -669,6 +719,7 @@ private class RenderSession private constructor(private val engine: Engine) {
             offscreen.camera = lens
             offscreen.viewport = Viewport(0,0,size.width,size.height)
             offscreen.renderTarget = target
+            if (studioSession) configureViewShadows(offscreen)
             offscreen.blendMode = if (transparent) View.BlendMode.TRANSLUCENT else View.BlendMode.OPAQUE
             offscreen.setVisibleLayers(GradientBackdrop.LAYER,
                 if (gradientActive && !transparent) GradientBackdrop.LAYER else 0)

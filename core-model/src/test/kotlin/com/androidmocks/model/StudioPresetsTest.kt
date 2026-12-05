@@ -24,6 +24,18 @@ class StudioPresetsTest {
         for (bg in StudioBackground.entries) assertTrue(listOf(bg.red,bg.green,bg.blue).all { it in 0f..1f })
     }
 
+    @Test fun contactShadowEditIsUndoableAndIndependentOfBackground() {
+        val original = Scene(background = StudioBackground.GRADIENT_AMBER)
+        assertFalse(original.contactShadows)
+        val changed = original.copy(contactShadows = true)
+        val state = EditorState.create(original).reduce(EditorAction.Edit(changed))
+        assertTrue(state.scene.contactShadows)
+        assertEquals(original.background,state.scene.background)
+        val undone = state.reduce(EditorAction.Undo)
+        assertEquals(original,undone.scene)
+        assertEquals(changed,undone.reduce(EditorAction.Redo).scene)
+    }
+
     @Test fun lightingIsUndoableAndRedoable() {
         val original = Scene()
         val changed = original.copy(lighting = StudioLighting.WARM)

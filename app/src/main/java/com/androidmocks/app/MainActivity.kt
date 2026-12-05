@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         restoreStudio(savedInstanceState)
-        setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground, ::selectLighting, ::selectComposition,
+        setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground, ::selectLighting, ::selectComposition, ::setContactShadows,
             ::resetCamera, { zoom(0.85) }, { zoom(1.18) }, ::undo, ::redo,
             hasPhoto, importing, photoError, screenFit, ::pickPhoto, ::clearPhoto, ::changeFit,
             exportBusy, exportMessage, ::exportStill) } }
@@ -193,6 +193,8 @@ class MainActivity : ComponentActivity() {
         dispatch(EditorAction.Edit(editor.scene.copy(background = background)))
     internal fun selectLighting(lighting: StudioLighting) =
         dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting)))
+    internal fun setContactShadows(enabled: Boolean) =
+        dispatch(EditorAction.Edit(editor.scene.copy(contactShadows = enabled)))
     internal fun selectComposition(preset: StudioComposition) =
         dispatch(EditorAction.Edit(editor.scene.withStudioRig(preset.rig(editor.scene.device))))
     internal fun resetCamera() = dispatch(EditorAction.Edit(editor.scene.withStudioRig(editor.scene.device.homeRig())))
@@ -214,7 +216,8 @@ class MainActivity : ComponentActivity() {
             val rig = CameraRig(Vec3(data[0], data[1], data[2]), Rotation(data[3], data[4], data[5], data[6]),
                 data[7], data[8])
             val lighting = StudioLighting.valueOf(saved.getString("studio.lighting") ?: StudioLighting.NEUTRAL.name)
-            editor = EditorState.create(Scene(device = device, background = background, lighting = lighting).withStudioRig(rig))
+            editor = EditorState.create(Scene(device = device, background = background, lighting = lighting,
+                contactShadows = saved.getBoolean("studio.contactShadows",false)).withStudioRig(rig))
         } catch (_: IllegalArgumentException) { /* Invalid saved state retains defaults. */ }
     }
 
@@ -226,6 +229,7 @@ class MainActivity : ComponentActivity() {
         outState.putString("studio.device", editor.scene.device.name)
         outState.putString("studio.background", editor.scene.background.name)
         outState.putString("studio.lighting", editor.scene.lighting.name)
+        outState.putBoolean("studio.contactShadows", editor.scene.contactShadows)
         super.onSaveInstanceState(outState)
     }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
@@ -297,6 +301,7 @@ class MainActivity : ComponentActivity() {
 private fun StudioScreen(state: EditorState, status: Int, viewport: () -> FixtureViewport,
     chooseDevice: (StudioDevice) -> Unit, chooseBackground: (StudioBackground) -> Unit,
     chooseLighting: (StudioLighting) -> Unit, chooseComposition: (StudioComposition) -> Unit,
+    setContactShadows: (Boolean) -> Unit,
     reset: () -> Unit, zoomIn: () -> Unit, zoomOut: () -> Unit, undo: () -> Unit, redo: () -> Unit,
     hasPhoto: Boolean, importing: Boolean, photoError: Boolean, fit: ScreenFit,
     pickPhoto: () -> Unit, clearPhoto: () -> Unit, changeFit: (ScreenFit) -> Unit,
@@ -385,6 +390,12 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                                     label = { Text(stringResource(lights[index])) })
                             }
                         }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.studio_contact_shadows), Modifier.weight(1f))
+                            Switch(checked = state.scene.contactShadows, onCheckedChange = setContactShadows)
+                        }
+                        Text(stringResource(R.string.studio_contact_shadows_help),
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     else -> {
                         Text(stringResource(R.string.still_aspect),style = MaterialTheme.typography.labelMedium)

@@ -1,40 +1,38 @@
-name: B01 canonical metadata audit
+name: B01 canonical binary review
 on:
   push:
-    branches: [audit/b01-canonical-metadata-review]
+    branches: [audit/b01-canonical-binary-review, audit/b01-canonical-binary-run]
 permissions:
   contents: read
   actions: read
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Test strict metadata inventory and canonical verification
+      - name: Test strict binary evidence rules
         run: python3 -m unittest discover -s tests -p 'test_audit_canonical_*.py' -v
-      - name: Download exact completed CI evidence
+      - name: Download exact frozen source and selected review
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15905820876/zip" > "$RUNNER_TEMP/b01-source.zip"
-          echo "2b797d58c34278b6a09bb934a04dab75d3757187abb18ff3f5c76e3313c7ab42  $RUNNER_TEMP/b01-source.zip" | sha256sum -c -
-      - name: Download verified partial metadata audit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15925511220/zip" > "$RUNNER_TEMP/b01-prior.zip"
-          echo "447a3f0819f2b11d423a3183eed763ff70b236e9561b261ae5eef0c577aa6874  $RUNNER_TEMP/b01-prior.zip" | sha256sum -c -
-      - name: Compare all generated POM and module metadata checksums
-        run: python3 -m scripts.audit_canonical_metadata "$RUNNER_TEMP/b01-source.zip" evidence --prior "$RUNNER_TEMP/b01-prior.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15905820876/zip" > "$RUNNER_TEMP/source.zip"
+          echo "2b797d58c34278b6a09bb934a04dab75d3757187abb18ff3f5c76e3313c7ab42  $RUNNER_TEMP/source.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15906417982/zip" > "$RUNNER_TEMP/review.zip"
+          echo "1ae05c442dd7b9675bb37fc8cd4c0711c25b91ec662c51457112a316d3c8e63e  $RUNNER_TEMP/review.zip" | sha256sum -c -
+      - name: Reconcile exact binary coverage without Maven traffic
+        run: python3 -m scripts.audit_canonical_binary "$RUNNER_TEMP/source.zip" "$RUNNER_TEMP/review.zip" evidence
+      - name: Verify remaining canonical binaries
+        if: github.ref == 'refs/heads/audit/b01-canonical-binary-run'
+        run: python3 -m scripts.audit_canonical_binary "$RUNNER_TEMP/source.zip" "$RUNNER_TEMP/review.zip" evidence --execute
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: b01-canonical-metadata-review
+          name: b01-canonical-binary-evidence
           path: evidence/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7

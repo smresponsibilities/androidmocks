@@ -17,6 +17,11 @@ import com.google.android.filament.EntityManager
 import com.google.android.filament.Filament
 import com.google.android.filament.LightManager
 import com.google.android.filament.Renderer
+import com.google.android.filament.RenderTarget
+import com.google.android.filament.PixelBufferDescriptor
+import android.os.Handler
+import android.os.Looper
+import com.androidmocks.model.StillSize
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
 import com.google.android.filament.SwapChain
@@ -87,6 +92,32 @@ internal class FixtureViewport(
         require(bytes.size in 1..(if (device == null) 20_000 else 200_000))
         return ByteBuffer.wrap(bytes)
     }
+    private var stillPending = false
+
+    /** One readback at a time; GPU submission and restoration stay on the engine owner thread. */
+    internal fun captureStill(transparent: Boolean, longEdge: Int = 1440,
+        callback: (StillSize, ByteBuffer) -> Unit): Boolean {
+        val current = session ?: return false
+        val editing = studioScene ?: return false
+        if (!active || disposed || !ready || !surfaceBound || stillPending || w <= 0 || h <= 0) return false
+        val size = StillSize.fromViewport(w,h,longEdge)
+        stillPending = true
+        try {
+            current.captureStill(editing.studioRig ?: editing.device.homeRig(), w,h,size,transparent) { buffer ->
+                stillPending = false
+                if (!disposed) callback(size,buffer)
+            }
+            requestRender()
+            return true
+        } catch (failure: NativeCleanupFailure) {
+            throw failure
+        } catch (failure: RuntimeException) {
+            stillPending = false
+            fail(failure)
+            return false
+        }
+    }
+
     private var session: RenderSession? = null
     internal var engineOpenCount = 0
         private set
@@ -515,6 +546,64 @@ private class RenderSession private constructor(private val engine: Engine) {
         if (!draw.beginFrame(target, nanos)) return false
         try { draw.render(renderView) } finally { draw.endFrame() }
         return true
+    }
+
+    /** Same engine, camera, geometry and lighting; temporary offscreen view and attachments. */
+    fun captureStill(rig: CameraRig, previewWidth: Int, previewHeight: Int, size: StillSize,
+        transparent: Boolean, callback: (ByteBuffer) -> Unit) {
+        lifetime.requireReady()
+        val draw = requireNotNull(renderer)
+        val world = requireNotNull(scene)
+        val lens = requireNotNull(camera)
+        val oldClear = draw.clearOptions
+        val rgba = ByteBuffer.allocateDirect(size.byteCount)
+        var color: Texture? = null
+        var depth: Texture? = null
+        var target: RenderTarget? = null
+        var offscreen: View? = null
+        try {
+            color = Texture.Builder().width(size.width).height(size.height).levels(1)
+                .sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA8)
+                .usage(Texture.Usage.COLOR_ATTACHMENT or Texture.Usage.SAMPLEABLE or Texture.Usage.BLIT_SRC)
+                .build(engine)
+            depth = Texture.Builder().width(size.width).height(size.height).levels(1)
+                .sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.DEPTH24)
+                .usage(Texture.Usage.DEPTH_ATTACHMENT).build(engine)
+            target = RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.COLOR0,color)
+                .texture(RenderTarget.AttachmentPoint.DEPTH,depth).build(engine)
+            offscreen = engine.createView()
+            offscreen.scene = world
+            offscreen.camera = lens
+            offscreen.viewport = Viewport(0,0,size.width,size.height)
+            offscreen.renderTarget = target
+            offscreen.blendMode = if (transparent) View.BlendMode.TRANSLUCENT else View.BlendMode.OPAQUE
+            if (transparent) world.skybox = null
+            draw.clearOptions = Renderer.ClearOptions(0.0,0.0,0.0,0.0,0,true,true)
+            studioCamera(rig,size.width,size.height)
+            draw.renderStandaloneView(offscreen)
+            val descriptor = PixelBufferDescriptor(rgba,Texture.Format.RGBA,Texture.Type.UBYTE)
+            descriptor.setCallback(Handler(Looper.getMainLooper()), Runnable { callback(rgba) })
+            draw.readPixels(target,0,0,size.width,size.height,descriptor)
+            // Submit and retire native commands before deleting their attachments. The descriptor
+            // itself owns the buffer until its asynchronous callback; never wait on the UI callback.
+            engine.flushAndWait()
+        } finally {
+            try {
+                world.skybox = sky
+                draw.clearOptions = oldClear
+                studioCamera(rig,previewWidth,previewHeight)
+                offscreen?.let {
+                    it.renderTarget = null
+                    engine.destroyView(it)
+                }
+                target?.let(engine::destroyRenderTarget)
+                depth?.let(engine::destroyTexture)
+                color?.let(engine::destroyTexture)
+                engine.flushAndWait()
+            } catch (failure: RuntimeException) {
+                throw NativeCleanupFailure(Slot.VIEW,failure)
+            }
+        }
     }
 
     fun close() {

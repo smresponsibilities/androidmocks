@@ -108,6 +108,35 @@ class StudioIntegrationTest {
         } finally { original.recycle(); file.delete() }
     }
 
+    @Test fun transparentStillHasAlphaAndPreservesViewport() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val before = frame(scenario,0)
+            val latch = CountDownLatch(1)
+            val output = java.util.concurrent.atomic.AtomicReference<Pair<com.androidmocks.model.StillSize,ByteArray>>()
+            scenario.onActivity { activity ->
+                val viewport = requireNotNull(activity.studioViewport)
+                assertTrue(viewport.captureStill(true,256) { size, rgba ->
+                    try { output.set(size to StillPng.encode(size,rgba)) }
+                    finally { latch.countDown() }
+                })
+            }
+            assertTrue("Offscreen readback timed out",latch.await(20,TimeUnit.SECONDS))
+            val (size,bytes) = requireNotNull(output.get())
+            assertEquals(256,maxOf(size.width,size.height))
+            val bitmap = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            try {
+                assertEquals(size.width,bitmap.width)
+                assertEquals(size.height,bitmap.height)
+                val pixels = IntArray(size.width*size.height)
+                bitmap.getPixels(pixels,0,size.width,0,0,size.width,size.height)
+                assertTrue("Transparent background",pixels.count { Color.alpha(it) == 0 } > pixels.size/10)
+                assertTrue("Opaque geometry",pixels.count { Color.alpha(it) == 255 } > 30)
+            } finally { bitmap.recycle() }
+            frame(scenario,before)
+            scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
+        }
+    }
+
     @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var count = frame(scenario,0)

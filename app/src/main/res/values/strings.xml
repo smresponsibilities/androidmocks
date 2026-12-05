@@ -28,7 +28,13 @@
     <string name="studio_ivory">Ivory</string>
     <string name="studio_blue">Blue</string>
     <string name="studio_camera_help">Drag to orbit. Pinch to zoom and drag with two fingers to pan.</string>
-    <string name="studio_export_pending">Image export is not available in this build.</string>
+    <string name="still_transparent">Transparent</string>
+    <string name="still_background">Background</string>
+    <string name="still_save">Save PNG</string>
+    <string name="still_gallery">Gallery</string>
+    <string name="still_working">Preparing PNG…</string>
+    <string name="still_saved">PNG saved</string>
+    <string name="still_error">Could not export PNG. Try again when the preview is ready.</string>
     <string name="photo_import">Import photo</string>
     <string name="photo_replace">Replace photo</string>
     <string name="photo_clear">Clear</string>

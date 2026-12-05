@@ -1,6 +1,9 @@
 package com.androidmocks.app
 
 import android.os.Bundle
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Bitmap
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -65,6 +68,75 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    private val exportWorker = Executors.newSingleThreadExecutor()
+    private val exportHandler = Handler(Looper.getMainLooper())
+    private var exportBusy by mutableStateOf(false)
+    private var exportMessage by mutableIntStateOf(0)
+    private var exportGeneration = 0L
+    private var pendingPng: ByteArray? = null
+    private val saveDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val bytes = pendingPng
+        pendingPng = null
+        if (uri == null || bytes == null) {
+            exportBusy = false
+            exportMessage = if (uri == null) 0 else R.string.still_error
+        } else {
+            exportWorker.submit {
+                val ok = runCatching { StillPng.writeDocument(applicationContext,uri,bytes) }.isSuccess
+                runOnUiThread {
+                    if (!isDestroyed) {
+                        exportBusy = false
+                        exportMessage = if (ok) R.string.still_saved else R.string.still_error
+                    }
+                }
+            }
+        }
+    }
+
+    private fun exportStill(transparent: Boolean, gallery: Boolean) {
+        if (exportBusy || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
+        exportBusy = true
+        exportMessage = R.string.still_working
+        val generation = ++exportGeneration
+        val name = "AndroidMocks-${System.currentTimeMillis()}.png"
+        val timeout = Runnable {
+            if (!isDestroyed && generation == exportGeneration && exportBusy) {
+                exportGeneration++
+                exportBusy = false
+                exportMessage = R.string.still_error
+            }
+        }
+        val accepted = studioViewport?.captureStill(transparent) { size, rgba ->
+            exportHandler.removeCallbacks(timeout)
+            if (!isDestroyed && generation == exportGeneration) exportWorker.submit {
+                val bytes = runCatching { StillPng.encode(size,rgba) }.getOrNull()
+                val gallerySaved = if (bytes != null && gallery && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                    runCatching { StillPng.writeGallery(applicationContext,name,bytes) }.isSuccess else false
+                runOnUiThread {
+                    if (!isDestroyed && generation == exportGeneration) {
+                        if (bytes == null || gallery) {
+                            exportBusy = false
+                            exportMessage = if (gallerySaved) R.string.still_saved else R.string.still_error
+                        } else {
+                            pendingPng = bytes
+                            try { saveDocument.launch(name) }
+                            catch (_: RuntimeException) {
+                                pendingPng = null
+                                exportBusy = false
+                                exportMessage = R.string.still_error
+                            }
+                        }
+                    }
+                }
+            }
+        } == true
+        if (accepted) exportHandler.postDelayed(timeout,15000)
+        else {
+            exportBusy = false
+            exportMessage = R.string.still_error
+        }
+    }
+
     private fun pickPhoto() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     private fun changeFit(mode: ScreenFit) {
         screenFit = mode
@@ -92,7 +164,8 @@ class MainActivity : ComponentActivity() {
         restoreStudio(savedInstanceState)
         setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground,
             ::resetCamera, { zoom(0.85) }, { zoom(1.18) }, ::undo, ::redo,
-            hasPhoto, importing, photoError, screenFit, ::pickPhoto, ::clearPhoto, ::changeFit) } }
+            hasPhoto, importing, photoError, screenFit, ::pickPhoto, ::clearPhoto, ::changeFit,
+            exportBusy, exportMessage, ::exportStill) } }
     }
 
     private fun viewport(): FixtureViewport = studioViewport ?: FixtureViewport(this).apply {
@@ -152,6 +225,10 @@ class MainActivity : ComponentActivity() {
         photoGeneration++
         photoTask?.cancel(true)
         photoWorker.shutdownNow()
+        exportGeneration++
+        exportHandler.removeCallbacksAndMessages(null)
+        pendingPng = null
+        exportWorker.shutdownNow()
         studioViewport?.dispose(); studioViewport = null
         photo?.recycle(); photo = null
         super.onDestroy()
@@ -212,8 +289,10 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
     chooseDevice: (StudioDevice) -> Unit, chooseBackground: (StudioBackground) -> Unit,
     reset: () -> Unit, zoomIn: () -> Unit, zoomOut: () -> Unit, undo: () -> Unit, redo: () -> Unit,
     hasPhoto: Boolean, importing: Boolean, photoError: Boolean, fit: ScreenFit,
-    pickPhoto: () -> Unit, clearPhoto: () -> Unit, changeFit: (ScreenFit) -> Unit) {
+    pickPhoto: () -> Unit, clearPhoto: () -> Unit, changeFit: (ScreenFit) -> Unit,
+    exportBusy: Boolean, exportMessage: Int, exportStill: (Boolean, Boolean) -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
+    var transparent by remember { mutableStateOf(true) }
     val tabs = listOf(R.string.studio_device, R.string.studio_camera, R.string.studio_background, R.string.studio_export)
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.safeDrawingPadding().fillMaxSize()) {
@@ -274,7 +353,27 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                             }
                         }
                     }
-                    else -> Text(stringResource(R.string.studio_export_pending))
+                    else -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = transparent, onClick = { transparent = true },
+                                label = { Text(stringResource(R.string.still_transparent)) })
+                            FilterChip(selected = !transparent, onClick = { transparent = false },
+                                label = { Text(stringResource(R.string.still_background)) })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(onClick = { exportStill(transparent,false) },
+                                enabled = !exportBusy && status == R.string.fixture_ready) {
+                                Text(stringResource(R.string.still_save))
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                TextButton(onClick = { exportStill(transparent,true) },
+                                    enabled = !exportBusy && status == R.string.fixture_ready) {
+                                    Text(stringResource(R.string.still_gallery))
+                                }
+                            }
+                        }
+                        if (exportMessage != 0) Text(stringResource(exportMessage))
+                    }
                 }
             }
         }

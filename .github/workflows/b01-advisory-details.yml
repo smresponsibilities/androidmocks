@@ -1,0 +1,35 @@
+name: B01 advisory severity evidence
+on:
+  push:
+    branches: [audit/b01-advisory-details]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test advisory identity and scope rules
+        run: python3 -m unittest discover -s tests -p 'test_audit_advisory_details.py' -v
+      - name: Download exact source and scope review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15905820876/zip" > "$RUNNER_TEMP/source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15906417982/zip" > "$RUNNER_TEMP/review.zip"
+      - name: Collect authoritative GHSA details for frozen inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.audit_advisory_details "$RUNNER_TEMP/source.zip" "$RUNNER_TEMP/review.zip" evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: b01-advisory-details
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

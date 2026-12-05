@@ -49,6 +49,19 @@ jobs:
           ./gradlew --no-daemon wrapper --gradle-version 9.9.3 --distribution-type bin --gradle-distribution-sha256-sum 4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b
           echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c - | tee evidence/wrapper-verification.txt
           cp gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties gradlew gradlew.bat evidence/
+      - name: Record candidate dependency publication status
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          for module in filament-android gltfio-android; do
+            for version in 1.81.0 1.81.1; do
+              for repo in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+                url="$repo/com/google/android/filament/$module/$version/$module-$version.pom"
+                code="$(curl -LsS --connect-timeout 10 --max-time 20 -o /dev/null -w '%{http_code}' "$url")" || code=transport_error
+                printf '%s %s\n' "$code" "$url" | tee -a evidence/maven-publication.txt
+              done
+            done
+          done
       - name: Validate privacy resource policy
         run: python3 scripts/check_backup_policy.py
       - name: Build and unit test

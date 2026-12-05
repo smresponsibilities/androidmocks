@@ -61,6 +61,10 @@ while (( SECONDS < deadline )); do
     if [[ ! -s "$out/early-fingerprint.txt" ]]; then
       timeout -k 1s 3s adb -s "$serial" shell getprop ro.build.fingerprint > "$out/early-fingerprint.txt" 2>/dev/null || true
     fi
+    if [[ -z "$log_pid" ]]; then
+      adb -s "$serial" logcat -v threadtime > "$out/boot-logcat.txt" 2>&1 &
+      log_pid=$!
+    fi
     values="$(timeout -k 1s 5s adb -s "$serial" shell 'getprop sys.boot_completed; getprop init.svc.bootanim; if pidof system_server >/dev/null; then echo yes; else echo no; fi' 2>/dev/null | tr -d '\r' || true)"
     mapfile -t props <<< "$values"
     case "${props[0]:-}" in 0|1) completed="${props[0]}" ;; esac
@@ -80,6 +84,8 @@ fi
 printf '%s\n' "$((SECONDS-boot_start))" > "$out/boot-completed-seconds.txt"
 [[ "$(adb_cmd shell getprop ro.build.version.sdk | tr -d '\r')" == "$api" ]]
 adb_cmd shell getprop ro.build.fingerprint > "$out/fingerprint.txt"
+# Keep early guest boot history separate, but preserve the original crash-buffer gate.
+if [[ -n "$log_pid" ]]; then kill "$log_pid" 2>/dev/null || true; wait "$log_pid" 2>/dev/null || true; fi
 # Capture guest diagnostics continuously in case host dies before cleanup.
 adb -s "$serial" logcat -v threadtime > "$out/live-logcat.txt" 2>&1 &
 log_pid=$!

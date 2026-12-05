@@ -1,7 +1,7 @@
-name: API37 migration boot retry
+name: API37 AOSP image diagnostic
 on:
   push:
-    branches: [audit/b02-api37-boot]
+    branches: [audit/b02-api37-aosp]
 permissions:
   contents: read
 concurrency:
@@ -154,14 +154,8 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           sdkmanager --list > evidence/sdkmanager-list.txt
-          image="system-images;android-$API;google_apis;x86_64"
-          if [[ "$API" == 37 ]]; then
-            # Select a real stable package listed by the SDK manager, not a preview codename.
-            if ! awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt; then
-              image="system-images;android-37.0;google_apis;x86_64"
-            fi
-            awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt
-          fi
+          image="system-images;android-37.0;default;x86_64"
+          awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt
           printf '%s\n' "$image" | tee evidence/system-image-package.txt
           sdkmanager "emulator" "$image"
           echo no | avdmanager create avd --force --name "mocks-ci-$API" --path "$ANDROID_AVD_HOME/mocks-ci-$API.avd" --package "$image"

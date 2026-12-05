@@ -252,6 +252,23 @@ done
 grep -Eq '^OK \(1 test\)' "$stress_dir/instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$stress_dir/instrumentation.txt"
 python3 -m scripts.analyze_retained_surface_stress "$stress_dir" | tee "$stress_dir/report.txt"
+# Additional isolated asset stress; all prior surface and native probes remain mandatory.
+adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell run-as com.androidmocks.app rm -rf cache/retained-asset-stress
+asset_dir="$out/retained-asset-stress"
+mkdir -p "$asset_dir"
+asset_rc=0
+timeout -k 5s 240s adb -s "$serial" shell am instrument -w -r \
+  -e class com.androidmocks.app.RetainedAssetStressTest \
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$asset_dir/instrumentation.txt" || asset_rc=$?
+if [[ "$asset_rc" != 0 ]]; then adb_cmd shell am force-stop com.androidmocks.app; fi
+for name in samples.csv completed.txt meminfo-before--1.txt meminfo-baseline-0.txt meminfo-tail-51.txt meminfo-cycle-{10..50..10}.txt; do
+  adb_cmd exec-out run-as com.androidmocks.app cat "cache/retained-asset-stress/$name" > "$asset_dir/$name" || true
+done
+[[ "$asset_rc" == 0 ]]
+grep -Eq '^OK \(1 test\)' "$asset_dir/instrumentation.txt"
+grep -q '^INSTRUMENTATION_CODE: -1' "$asset_dir/instrumentation.txt"
+python3 -m scripts.analyze_retained_asset_stress "$asset_dir" | tee "$asset_dir/report.txt"
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"

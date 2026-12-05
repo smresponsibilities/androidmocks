@@ -1,7 +1,7 @@
-name: B02 retained engine 100-surface stress
+name: B02 retained engine asset stress
 on:
   push:
-    branches: [audit/b02-retained-surface-stress]
+    branches: [audit/b02-retained-asset-stress]
 permissions:
   contents: read
 concurrency:
@@ -126,6 +126,7 @@ jobs:
       - name: Test smoke verifier before emulator
         run: |
           python3 -m unittest discover -s tests -p test_analyze_retained_surface_stress.py -v
+          python3 -m unittest discover -s tests -p test_analyze_retained_asset_stress.py -v
           bash -n scripts/bounded_emulator_smoke.sh
           /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
       - name: Enable KVM

@@ -40,20 +40,20 @@ For each ticket: read exact files and tagged upstream API; identify confirmed vs
 | B02-T05 | P0 | blocked | B02-T04, EXTRA-T01 | Lifecycle/asset stress and hardware |
 | EXTRA-T01 | P0 | open | M0-T01 | FD leak measurement and SDK migration |
 | EXTRA-T02 | P0 | open | M0-T01 | 16 KB binary and packaging audit |
-| B03-T01 | P0 | open | B02-T04, B01-T02 | Scoped photo ingress |
-| B03-T02 | P0 | open | B03-T01 | Bounded decode and EXIF/color |
-| B03-T03 | P0 | open | B03-T02, B02-T04 | Screen material/texture mapping |
-| B04-T01 | P0 | open | B03-T03 | Offscreen render target feasibility |
-| B04-T02 | P0 | open | B04-T01 | Readback/PNG color and lifetime |
-| B04-T03 | P1 | open | B04-T02 | Still framing and publish transaction |
-| B05-T01 | P1 | open | B01-T02 | Immutable domain reducer and undo |
-| B05-T02 | P1 | open | B05-T01 | Camera math |
-| B05-T03 | P1 | open | B05-T02, B02-T04 | Accessible Compose editor |
-| B06-T01 | P1 | open | B02-T05 | Original procedural device factory |
-| B06-T02 | P1 | open | B06-T01 | GLB validation and provenance |
-| B07-T01 | P2 | open | B06-T01 | Studio IBL and compression |
-| B07-T02 | P2 | open | B07-T01, B04-T02 | Shadows and screen color |
-| B07-T03 | P2 | open | B07-T02 | DOF, adaptive AA and background |
+| B03-T01 | P0 | partial | B02-T04, B01-T02 | Scoped photo ingress |
+| B03-T02 | P0 | partial | B03-T01 | Bounded decode and EXIF/color |
+| B03-T03 | P0 | partial | B03-T02, B02-T04 | Screen material/texture mapping |
+| B04-T01 | P0 | partial | B03-T03 | Offscreen render target feasibility |
+| B04-T02 | P0 | partial | B04-T01 | Readback/PNG color and lifetime |
+| B04-T03 | P1 | partial | B04-T02 | Still framing and publish transaction |
+| B05-T01 | P1 | partial | B01-T02 | Immutable domain reducer and undo |
+| B05-T02 | P1 | partial | B05-T01 | Camera math |
+| B05-T03 | P1 | partial | B05-T02, B02-T04 | Accessible Compose editor |
+| B06-T01 | P1 | partial | B02-T05 | Original procedural device factory |
+| B06-T02 | P1 | partial | B06-T01 | GLB validation and provenance |
+| B07-T01 | P2 | partial | B06-T01 | Studio IBL and compression |
+| B07-T02 | P2 | partial | B07-T01, B04-T02 | Shadows and screen color |
+| B07-T03 | P2 | partial | B07-T02 | DOF, adaptive AA and background |
 | B08-T01 | P0 | open | B02-T05, B04-T01 | GPU-to-codec feasibility |
 | B08-T02 | P0 | open | B08-T01 | Rational Kotlin timebase and marker oracle |
 | B08-T03 | P0 | open | B08-T02 | Backpressure and hardware certification |
@@ -1241,3 +1241,7 @@ See [HANDOFF](HANDOFF.md) for exact refs, failure archive hash and next executio
 ## Verified checkpoint — FD attribution and platform camera
 
 See [HANDOFF](HANDOFF.md) and the authoritative JSON ledger. API26/36 each passed six instrumentation tests at 4ba984a, including rotation and multi-pointer dispatch. Both independently checksum-verified telemetry archives report persistent fixture FD growth despite flat collector control. SDK37/AAR compatibility probe runs only on isolated audit branch. Stress and physical gates remain blocked; no leak clearance.
+
+## Competitive parity refinement — 2026-12-06
+
+See [PoseKit parity audit](POSEKIT_PARITY.md) and authoritative JSON ledger. 33 existing tickets updated with concrete scope and acceptance gates; no new IDs, dependencies or automatic closures. Historical inventory/evidence retained. Prioritize timeline/encoder/media path before optional floor catcher and high-end polish. Combined native gate https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766: in progress at audit; no success claim. DOF candidate aa04028 is not certified. Physical and dependency gates unchanged.

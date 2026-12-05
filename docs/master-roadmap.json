@@ -358,16 +358,18 @@
       "parent": "B03",
       "priority": "P0",
       "title": "Scoped photo ingress",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B02-T04",
         "B01-T02",
         "B03-T01-S03"
       ],
-      "implementation": "Photo picker/SAF fallback; bounded private staging copy, atomic content hash, no broad permissions; handle grant denial, cancellation.",
-      "verification": "Provider fixtures transient/persistable/corrupt/oversize and permission audit.",
+      "implementation": "Photo picker/SAF fallback; bounded private staging copy, atomic content hash, no broad permissions; handle grant denial, cancellation.\n2026-12-06 parity refinement: Scoped picker works; add direct screen tap with stale-pick rejection, keep accessible import button; video picker only after B09.",
+      "verification": "Provider fixtures transient/persistable/corrupt/oversize and permission audit.\nAdditional acceptance: Provider cancel/error, no broad permissions, tap vs drag.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -375,15 +377,17 @@
       "parent": "B03",
       "priority": "P0",
       "title": "Bounded decode and EXIF/color",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B03-T01",
         "B03-T02-S04"
       ],
-      "implementation": "Verify all 8 orientations without double application; account for peak allocations; explicit SDR sRGB/Gainmap policy, reject malformed and huge images.",
-      "verification": "Eight corner charts, P3/alpha/HDR, oversized/truncated images on API26/36.",
+      "implementation": "Verify all 8 orientations without double application; account for peak allocations; explicit SDR sRGB/Gainmap policy, reject malformed and huge images.\n2026-12-06 parity refinement: Bounded image decode implemented; add synthetic orientation/color corpus and landscape input parity.",
+      "verification": "Eight corner charts, P3/alpha/HDR, oversized/truncated images on API26/36.\nAdditional acceptance: Exact EXIF, SDR chart, memory ceiling and rejection tests.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -391,16 +395,18 @@
       "parent": "B03",
       "priority": "P0",
       "title": "Screen material/texture mapping",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B03-T02",
         "B02-T04",
         "B03-T03-S04"
       ],
-      "implementation": "Versioned matc/Texture API; contain/cover and UV chart; owner-thread upload completion and replacement lifetime.",
-      "verification": "T01, aspect/corners/color, 50 swaps and resource trend.",
+      "implementation": "Versioned matc/Texture API; contain/cover and UV chart; owner-thread upload completion and replacement lifetime.\n2026-12-06 parity refinement: Live contain/cover and replacement verified; separate optional glass reflection from unlit source texture.",
+      "verification": "T01, aspect/corners/color, 50 swaps and resource trend.\nAdditional acceptance: Screen color chart, rotation, no lost image or texture leak.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -408,15 +414,17 @@
       "parent": "B04",
       "priority": "P0",
       "title": "Offscreen render target feasibility",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B03-T03",
         "B04-T01-S03"
       ],
-      "implementation": "Verify standalone render API, color/depth formats, isolated scene/view/skybox and alpha behavior; avoid mutating live preview.",
-      "verification": "Different viewport vs output size, real alpha/opaque samples, tagged API proof.",
+      "implementation": "Verify standalone render API, color/depth formats, isolated scene/view/skybox and alpha behavior; avoid mutating live preview.\n2026-12-06 parity refinement: Offscreen still path verified on emulators; maintain shared scene for still and motion.",
+      "verification": "Different viewport vs output size, real alpha/opaque samples, tagged API proof.\nAdditional acceptance: Physical GPU alpha, dimensions and resource budget.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -424,15 +432,17 @@
       "parent": "B04",
       "priority": "P0",
       "title": "Readback/PNG color and lifetime",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B04-T01",
         "B04-T02-S03"
       ],
-      "implementation": "Bounded readback with callback ownership, empirical row order/alpha/color space; avoid double unpremultiply by Android Bitmap encoder.",
-      "verification": "T05 zero-alpha corners, edges over black/white, asymmetric chart, 20 exports.",
+      "implementation": "Bounded readback with callback ownership, empirical row order/alpha/color space; avoid double unpremultiply by Android Bitmap encoder.\n2026-12-06 parity refinement: PNG readback works; measure edge quality including shadows and DOF.",
+      "verification": "T05 zero-alpha corners, edges over black/white, asymmetric chart, 20 exports.\nAdditional acceptance: Black/white compositing, calibrated chart and physical GPU.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -440,15 +450,17 @@
       "parent": "B04",
       "priority": "P1",
       "title": "Still framing and publish transaction",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B04-T02",
         "B04-T03-S03"
       ],
-      "implementation": "Check dimensions, overflow, peak memory; temp validation and MediaStore pending publication; SAF partial write limitations explicit.",
-      "verification": "Aspect landmark tolerance, cancellation/ENOSPC, provider cleanup failure, no silent corruption.",
+      "implementation": "Check dimensions, overflow, peak memory; temp validation and MediaStore pending publication; SAF partial write limitations explicit.\n2026-12-06 parity refinement: Aspect and bounded PNG output implemented; add JPEG with explicit opaque background, share destination, exact dimensions and Play-oriented presets.",
+      "verification": "Aspect landmark tolerance, cancellation/ENOSPC, provider cleanup failure, no silent corruption.\nAdditional acceptance: Correct dimensions, cancel/failure cleanup, no silent format downgrade.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -456,13 +468,13 @@
       "parent": "B05",
       "priority": "P1",
       "title": "Immutable domain reducer and undo",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B01-T02",
         "B05-T01-S02"
       ],
-      "implementation": "Pure Kotlin model/action contracts, bounded history, gesture transaction and invariants.",
-      "verification": "Random action sequences, undo/redo symmetry, no platform imports. UTP full provenance retry3bd4062 run47534524947 job145718882586 FAILED after all three bounded lock-generation attempts, same exact Maven Central Filament1.81.1 POM HTTP429 (gltfio twice, filament once). No observed UTP incompatibility. Do not repeat identical full build until external availability changes. New isolated binary-only lane 15d2fd130e1cbb74ae6872b43fdf39574f382004, [{\"id\":47535615811,\"name\":\"B01 isolated UTP binary provenance\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47535615816,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}] resolves only three scoped UTP host configurations, requires actual graph exact match against digest-pinned preflight15937317404, records Gradle selected JAR bytes/lengths, independently checks all14 fixed JARs against canonical Central. No full lock, metadata, runtime or app graph requalification claim; no repository switch or weakening. If 429 recurs preserve evidence and stop. New B05 preparation d47a48e155f565f70b4791b05971c90a1a272619 audit/b05-editor-reducer run47535481463: existing immutable fixed-size Scene, bounded editor state/history, camera gesture transaction coalescing, monotonic session tokens and cancellation/no-op redo semantics; six tests including 10,000 random actions against oracle and 100 preview coalescing, no new dependencies, isolated JVM only. B01-T02 integration dependency remains unsatisfied, no status promotion, no renderer/UI/persistence claim; byte budget needs revisit for larger scenes. Asset stress run47534622597 at last query [{\"id\":145719186790,\"status\":\"completed\",\"conclusion\":\"success\"},{\"id\":145719186942,\"status\":\"in_progress\",\"conclusion\":null}]. No main/PR6 change or merge. B05 editor preparation d47a48e run47535481463 job145721821136 SUCCESS; archive15938742741 independently SHA256 78d1ca9c2b9788632517f613115156333f2b0aca9a29ec6ce98d8101a46f4d82, actual JUnit XML EditorStateTest6/6, SceneTest9/9, zero failures/errors/skips. Domain-only preparation, dependency B01-T02 and Android integration still pending; no verified-done promotion.",
+      "implementation": "Pure Kotlin model/action contracts, bounded history, gesture transaction and invariants.\n2026-12-06 parity refinement: Immutable scene and history implemented; extend with motion and pose edits.",
+      "verification": "Random action sequences, undo/redo symmetry, no platform imports. UTP full provenance retry3bd4062 run47534524947 job145718882586 FAILED after all three bounded lock-generation attempts, same exact Maven Central Filament1.81.1 POM HTTP429 (gltfio twice, filament once). No observed UTP incompatibility. Do not repeat identical full build until external availability changes. New isolated binary-only lane 15d2fd130e1cbb74ae6872b43fdf39574f382004, [{\"id\":47535615811,\"name\":\"B01 isolated UTP binary provenance\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47535615816,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}] resolves only three scoped UTP host configurations, requires actual graph exact match against digest-pinned preflight15937317404, records Gradle selected JAR bytes/lengths, independently checks all14 fixed JARs against canonical Central. No full lock, metadata, runtime or app graph requalification claim; no repository switch or weakening. If 429 recurs preserve evidence and stop. New B05 preparation d47a48e155f565f70b4791b05971c90a1a272619 audit/b05-editor-reducer run47535481463: existing immutable fixed-size Scene, bounded editor state/history, camera gesture transaction coalescing, monotonic session tokens and cancellation/no-op redo semantics; six tests including 10,000 random actions against oracle and 100 preview coalescing, no new dependencies, isolated JVM only. B01-T02 integration dependency remains unsatisfied, no status promotion, no renderer/UI/persistence claim; byte budget needs revisit for larger scenes. Asset stress run47534622597 at last query [{\"id\":145719186790,\"status\":\"completed\",\"conclusion\":\"success\"},{\"id\":145719186942,\"status\":\"in_progress\",\"conclusion\":null}]. No main/PR6 change or merge. B05 editor preparation d47a48e run47535481463 job145721821136 SUCCESS; archive15938742741 independently SHA256 78d1ca9c2b9788632517f613115156333f2b0aca9a29ec6ce98d8101a46f4d82, actual JUnit XML EditorStateTest6/6, SceneTest9/9, zero failures/errors/skips. Domain-only preparation, dependency B01-T02 and Android integration still pending; no verified-done promotion.\nAdditional acceptance: Coalescing and history across new controls.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/15d2fd130e1cbb74ae6872b43fdf39574f382004",
@@ -470,7 +482,8 @@
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47535481463",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47535615811",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47535615816",
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47535481463/artifacts/15938742741"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47535481463/artifacts/15938742741",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -479,19 +492,20 @@
       "parent": "B05",
       "priority": "P1",
       "title": "Camera math",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B05-T01",
         "B05-T02-S03"
       ],
-      "implementation": "Unit quaternion, target and projection, pan/dolly/orbit, dynamic clipping from scene bounds; validate extreme aspect and finite values.",
-      "verification": "T02, pole passage, reset and projection landmarks. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge. Camera rig240e489 run47536337448 job145724524569 SUCCESS; archive15939645958 independently SHA256 3e71f270750e91c7e1caced3b809c4cca03b0977a65ed52d1d3da0d1f890f7e5, actual JUnit XML CameraRigTest7/7, EditorStateTest6/6, SceneTest9/9; zero failures/errors/skips. Pure Kotlin preparation only, no native/UI integration, automatic framing or physical certification.",
+      "implementation": "Unit quaternion, target and projection, pan/dolly/orbit, dynamic clipping from scene bounds; validate extreme aspect and finite values.\n2026-12-06 parity refinement: Quaternion orbit implemented; add independent roll and numeric controls without Euler state.",
+      "verification": "T02, pole passage, reset and projection landmarks. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge. Camera rig240e489 run47536337448 job145724524569 SUCCESS; archive15939645958 independently SHA256 3e71f270750e91c7e1caced3b809c4cca03b0977a65ed52d1d3da0d1f890f7e5, actual JUnit XML CameraRigTest7/7, EditorStateTest6/6, SceneTest9/9; zero failures/errors/skips. Pure Kotlin preparation only, no native/UI integration, automatic framing or physical certification.\nAdditional acceptance: Singularities, rotation order, preset transition and orientation tests.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/240e4891aeb6f759f2882a6656dfb84e4d910833",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337475",
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448/artifacts/15939645958"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448/artifacts/15939645958",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -500,16 +514,18 @@
       "parent": "B05",
       "priority": "P1",
       "title": "Accessible Compose editor",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B05-T02",
         "B02-T04",
         "B05-T03-S02"
       ],
-      "implementation": "Stable viewport identity, inspector navigation, numeric controls and insets.",
-      "verification": "Font scale/landscape/TalkBack, no reallocation or camera drift.",
+      "implementation": "Stable viewport identity, inspector navigation, numeric controls and insets.\n2026-12-06 parity refinement: Keep canvas stable as tools open; one-thumb panels, live preset thumbnails, saved poses and tap-to-import.",
+      "verification": "Font scale/landscape/TalkBack, no reallocation or camera drift.\nAdditional acceptance: No engine recreation; TalkBack, 48dp, landscape, reduced motion, benchmark frame time.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -517,19 +533,20 @@
       "parent": "B06",
       "priority": "P1",
       "title": "Original procedural device factory",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B02-T05",
         "B06-T01-S04"
       ],
-      "implementation": "Parametric rounded geometry, separate named slots, original generic phone/tablet/slab, topology/UV/LOD and visual quality.",
-      "verification": "Deterministic bytes, Khronos validation, winding/normal/dimensions, front/rear/oblique views. B06 original geometry preparation feea496b4bb8fcc3d179fe3860c9f29908870dd9 independent child of green4e5138e, runs [{\"id\":47536893481,\"name\":\"B06 original procedural device validation\",\"status\":\"completed\",\"conclusion\":\"success\"},{\"id\":47536893389,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Closed bevelled rounded phone/tablet/slab with analytic unit normals and independent unlit rounded screen, three tessellation levels (4/12/24), nine deterministic embedded GLBs, SHA256 candidate manifest, five new topology/winding/UV/dimension/budget tests, previous fixture untouched. Existing integrity-pinned Khronos validator checks all nine with zero warning/error required. No native turntable, visual approval, glass/depth proof, camera details or foldable implementation. B02-T05 integration dependency remains blocked on hardware and rendered asset coverage. No production change or merge. Current formal ledger6 verified-done,7 partial,2 blocked,127 open; isolated passing editor code does not promote dependency-gated tickets. B06 device preparation feea496 run47536893481 job145726224049 SUCCESS including five new structural tests and five existing fixture tests, deterministic generation twice and strict Khronos validation of all nine GLBs (zero warnings/errors). Archive15938649638 independently SHA256 303cbc382acef2da989f4e1d30e0ee11d60bb35fa698780e89f3d5324213f910; all9 manifest file byte lengths and SHA256 verified, actual triangle counts420/1092/2100 per low/medium/high model, file size10568–42432 bytes. Candidate geometry only, no native turntable/visual approval, physical or texture/depth certification; integration dependency remains blocked, no formal completion promotion.",
+      "implementation": "Parametric rounded geometry, separate named slots, original generic phone/tablet/slab, topology/UV/LOD and visual quality.\n2026-12-06 parity refinement: Three original devices, detailed geometry; add independently designed finish variants, avoid branded replication.",
+      "verification": "Deterministic bytes, Khronos validation, winding/normal/dimensions, front/rear/oblique views. B06 original geometry preparation feea496b4bb8fcc3d179fe3860c9f29908870dd9 independent child of green4e5138e, runs [{\"id\":47536893481,\"name\":\"B06 original procedural device validation\",\"status\":\"completed\",\"conclusion\":\"success\"},{\"id\":47536893389,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Closed bevelled rounded phone/tablet/slab with analytic unit normals and independent unlit rounded screen, three tessellation levels (4/12/24), nine deterministic embedded GLBs, SHA256 candidate manifest, five new topology/winding/UV/dimension/budget tests, previous fixture untouched. Existing integrity-pinned Khronos validator checks all nine with zero warning/error required. No native turntable, visual approval, glass/depth proof, camera details or foldable implementation. B02-T05 integration dependency remains blocked on hardware and rendered asset coverage. No production change or merge. Current formal ledger6 verified-done,7 partial,2 blocked,127 open; isolated passing editor code does not promote dependency-gated tickets. B06 device preparation feea496 run47536893481 job145726224049 SUCCESS including five new structural tests and five existing fixture tests, deterministic generation twice and strict Khronos validation of all nine GLBs (zero warnings/errors). Archive15938649638 independently SHA256 303cbc382acef2da989f4e1d30e0ee11d60bb35fa698780e89f3d5324213f910; all9 manifest file byte lengths and SHA256 verified, actual triangle counts420/1092/2100 per low/medium/high model, file size10568–42432 bytes. Candidate geometry only, no native turntable/visual approval, physical or texture/depth certification; integration dependency remains blocked, no formal completion promotion.\nAdditional acceptance: Validator, turntable and physical render review.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/feea496b4bb8fcc3d179fe3860c9f29908870dd9",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47536893481",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47536893389",
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536893481/artifacts/15938649638"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536893481/artifacts/15938649638",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47550219837"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -538,15 +555,17 @@
       "parent": "B06",
       "priority": "P1",
       "title": "GLB validation and provenance",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B06-T01",
         "B06-T02-S02"
       ],
-      "implementation": "Bound JSON, buffer views/accessors, images, indices, extension and URI rules; deny unsupported content before JNI; hash manifest.",
-      "verification": "Malformed lengths, huge allocations, external URI, unsupported extension, fuzz; zero native invocation on rejection.",
+      "implementation": "Bound JSON, buffer views/accessors, images, indices, extension and URI rules; deny unsupported content before JNI; hash manifest.\n2026-12-06 parity refinement: Generated GLBs validated; retain provenance and parser budgets.",
+      "verification": "Malformed lengths, huge allocations, external URI, unsupported extension, fuzz; zero native invocation on rejection.\nAdditional acceptance: All generated assets and adversarial import tests.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47550219837"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -554,15 +573,17 @@
       "parent": "B07",
       "priority": "P2",
       "title": "Studio IBL and compression",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B06-T01",
         "B07-T01-S03"
       ],
-      "implementation": "Verify each CC0 asset and version-matched cmgen/KTX loader; measure quality/memory tradeoffs, no fixed unsupported 512KB promise.",
-      "verification": "Manifest, IBL rotation highlights, GPU memory/performance evidence.",
+      "implementation": "Verify each CC0 asset and version-matched cmgen/KTX loader; measure quality/memory tradeoffs, no fixed unsupported 512KB promise.\n2026-12-06 parity refinement: Original synthetic HDR probe with native evidence; optional screen reflection and physically reviewed presets.",
+      "verification": "Manifest, IBL rotation highlights, GPU memory/performance evidence.\nAdditional acceptance: Reflection orientation, SH fidelity, screen color and physical GPU.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -570,16 +591,18 @@
       "parent": "B07",
       "priority": "P2",
       "title": "Shadows and screen color",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B07-T01",
         "B04-T02",
         "B07-T02-S02"
       ],
-      "implementation": "Verify shadow catcher, SSAO and color pipeline; choose measured screen fidelity without assuming invertible tone map.",
-      "verification": "T04 calibrated chart, transparent shadow alpha and black/white composition.",
+      "implementation": "Verify shadow catcher, SSAO and color pipeline; choose measured screen fidelity without assuming invertible tone map.\n2026-12-06 parity refinement: Opt-in native device self-shadowing implemented; real transparent ground catcher remains separate; exclude unlit content.",
+      "verification": "T04 calibrated chart, transparent shadow alpha and black/white composition.\nAdditional acceptance: Shadow-on/off pixel oracle, alpha composite, screen color and physical GPU.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -587,15 +610,17 @@
       "parent": "B07",
       "priority": "P2",
       "title": "DOF, adaptive AA and background",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B07-T02",
         "B07-T03-S03"
       ],
-      "implementation": "Verify actual Filament DOF/AA support; local palette and gradient; quality tiers.",
-      "verification": "Focus chart, palette tests, GPU frame-time measurements.",
+      "implementation": "Verify actual Filament DOF/AA support; local palette and gradient; quality tiers.\n2026-12-06 parity refinement: Gradient and DOF presets; add focus distance, strength, directional artistic control only if separately explained, bounded image palette, AA.",
+      "verification": "Focus chart, palette tests, GPU frame-time measurements.\nAdditional acceptance: Measured edge quality, focus target, alpha, performance and palette deterministic.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -715,8 +740,8 @@
         "B05-T02",
         "B10-T01-S03"
       ],
-      "implementation": "Integer time, typed tracks, interpolation/shortest-path SLERP, duplicate timestamp policy.",
-      "verification": "T08 property tests and repeated deterministic evaluation.",
+      "implementation": "Integer time, typed tracks, interpolation/shortest-path SLERP, duplicate timestamp policy.\n2026-12-06 parity refinement: Timeline uses integer microseconds and per-segment easing, hold, zero-duration cut and optional focus parameters. No dependency on full ground catcher.",
+      "verification": "T08 property tests and repeated deterministic evaluation.\nAdditional acceptance: Golden endpoints, cuts, rational samples, shortest quaternion path, repeatable replay.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -733,8 +758,8 @@
         "B04-T03",
         "B10-T02-S02"
       ],
-      "implementation": "Accessible keyframe editing and exact playhead still; video parity depends on actual B08/B11 evidence.",
-      "verification": "Scrubbing/keyframe tests and projected landmark comparison once video available.",
+      "implementation": "Accessible keyframe editing and exact playhead still; video parity depends on actual B08/B11 evidence.\n2026-12-06 parity refinement: Timeline UI with play/pause/scrub, add/duplicate/delete/reorder, per-segment durations and reusable motion append.",
+      "verification": "Scrubbing/keyframe tests and projected landmark comparison once video available.\nAdditional acceptance: Still at playhead exactly matches evaluated frame; return to selected keyframe after playback.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -767,8 +792,8 @@
         "B11-T01",
         "B11-T02-S03"
       ],
-      "implementation": "Freeze scene, verify foreground service rules by SDK, bounded cancellation/drain/storage, validated temp output and recover pending rows.",
-      "verification": "T07 cancel/kill/ENOSPC/EOS, real hardware export; no corrupt visible outputs.",
+      "implementation": "Freeze scene, verify foreground service rules by SDK, bounded cancellation/drain/storage, validated temp output and recover pending rows.\n2026-12-06 parity refinement: Frozen scene job, progress/cancel and verified publish; separate current-frame export, video and bounded batch stills.",
+      "verification": "T07 cancel/kill/ENOSPC/EOS, real hardware export; no corrupt visible outputs.\nAdditional acceptance: No corrupt partial output; deterministic timestamps, batch memory budget, recovery.",
       "owner": "agent + physical device owner",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -783,8 +808,8 @@
         "B10-T01",
         "B12-T01-S02"
       ],
-      "implementation": "Rotation vector fallback, remap display coordinates, recenter, time-based smoothing, user motion preference; verify platform API.",
-      "verification": "T09 synthetic and physical latency/jitter, absent-sensor fallback.",
+      "implementation": "Rotation vector fallback, remap display coordinates, recenter, time-based smoothing, user motion preference; verify platform API.\n2026-12-06 parity refinement: Follow Motion is post-v1 enhancement; Android rotation vector, lifecycle and calibrated reference pose.",
+      "verification": "T09 synthetic and physical latency/jitter, absent-sensor fallback.\nAdditional acceptance: No sensor usage in background; orientation and replay tests.",
       "owner": "agent + physical device owner",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -817,8 +842,8 @@
         "B10-T01",
         "B13-T01-S02"
       ],
-      "implementation": "Versioned canonical JSON, Room index if justified, transactional replacement and recovery; no raw URI serialization.",
-      "verification": "Roundtrip, crash injection and consistency reconciliation.",
+      "implementation": "Versioned canonical JSON, Room index if justified, transactional replacement and recovery; no raw URI serialization.\n2026-12-06 parity refinement: Local autosave and reusable pose/motion library; batch export presets stored with project.",
+      "verification": "Roundtrip, crash injection and consistency reconciliation.\nAdditional acceptance: Atomic state, process death, relink and undo history policy.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -867,8 +892,8 @@
         "B03-T03",
         "B14-T01-S02"
       ],
-      "implementation": "Resource budget, verified View.pick signature, per-screen mapping, tap vs drag.",
-      "verification": "Selection, memory cap, preview/export parity.",
+      "implementation": "Resource budget, verified View.pick signature, per-screen mapping, tap vs drag.\n2026-12-06 parity refinement: Dual/foldable devices later; single-screen tap pick can ship independently under B03 without broadening v1.",
+      "verification": "Selection, memory cap, preview/export parity.\nAdditional acceptance: Stale pick and gesture arbitration; multi-device memory gate.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -902,8 +927,8 @@
         "B13-T02",
         "B15-T01-S01"
       ],
-      "implementation": "Original synthetic demo, actionable errors, reduced motion, localizations; measured usability targets.",
-      "verification": "TalkBack/keyboard/font scale/contrast and user pilot.",
+      "implementation": "Original synthetic demo, actionable errors, reduced motion, localizations; measured usability targets.\n2026-12-06 parity refinement: Fast skippable demo and one-tap initial mockup; stable editor, clear errors, reduced motion.",
+      "verification": "TalkBack/keyboard/font scale/contrast and user pilot.\nAdditional acceptance: Usability pilot, accessibility, first import-to-export time.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -945,8 +970,8 @@
         "REL-T01",
         "B15-T03-S01"
       ],
-      "implementation": "T01–T12 evidence, physical Adreno/Mali/low-memory and offline, licenses, optional stores separate from free release.",
-      "verification": "No open P0/P1 release blockers, maintainer-approved tag and rollback.",
+      "implementation": "T01–T12 evidence, physical Adreno/Mali/low-memory and offline, licenses, optional stores separate from free release.\n2026-12-06 parity refinement: Physical Adreno/Mali, low-memory, privacy and signed binary release remain mandatory; no feature-parity shortcut.",
+      "verification": "No open P0/P1 release blockers, maintainer-approved tag and rollback.\nAdditional acceptance: T01–T12 and physical evidence; explicit release approval.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -1858,14 +1883,16 @@
       "parent": "B05-T03",
       "title": "Stable Compose viewport and accessibility",
       "priority": "P1",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B05-T03-S01"
       ],
-      "implementation": "Retain identity, insets, 48dp targets and numeric controls.",
-      "verification": "Font scale/rotation/TalkBack, no unwanted reallocation.",
+      "implementation": "Retain identity, insets, 48dp targets and numeric controls.\n2026-12-06 parity refinement: Stable viewport and basic controls; add bottom tool panel without changing canvas geometry, numeric controls, accessible save pose.",
+      "verification": "Font scale/rotation/TalkBack, no unwanted reallocation.\nAdditional acceptance: Panel switch viewport bounds invariant; engine count; TalkBack and landscape.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -1988,14 +2015,16 @@
       "parent": "B07-T01",
       "title": "Bake and load IBL",
       "priority": "P2",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B07-T01-S01"
       ],
-      "implementation": "Tagged cmgen/KTX signatures and measured size/quality, no arbitrary 512KB promise.",
-      "verification": "Real load and rotation highlights.",
+      "implementation": "Tagged cmgen/KTX signatures and measured size/quality, no arbitrary 512KB promise.\n2026-12-06 parity refinement: Original HDR probe instead of external HDRI, verified native at 777a266; no cmgen parity claim.",
+      "verification": "Real load and rotation highlights.\nAdditional acceptance: Physical highlight orientation and environment-derived SH.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2018,15 +2047,17 @@
       "parent": "B07-T02",
       "title": "Transparent contact shadow",
       "priority": "P2",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B07-T01",
         "B04-T02"
       ],
-      "implementation": "Verify actual material and shadow API; alpha composition.",
-      "verification": "Transparent unshadowed pixels and grounded shadow.",
+      "implementation": "Verify actual material and shadow API; alpha composition.\n2026-12-06 parity refinement: Device self/contact shadow is not ground catcher. Investigate version-matched shadowMultiplier material or explicitly supported alpha path.",
+      "verification": "Transparent unshadowed pixels and grounded shadow.\nAdditional acceptance: Unshadowed alpha zero, shadow pixels nonzero and composite over black/white; no fake floor.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2049,14 +2080,16 @@
       "parent": "B07-T03",
       "title": "Focus and DOF",
       "priority": "P2",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B07-T02"
       ],
-      "implementation": "Verify tagged camera/DOF parameters and focus distance.",
-      "verification": "Sharpness fixture and real GPU performance.",
+      "implementation": "Verify tagged camera/DOF parameters and focus distance.\n2026-12-06 parity refinement: DOF candidate aa04028 exists but is not branch head; later adjustable focus, strength, range and direction where feasible.",
+      "verification": "Sharpness fixture and real GPU performance.\nAdditional acceptance: Sharpness/alpha comparison at exact camera, near/far target, physical performance.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2079,14 +2112,16 @@
       "parent": "B07-T03",
       "title": "Local palette/backgrounds",
       "priority": "P2",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B07-T03-S02"
       ],
-      "implementation": "Deterministic bounded palette extraction and gradients/images.",
-      "verification": "Synthetic palette and contrast tests.",
+      "implementation": "Deterministic bounded palette extraction and gradients/images.\n2026-12-06 parity refinement: Three gradient presets built; add local deterministic screenshot palette, swatches and importable background with bounds.",
+      "verification": "Synthetic palette and contrast tests.\nAdditional acceptance: Synthetic palette, alpha exclusion and matching preview/export.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2356,8 +2391,8 @@
       "dependencies": [
         "B09-T03-S01"
       ],
-      "implementation": "Verify Media3 artifact/minSdk, bounded thumbnail work and accessible numeric fields.",
-      "verification": "Exclusive trim bounds and seek cancellation.",
+      "implementation": "Verify Media3 artifact/minSdk, bounded thumbnail work and accessible numeric fields.\n2026-12-06 parity refinement: Trim with thumbnails and landscape input; scoped video picker with cancel; no iOS-specific status mask by default.",
+      "verification": "Exclusive trim bounds and seek cancellation.\nAdditional acceptance: VFR corpus, trim endpoints, crop/rotation and cancellation.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2371,8 +2406,8 @@
       "dependencies": [
         "B05-T02"
       ],
-      "implementation": "Define duplicate/cut policy and interpolation contracts.",
-      "verification": "Schema invariants.",
+      "implementation": "Define duplicate/cut policy and interpolation contracts.\n2026-12-06 parity refinement: Typed keyframes: camera pose, holdUs, transitionUs, segment curve; optional focus track when DOF certified.",
+      "verification": "Schema invariants.\nAdditional acceptance: Reject overflow and invalid negative times; exact cut policy and stable serialization.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2386,8 +2421,8 @@
       "dependencies": [
         "B10-T01-S01"
       ],
-      "implementation": "Bounded solver with measured error, shortest path and normalized output.",
-      "verification": "Steep curve, sign equivalence, cut endpoints.",
+      "implementation": "Bounded solver with measured error, shortest path and normalized output.\n2026-12-06 parity refinement: Shortest-path SLERP, bounded Bezier inverse, smooth focus interpolation; explicit zero-duration cut.",
+      "verification": "Steep curve, sign equivalence, cut endpoints.\nAdditional acceptance: Sign equivalence, endpoints, cut, hold, monotone time and numerical error.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2418,8 +2453,8 @@
         "B05-T03",
         "B04-T03"
       ],
-      "implementation": "Keyframe UI and accessible timecode steps.",
-      "verification": "Editing and preset append.",
+      "implementation": "Keyframe UI and accessible timecode steps.\n2026-12-06 parity refinement: One-thumb timeline authoring; live motion previews append without destroying existing keyframes; saved pose entry.",
+      "verification": "Editing and preset append.\nAdditional acceptance: Accessible timing, undo, replay, preset append, edit selected frame.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2433,8 +2468,8 @@
       "dependencies": [
         "B10-T02-S01"
       ],
-      "implementation": "Freeze same evaluation timestamp; compare actual decoded video when B11 available.",
-      "verification": "Landmark parity, video dependency remains explicit.",
+      "implementation": "Freeze same evaluation timestamp; compare actual decoded video when B11 available.\n2026-12-06 parity refinement: Same evaluator for preview, still at playhead and export.",
+      "verification": "Landmark parity, video dependency remains explicit.\nAdditional acceptance: Same timestamp transform, image comparison and deterministic repeat.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2450,8 +2485,8 @@
         "B09-T03",
         "B10-T01"
       ],
-      "implementation": "Actual size/rate/alignment/profile; optional CodecDB only after artifact evidence.",
-      "verification": "No silent downgrade.",
+      "implementation": "Actual size/rate/alignment/profile; optional CodecDB only after artifact evidence.\n2026-12-06 parity refinement: 1080p30 H264 baseline; expose 60fps/2K/4K only after actual size/rate/crop and encoder test. HEVC alpha not assumed on Android.",
+      "verification": "No silent downgrade.\nAdditional acceptance: Probe and execute codec; unsupported capability hidden or explained; no silent downgrade.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."

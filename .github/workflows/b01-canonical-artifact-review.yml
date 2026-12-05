@@ -8,7 +8,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -22,8 +22,15 @@ jobs:
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15905820876/zip" > "$RUNNER_TEMP/b01-source.zip"
           echo "2b797d58c34278b6a09bb934a04dab75d3757187abb18ff3f5c76e3313c7ab42  $RUNNER_TEMP/b01-source.zip" | sha256sum -c -
+      - name: Download verified partial metadata audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15925511220/zip" > "$RUNNER_TEMP/b01-prior.zip"
+          echo "447a3f0819f2b11d423a3183eed763ff70b236e9561b261ae5eef0c577aa6874  $RUNNER_TEMP/b01-prior.zip" | sha256sum -c -
       - name: Compare all generated POM and module metadata checksums
-        run: python3 -m scripts.audit_canonical_metadata "$RUNNER_TEMP/b01-source.zip" evidence
+        run: python3 -m scripts.audit_canonical_metadata "$RUNNER_TEMP/b01-source.zip" evidence --prior "$RUNNER_TEMP/b01-prior.zip"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

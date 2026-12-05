@@ -1,7 +1,7 @@
 import hashlib
 import unittest
 import urllib.error
-from scripts.audit_canonical_metadata import parse_metadata,verify,urls
+from scripts.audit_canonical_metadata import parse_metadata,verify,urls,RateLimitedReader
 from scripts.audit_canonical_artifacts import CENTRAL,GOOGLE
 
 class MetadataAuditTest(unittest.TestCase):
@@ -52,3 +52,28 @@ class MetadataAuditTest(unittest.TestCase):
     def test_invalid_coordinate_path(self):
         with self.assertRaises(ValueError):
             urls(self.item("../private"))
+
+    def test_rate_limited_reader_respects_retry_and_circuit(self):
+        now=[0.0]
+        delays=[]
+        calls=[]
+        def sleep(seconds):
+            delays.append(seconds)
+            now[0]+=seconds
+        def read(url,n):
+            calls.append(url)
+            if len(calls)<=1:
+                raise urllib.error.HTTPError(url,429,"limited",{"Retry-After":"45"},None)
+            return b"abc"
+        reader=RateLimitedReader(read,sleep,lambda:now[0])
+        self.assertEqual(reader(CENTRAL+"g/n/1/n-1.pom",3),b"abc")
+        self.assertIn(45.0,delays)
+        reader(CENTRAL+"g/n/1/n-1.module",3)
+        self.assertIn(1.25,delays)
+        def limited(url,n):
+            raise urllib.error.HTTPError(url,429,"limited",{"Retry-After":"999"},None)
+        reader=RateLimitedReader(limited,sleep,lambda:now[0])
+        with self.assertRaises(urllib.error.HTTPError):
+            reader(CENTRAL+"g/n/1/n-1.pom",3)
+        with self.assertRaisesRegex(OSError,"circuit open"):
+            reader(CENTRAL+"g/n/1/n-1.pom",3)

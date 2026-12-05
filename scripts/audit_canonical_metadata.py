@@ -5,7 +5,8 @@ blocks this gate; no lock or verification XML is installed by this script.
 """
 import argparse
 from collections import Counter
-import concurrent.futures
+import time
+from email.utils import parsedate_to_datetime
 import hashlib
 import io
 import json
@@ -88,10 +89,81 @@ def verify(row, read=fetch):
     return dict(report,status="unavailable",error="Canonical metadata not found")
 
 
+PRIOR_SHA = "447a3f0819f2b11d423a3183eed763ff70b236e9561b261ae5eef0c577aa6874"
+
+
+def resume_matches(path, expected):
+    """Retain only exact successful rows from a digest-pinned prior audit."""
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != PRIOR_SHA:
+        raise ValueError("Prior audit archive SHA256 mismatch")
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        if len(z.namelist()) != len(set(z.namelist())):
+            raise ValueError("Duplicate prior archive member")
+        summary = json.loads(z.read("summary.json"))
+        rows = [json.loads(line) for line in z.read("metadata-review.jsonl").splitlines()]
+    if summary["source_archive_sha256"] != SOURCE_SHA or summary["source_commit"] != SOURCE_COMMIT:
+        raise ValueError("Prior source identity mismatch")
+    by_key = {(r["coordinate"],r["filename"]):r for r in expected}
+    seen, matched = set(), {}
+    for row in rows:
+        key = row["coordinate"],row["filename"]
+        if key in seen or key not in by_key or row["sha256"] != by_key[key]["sha256"]:
+            raise ValueError("Prior audit row identity mismatch")
+        seen.add(key)
+        if row["status"] == "byte_match":
+            if row["canonical_sha256"] != row["sha256"] or row["url"] not in urls(by_key[key]) or not 0 < row["bytes"] <= LIMIT:
+                raise ValueError("Invalid prior match")
+            matched[key] = dict(row, evidence="prior_verified_archive")
+        elif row["status"] != "unavailable" or row.get("error") != "HTTP 429":
+            raise ValueError("Unexpected prior failure; do not discard mismatch")
+    if seen != set(by_key) or len(matched) != 186 or len(rows) != 472:
+        raise ValueError("Prior coverage mismatch")
+    return matched
+
+
+class RateLimitedReader:
+    """Serial requests, bounded Retry-After handling, fail closed on repeated 429."""
+    def __init__(self, read=fetch, sleep=time.sleep, clock=time.monotonic, wall=time.time):
+        self.read, self.sleep, self.clock, self.wall = read, sleep, clock, wall
+        self.last = None
+        self.blocked = False
+
+    def __call__(self, url, limit):
+        if self.blocked:
+            raise OSError("Rate limit circuit open; request not sent")
+        for attempt in range(3):
+            now = self.clock()
+            if self.last is not None:
+                self.sleep(max(0, 1.25 - (now-self.last)))
+            self.last = self.clock()
+            try:
+                return self.read(url,limit)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 429:
+                    raise
+                header = exc.headers.get("Retry-After") if exc.headers else None
+                wait = 30 * (attempt+1)
+                if header:
+                    try:
+                        delay = float(header)
+                    except ValueError:
+                        try:
+                            delay = parsedate_to_datetime(header).timestamp()-self.wall()
+                        except (ValueError, TypeError, OverflowError):
+                            delay = wait
+                    wait = max(wait,delay)
+                if attempt == 2 or wait > 120:
+                    self.blocked = True
+                    raise
+                self.sleep(wait)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--prior",type=Path,required=True)
     args = parser.parse_args()
     _,_,_,manifest_count = open_evidence(args.archive)
     raw = args.archive.read_bytes()
@@ -100,18 +172,21 @@ def main():
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         rows,total = parse_metadata(z.read("gradle/verification-metadata.xml"))
     args.output.mkdir(parents=True,exist_ok=True)
+    prior=resume_matches(args.prior,rows)
+    reader=RateLimitedReader()
     counts=Counter()
     with (args.output/"metadata-review.jsonl").open("x") as out:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-            for row in pool.map(verify,rows):
-                out.write(json.dumps(row)+"\n")
-                out.flush()
-                counts[row["status"]]+=1
-                print(row["coordinate"],row["filename"],row["status"],flush=True)
+        for item in rows:
+            key=item["coordinate"],item["filename"]
+            row=prior[key] if key in prior else dict(verify(item,reader),evidence="current_request")
+            out.write(json.dumps(row)+"\n")
+            out.flush()
+            counts[row["status"]]+=1
+            print(row["coordinate"],row["filename"],row["status"],flush=True)
     summary={"source_commit":SOURCE_COMMIT,"source_archive_sha256":SOURCE_SHA,
              "manifest_members":manifest_count,"verification_entries":total,
              "metadata_entries":len(rows),"binary_entries_not_audited_here":total-len(rows),
-             "statuses":dict(counts),"scope":"Canonical Maven POM/module bytes only. No signature, binary or full trust clearance."}
+             "statuses":dict(counts),"reused_verified_matches":len(prior),"scope":"Canonical Maven POM/module bytes only. No signature, binary or full trust clearance."}
     (args.output/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
     if counts["byte_match"] != len(rows):
         raise SystemExit("Canonical metadata verification incomplete")

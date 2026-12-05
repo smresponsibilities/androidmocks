@@ -23,6 +23,7 @@ import com.google.android.filament.PixelBufferDescriptor
 import android.os.Handler
 import android.os.Looper
 import com.androidmocks.model.StillSize
+import com.androidmocks.model.StillCrop
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
 import com.google.android.filament.SwapChain
@@ -41,6 +42,7 @@ import com.androidmocks.model.Scene as EditorScene
 import com.androidmocks.model.StudioBackground
 import com.androidmocks.model.StudioLighting
 import com.androidmocks.model.StudioFocus
+import com.androidmocks.model.StudioFinish
 import com.androidmocks.model.StudioDevice
 import com.androidmocks.app.NativeSessionLifetime.Slot
 
@@ -132,6 +134,7 @@ internal class FixtureViewport(
                 statusListener?.invoke(R.string.fixture_waiting)
             }
             if (previous?.device != value.device && photo != null) prepareScreen()
+            if (previous?.device != value.device || previous?.finish != value.finish) current?.finish(value.finish)
             if (previous?.background != value.background) current?.background(value.background)
             if (previous?.lighting != value.lighting) current?.lighting(value.lighting)
             if (previous?.contactShadows != value.contactShadows) current?.contactShadows(value.contactShadows)
@@ -146,30 +149,58 @@ internal class FixtureViewport(
         require(bytes.size in 1..(if (device == null) 20_000 else 200_000))
         return ByteBuffer.wrap(bytes)
     }
-    private var stillPending = false
+    private val stillGate = StillReadbackGate()
+    private val stillHandler = Handler(Looper.getMainLooper())
+    private var stillTimeout: Runnable? = null
+    private var stillFailure: (() -> Unit)? = null
 
-    /** One readback at a time; GPU submission and restoration stay on the engine owner thread. */
+    private fun finishStill(token: Long): Boolean {
+        if (!stillGate.finish(token)) return false
+        stillTimeout?.let(stillHandler::removeCallbacks)
+        stillTimeout = null
+        stillFailure = null
+        return true
+    }
+
+    private fun abandonStill(notify: Boolean) {
+        val token = stillGate.active ?: return
+        val failed = stillFailure
+        if (finishStill(token) && notify) failed?.invoke()
+    }
+
+    /** One native submission at a time. Late descriptor callbacks cannot complete another export. */
     internal fun captureStill(transparent: Boolean, longEdge: Int = 1440, exact: StillSize? = null,
-        callback: (StillSize, ByteBuffer) -> Unit): Boolean {
+        onFailure: () -> Unit = {}, callback: (StillSize, ByteBuffer) -> Unit): Boolean {
         val current = session ?: return false
         val editing = studioScene ?: return false
-        if (!active || disposed || !ready || !surfaceBound || stillPending || screenPreparationPending ||
+        if (!active || disposed || !ready || !surfaceBound || stillGate.active != null || screenPreparationPending ||
             screenPreparationFailed || w <= 0 || h <= 0) return false
         val size = exact ?: StillSize.fromViewport(w,h,longEdge)
-        // A selection can precede SurfaceHolder resize; refuse mismatched framing rather than crop.
-        if (exact != null && kotlin.math.abs(w.toDouble()/h - size.width.toDouble()/size.height) > 0.02) return false
-        stillPending = true
+        val rig = editing.studioRig ?: editing.device.homeRig()
+        val crop = StillCrop.fit(w,h,size)
+        // Validate extreme aspect ratios before submitting anything native.
+        val exportRig = try { crop.exportRig(rig) } catch (_: IllegalArgumentException) { return false }
+        val token = stillGate.begin()
+        stillFailure = onFailure
         try {
-            current.captureStill(editing.studioRig ?: editing.device.homeRig(), w,h,size,transparent) { buffer ->
-                stillPending = false
-                if (!disposed) callback(size,buffer)
+            current.captureStill(rig, w,h,size,transparent, exportRig) { buffer ->
+                if (finishStill(token) && !disposed) callback(size,buffer)
+            }
+            // Native submission already flushed; this timeout is for the posted descriptor callback.
+            if (stillGate.active == token) {
+                val timeout = Runnable {
+                    if (stillGate.active == token) abandonStill(true)
+                }
+                stillTimeout = timeout
+                stillHandler.postDelayed(timeout,15_000L)
             }
             requestRender()
             return true
         } catch (failure: NativeCleanupFailure) {
+            finishStill(token)
             throw failure
         } catch (failure: RuntimeException) {
-            stillPending = false
+            finishStill(token)
             fail(failure)
             return false
         }
@@ -277,6 +308,7 @@ internal class FixtureViewport(
                         it.lighting(scene.lighting)
                         it.contactShadows(scene.contactShadows)
                         it.focus(scene.focus)
+                        it.finish(scene.finish)
                         preparedScreen?.let(it::setScreen)
                     }
                     engineOpenCount++
@@ -311,6 +343,7 @@ internal class FixtureViewport(
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        abandonStill(!disposed)
         drag.cancel()
         stopFrames()
         ready = false
@@ -408,6 +441,7 @@ internal class FixtureViewport(
     }
 
     private fun release() {
+        abandonStill(!disposed)
         drag.cancel()
         stopFrames()
         val old = session
@@ -820,6 +854,24 @@ internal class RenderSession private constructor(private val engine: Engine) {
         view?.setVisibleLayers(GradientBackdrop.LAYER,if (gradientActive) GradientBackdrop.LAYER else 0)
     }
 
+    /** Generator enclosure primitives are rail (0), front bezel (1), rear back (2).
+     * Mutate glTF-owned instances only. No texture or native object allocation. */
+    fun finish(value: StudioFinish) {
+        lifetime.requireReady()
+        check(studioSession)
+        val entity = requireNotNull(model).getEntitiesByName("enclosure").single()
+        val manager = engine.renderableManager
+        val instance = manager.getInstance(entity)
+        check(instance != 0 && manager.getPrimitiveCount(instance) == 3)
+        val rail = requireNotNull(manager.getMaterialInstanceAt(instance,0))
+        val rear = requireNotNull(manager.getMaterialInstanceAt(instance,2))
+        check(rail.material.hasParameter("baseColorFactor") && rear.material.hasParameter("baseColorFactor"))
+        val a = value.railLinear()
+        val b = value.rearLinear()
+        rail.setParameter("baseColorFactor",a[0],a[1],a[2],1f)
+        rear.setParameter("baseColorFactor",b[0],b[1],b[2],1f)
+    }
+
     fun focus(mode: StudioFocus) {
         lifetime.requireReady()
         check(studioSession)
@@ -841,7 +893,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         })
     }
 
-    fun studioCamera(rig: CameraRig, width: Int, height: Int) {
+    fun studioCamera(rig: CameraRig, width: Int, height: Int, updateBackdrop: Boolean = true) {
         lifetime.requireReady()
         val lens = camera ?: return
         val eye = rig.position
@@ -854,7 +906,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         }
         lens.lookAt(eye.x, eye.y, eye.z, rig.target.x, rig.target.y, rig.target.z, up.x, up.y, up.z)
         if (focusMode != StudioFocus.OFF) lens.setFocusDistance(focusMode.distanceMeters(rig,lens.focalLength))
-        if (gradientActive) backdrop?.let {
+        if (gradientActive && updateBackdrop) backdrop?.let {
             val manager = engine.transformManager
             manager.setTransform(manager.getInstance(it.root),GradientBackdrop.transform(rig,width,height))
         }
@@ -909,7 +961,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
 
     /** Same engine, camera, geometry and lighting; temporary offscreen view and attachments. */
     fun captureStill(rig: CameraRig, previewWidth: Int, previewHeight: Int, size: StillSize,
-        transparent: Boolean, callback: (ByteBuffer) -> Unit) {
+        transparent: Boolean, exportRig: CameraRig, callback: (ByteBuffer) -> Unit) {
         lifetime.requireReady()
         val draw = requireNotNull(renderer)
         val world = requireNotNull(scene)
@@ -937,8 +989,6 @@ internal class RenderSession private constructor(private val engine: Engine) {
             offscreen.renderTarget = target
             if (studioSession) {
                 configureViewShadows(offscreen)
-                focusRig = rig
-                configureFocus(offscreen,size.width,size.height,transparent)
             }
             offscreen.blendMode = if (transparent) View.BlendMode.TRANSLUCENT else View.BlendMode.OPAQUE
             // Filament temporal dithering adds noise to RGBA, including alpha. For an
@@ -948,7 +998,11 @@ internal class RenderSession private constructor(private val engine: Engine) {
                 if (gradientActive && !transparent) GradientBackdrop.LAYER else 0)
             if (transparent) world.skybox = null
             draw.clearOptions = Renderer.ClearOptions(0.0,0.0,0.0,0.0,0,true,true)
-            studioCamera(rig,size.width,size.height)
+            // Anchor the gradient quad to preview geometry so the exported region is a crop,
+            // not a newly stretched gradient. Camera changes below preserve that transform.
+            studioCamera(rig,previewWidth,previewHeight)
+            studioCamera(exportRig,size.width,size.height,updateBackdrop=false)
+            if (studioSession) configureFocus(offscreen,size.width,size.height,transparent)
             draw.renderStandaloneView(offscreen)
             val descriptor = PixelBufferDescriptor(rgba,Texture.Format.RGBA,Texture.Type.UBYTE)
             descriptor.setCallback(Handler(Looper.getMainLooper()), Runnable { callback(rgba) })

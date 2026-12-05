@@ -15,8 +15,8 @@
     <string name="fixture_zoom_out">Zoom out</string>
     <string name="fixture_viewport">Interactive synthetic 3D device</string>
     <string name="studio_device">Device</string>
-    <string name="studio_camera">Camera</string>
-    <string name="studio_background">Background</string>
+    <string name="studio_camera">Pose</string>
+    <string name="studio_background">Backdrop</string>
     <string name="studio_export">Export</string>
     <string name="studio_motion">Motion</string>
     <string name="motion_add">Add pose</string>
@@ -48,7 +48,7 @@
     <string name="studio_charcoal">Charcoal</string>
     <string name="studio_ivory">Ivory</string>
     <string name="studio_blue">Blue</string>
-    <string name="studio_camera_help">Drag to orbit. Pinch to zoom and drag with two fingers to pan.</string>
+    <string name="studio_camera_help">Drag to orbit. Pinch to zoom, drag with two fingers to pan, and twist to roll.</string>
     <string name="still_transparent">Transparent</string>
     <string name="still_background">Background</string>
     <string name="still_save">Save PNG</string>
@@ -69,7 +69,7 @@
     <string name="gradient_slate">Slate gradient</string>
     <string name="gradient_amber">Amber gradient</string>
     <string name="gradient_mint">Mint gradient</string>
-    <string name="studio_lighting">Studio light</string>
+    <string name="studio_lighting">Light</string>
     <string name="studio_contact_shadows">Device contact shadows</string>
     <string name="studio_focus">Depth of field</string>
     <string name="focus_off">Off</string>
@@ -107,4 +107,17 @@
     <string name="project_name_hint">Use letters, numbers, hyphens or underscores.</string>
     <string name="project_create">Create</string>
     <string name="project_delete">Delete project</string>
+    <string name="finish_titanium">Titanium</string>
+    <string name="finish_obsidian">Obsidian</string>
+    <string name="finish_silver">Silver</string>
+    <string name="finish_slate">Deep slate</string>
+    <string name="finish_sand">Warm sand</string>
+    <string name="save_pose">Save pose</string>
+    <string name="pose_yaw">Yaw</string>
+    <string name="pose_pitch">Pitch</string>
+    <string name="pose_roll">Roll</string>
+    <string name="pose_zoom">Zoom</string>
+    <string name="pose_degrees">%1$d°</string>
+    <string name="pose_percent">%1$d%%</string>
+    <string name="transparent_preview_note">PNG will be transparent. The canvas keeps the current backdrop for visibility.</string>
 </resources>

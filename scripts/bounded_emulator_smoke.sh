@@ -171,9 +171,32 @@ if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(7 tests\)$' "$out/studio-instrum
   studio_failed=1
 fi
 mkdir -p "$out/studio-visual"
-for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png; do
+for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png; do
   if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/$name" ||
      ! test -s "$out/studio-visual/$name"; then
+    studio_failed=1
+  fi
+done
+# Reuse the same bounded consumer journey at 200% font scale, preserving normal captures.
+original_font_scale=$(adb_cmd shell settings get system font_scale | tr -d '\r')
+font_rc=0
+adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell settings put system font_scale 2.0 || studio_failed=1
+timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
+  -e studio_font200 true -e class 'com.androidmocks.app.StudioIntegrationTest#launchSwitchZoomUndoWithoutRecreatingEngine' \
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/studio-font200.txt" || font_rc=$?
+if [[ "$original_font_scale" == "null" || -z "$original_font_scale" ]]; then
+  adb_cmd shell settings delete system font_scale || studio_failed=1
+else
+  adb_cmd shell settings put system font_scale "$original_font_scale" || studio_failed=1
+fi
+if [[ "$font_rc" != 0 ]] || ! grep -Eq '^OK \(1 test\)$' "$out/studio-font200.txt" ||
+   ! grep -q '^INSTRUMENTATION_CODE: -1' "$out/studio-font200.txt"; then
+  studio_failed=1
+fi
+for name in phone-editor.png tablet-landscape.png; do
+  if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/font200-$name" ||
+     ! test -s "$out/studio-visual/font200-$name"; then
     studio_failed=1
   fi
 done

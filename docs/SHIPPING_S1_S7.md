@@ -5,8 +5,8 @@ Existing PR #8 is the integration branch; no diagnostic branches or roadmap expa
 | Ticket | Scope | Status |
 | --- | --- | --- |
 | S1 | B03-T03/B06-T01/B07-T01 look development: lens, clipping, async imported screen preparation, texture ownership, front/hero/rear evidence | Emulator gates passed; physical and rear-lighting polish S4 |
-| S2 | B03-T01/B13-T01/T02 durable media vault and atomic project store, recovery and rotation/process death | Candidate |
-| S3 | B05-T03/B10-T02/B15-T01 original editor, stable preview/export framing, roll, visual timeline, accessible controls | Pending S2 |
+| S2 | B03-T01/B13-T01/T02 durable media vault and atomic project store, recovery and rotation/process death | Emulator gates passed; abrupt process kill and physical S4 check pending |
+| S3 | B05-T03/B10-T02/B15-T01 original editor, stable preview/export framing, roll, visual timeline, accessible controls | Candidate |
 | S4 | B04-T02/B07-T02/T03/B15-T02/T03 still output, JPEG, bounded polish, R8/signing/privacy/alignment and physical-device release | Pending S3 |
 | S5 | B08-T01/T02/T03/B11-T01/T02 production Route A AVC with cancellation and staged publication | Pending S4 |
 | S6 | B09-T01/T02/T03 VFR recording import, trim, texture and frame identity | Pending S5 |
@@ -27,3 +27,7 @@ Run [47577847664](https://github.com/smresponsibilities/androidmocks/actions/run
 ## S1 gate and S2 candidate
 
 S1 fix-up f1f53ec passed all five fast workflows and both API26/API36 full native jobs in [47579144953](https://github.com/smresponsibilities/androidmocks/actions/runs/47579144953). The original imported-screen regression passed after explicit GEN_MIPMAPPABLE usage. Downloaded and inspected the actual turntable captures on both APIs; rear lighting remains too dark and will be addressed within S4, without changing S1's pass. Exact independent marker CRC and zero-tolerance PTS passed. Physical hardware is not certified. S2 is now the active candidate: see [durable projects and media](S2_DURABLE_PROJECTS.md). No release or new branch.
+
+## S2 gate and S3 candidate
+
+S2 final fix-up 29b4dd1 passed all five fast workflows and both API26/API36 native jobs in [47581810479](https://github.com/smresponsibilities/androidmocks/actions/runs/47581810479). Native Studio seven-test suite includes real synthetic image storage, JSON round trip, flush and Activity recreation; abrupt process kill and physical filesystem behavior remain unverified. S3 candidate includes shared crop projection, readback lifetime gate, five zero-reload finishes with v1-to-v2 migration, precision and twist controls, adaptive dark inspector, modal export, timeline retiming and bounded native accessibility/crop/font-scale evidence. See [S3 candidate](S3_DARK_STUDIO.md). Local Kotlin model assertions passed; actual SDK/Compose build and native gate pending. No video UI or new dependencies.

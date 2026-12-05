@@ -183,7 +183,57 @@ class StudioIntegrationTest {
                     assertEquals("Clear corner ($x,$y)",0,Color.alpha(bitmap.getPixel(x,y)))
                 }
             } finally { bitmap.recycle() }
+            fun alphaBounds(data:ByteArray): DoubleArray {
+                val image=requireNotNull(android.graphics.BitmapFactory.decodeByteArray(data,0,data.size))
+                try {
+                    val pixels=IntArray(image.width*image.height)
+                    image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+                    var x0=image.width;var y0=image.height;var x1=0;var y1=0
+                    for(y in 0 until image.height) for(x in 0 until image.width) if(Color.alpha(pixels[y*image.width+x])>128) {
+                        x0=minOf(x0,x);y0=minOf(y0,y);x1=maxOf(x1,x+1);y1=maxOf(y1,y+1)
+                    }
+                    assertTrue(x1>x0 && y1>y0)
+                    return doubleArrayOf(x0.toDouble()/image.width,y0.toDouble()/image.height,x1.toDouble()/image.width,y1.toDouble()/image.height)
+                } finally { image.recycle() }
+            }
+            val baselineBounds=alphaBounds(bytes)
             frame(scenario,before)
+            lateinit var viewport: FixtureViewport
+            var w=0;var h=0
+            scenario.onActivity { viewport=requireNotNull(it.studioViewport); w=viewport.width;h=viewport.height }
+            for(aspect in listOf(com.androidmocks.model.StillAspect.STORY,com.androidmocks.model.StillAspect.CLASSIC,
+                com.androidmocks.model.StillAspect.SQUARE,com.androidmocks.model.StillAspect.LANDSCAPE)) {
+                val exact=requireNotNull(aspect.size(256))
+                val done=CountDownLatch(1)
+                val result=java.util.concurrent.atomic.AtomicReference<ByteArray>()
+                scenario.onActivity {
+                    assertSame(viewport,it.studioViewport)
+                    assertTrue("Capture $aspect",viewport.captureStill(true,256,exact) { actual,rgba ->
+                        try { assertEquals(exact,actual); result.set(StillPng.encode(actual,rgba)) }
+                        finally { done.countDown() }
+                    })
+                }
+                assertTrue("Readback $aspect",done.await(20,TimeUnit.SECONDS))
+                val data=requireNotNull(result.get())
+                val image=requireNotNull(android.graphics.BitmapFactory.decodeByteArray(data,0,data.size))
+                try {
+                    assertEquals(exact.width,image.width);assertEquals(exact.height,image.height)
+                    val pixels=IntArray(image.width*image.height)
+                    image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+                    assertTrue("Visible device $aspect",pixels.count{Color.alpha(it)>128}>30)
+                    assertTrue("Clear background $aspect",pixels.count{Color.alpha(it)==0}>30)
+                } finally { image.recycle() }
+                val baseCrop=com.androidmocks.model.StillCrop.fit(w,h,size)
+                val targetCrop=com.androidmocks.model.StillCrop.fit(w,h,exact)
+                val expected=doubleArrayOf(
+                    (baseCrop.left+baselineBounds[0]*baseCrop.width-targetCrop.left)/targetCrop.width,
+                    (baseCrop.top+baselineBounds[1]*baseCrop.height-targetCrop.top)/targetCrop.height,
+                    (baseCrop.left+baselineBounds[2]*baseCrop.width-targetCrop.left)/targetCrop.width,
+                    (baseCrop.top+baselineBounds[3]*baseCrop.height-targetCrop.top)/targetCrop.height)
+                val actual=alphaBounds(data)
+                for(i in 0..3) assertEquals("Crop alpha edge $aspect/$i",expected[i].coerceIn(0.0,1.0),actual[i],.04)
+                scenario.onActivity { assertSame(viewport,it.studioViewport);assertEquals(w,viewport.width);assertEquals(h,viewport.height) }
+            }
             scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
         }
     }
@@ -363,10 +413,70 @@ class StudioIntegrationTest {
         java.io.File(java.io.File(context.cacheDir,"studio-visual").apply { mkdirs() },name).writeBytes(bytes)
     }
 
+    /** Real accessibility actions against Compose semantics, not direct calls to editor state. */
+    private fun clickStudioText(labelId: Int) {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val label=instrumentation.targetContext.getString(labelId)
+        val deadline=SystemClock.elapsedRealtime()+8_000L
+        while(SystemClock.elapsedRealtime()<deadline) {
+            val root=instrumentation.uiAutomation.rootInActiveWindow
+            for(node in root?.findAccessibilityNodeInfosByText(label).orEmpty()) {
+                if(node.text?.toString()!=label && node.contentDescription?.toString()!=label) continue
+                var item:android.view.accessibility.AccessibilityNodeInfo?=node
+                repeat(4) {
+                    val candidate=item ?: return@repeat
+                    if(candidate.isClickable && candidate.isEnabled && candidate.isVisibleToUser) {
+                        val bounds=android.graphics.Rect()
+                        candidate.getBoundsInScreen(bounds)
+                        val density=instrumentation.targetContext.resources.displayMetrics.density
+                        assertTrue("$label touch height: ${bounds.height()} px",bounds.height()>= (48*density).toInt()-1)
+                        if(candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                            instrumentation.waitForIdleSync()
+                            return
+                        }
+                    } else candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                    item=candidate.parent
+                }
+            }
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("Accessible editor action unavailable: $label")
+    }
+
+    private fun studioBounds(scenario:ActivityScenario<MainActivity>): List<Int> {
+        var result=emptyList<Int>()
+        scenario.onActivity { activity ->
+            val view=requireNotNull(activity.studioViewport)
+            val location=IntArray(2);view.getLocationOnScreen(location)
+            result=listOf(location[0],location[1],view.width,view.height)
+        }
+        return result
+    }
+
     @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
         launchProject().use { scenario ->
             var count = frame(scenario,0)
+            val arguments=androidx.test.platform.app.InstrumentationRegistry.getArguments()
+            if(arguments.getString("studio_font200")=="true") scenario.onActivity {
+                assertTrue("Expected 200% font scale",it.resources.configuration.fontScale>=1.99f)
+            }
             captureStudioEvidence("phone-editor.png")
+            val initialBounds=studioBounds(scenario)
+            clickStudioText(R.string.studio_camera)
+            assertEquals("Tab must not resize canvas",initialBounds,studioBounds(scenario))
+            clickStudioText(R.string.studio_export)
+            clickStudioText(R.string.ratio_square)
+            val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            instrumentation.waitForIdleSync()
+            assertEquals("Aspect must not resize canvas",initialBounds,studioBounds(scenario))
+            captureStudioEvidence("crop-square.png")
+            clickStudioText(R.string.studio_export)
+            clickStudioText(R.string.still_match)
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            instrumentation.waitForIdleSync()
+            clickStudioText(R.string.studio_device)
+            assertEquals("Returning to device must not resize canvas",initialBounds,studioBounds(scenario))
             captureTurntable(scenario,"phone-front.png")
             scenario.onActivity { it.selectComposition(com.androidmocks.model.StudioComposition.HERO) }
             count=frame(scenario,count)
@@ -380,6 +490,20 @@ class StudioIntegrationTest {
             count=frame(scenario,count)
             lateinit var viewport: FixtureViewport
             scenario.onActivity { viewport = requireNotNull(it.studioViewport) }
+            var replacements=0
+            scenario.onActivity { replacements=viewport.modelReplacementCount }
+            for(finish in com.androidmocks.model.StudioFinish.entries.drop(1)) {
+                scenario.onActivity { it.selectFinish(finish) }
+                count=frame(scenario,count)
+                scenario.onActivity {
+                    assertEquals(finish,it.activeDocument?.scene?.finish)
+                    assertSame(viewport,it.studioViewport)
+                    assertEquals(replacements,viewport.modelReplacementCount)
+                    assertEquals(1,viewport.engineOpenCount)
+                }
+            }
+            scenario.onActivity { it.selectFinish(com.androidmocks.model.StudioFinish.TITANIUM) }
+            count=frame(scenario,count)
             for (device in listOf(StudioDevice.TABLET, StudioDevice.SLAB, StudioDevice.PHONE)) {
                 scenario.onActivity { it.selectDevice(device) }
                 count = frame(scenario,count)
@@ -396,6 +520,20 @@ class StudioIntegrationTest {
             scenario.onActivity { it.redo() }
             frame(scenario,count)
             scenario.onActivity { assertEquals(1,viewport.engineOpenCount) }
+            scenario.onActivity { it.selectDevice(StudioDevice.TABLET) }
+            scenario.onActivity { it.requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            val deadline=SystemClock.elapsedRealtime()+20_000L
+            var landscape=false
+            while(!landscape && SystemClock.elapsedRealtime()<deadline) {
+                runCatching { scenario.onActivity { activity ->
+                    landscape=activity.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+                        activity.resources.configuration.screenWidthDp>=600 && activity.studioViewport?.holder?.surface?.isValid==true
+                } }
+                if(!landscape) SystemClock.sleep(150)
+            }
+            assertTrue("Adaptive landscape inspector unavailable",landscape)
+            frame(scenario,0)
+            captureStudioEvidence("tablet-landscape.png")
         }
     }
 }

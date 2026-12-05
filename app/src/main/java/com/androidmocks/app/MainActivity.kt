@@ -11,8 +11,11 @@ import java.util.concurrent.Executors
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.view.MotionEvent
+import android.view.HapticFeedbackConstants
 import android.view.Choreographer
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.androidmocks.model.*
 import kotlin.math.hypot
 
@@ -46,6 +48,7 @@ class MainActivity : ComponentActivity() {
         override fun doFrame(frameTimeNanos: Long) {
             val timeline = editor.scene.motion
             if (!started || !motionPlaying || timeline == null) { pauseMotion(); return }
+            if (motionStartNs == 0L) motionStartNs = frameTimeNanos
             val elapsed = ((frameTimeNanos-motionStartNs)/1_000L).coerceAtLeast(0L)
             val time = (motionStartUs+elapsed).coerceAtMost(timeline.durationUs)
             showMotionTime(time)
@@ -267,14 +270,10 @@ class MainActivity : ComponentActivity() {
         val token = holder.session.begin(name)
         holder.message = R.string.still_working
         holder.changed()
-        val timeout = Runnable {
-            if(holder.session.generation==token && holder.session.stage==StillExportSession.Stage.CAPTURING)
-                holder.finish(token,R.string.still_error)
-        }
         val handler=exportHandler
         val context=applicationContext
-        val accepted = studioViewport?.captureStill(transparent,longEdge,aspect.size(longEdge)) { size, rgba ->
-            handler.removeCallbacks(timeout)
+        val accepted = studioViewport?.captureStill(transparent,longEdge,aspect.size(longEdge),
+            onFailure = { holder.finish(token,R.string.still_error) }) { size, rgba ->
             if(holder.session.captured(token)) {
                 holder.changed()
                 holder.worker.execute {
@@ -288,7 +287,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         } == true
-        if(accepted) handler.postDelayed(timeout,15000) else holder.finish(token,R.string.still_error)
+        if(!accepted) holder.finish(token,R.string.still_error)
     }
 
     private fun pickPhoto() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -318,6 +317,8 @@ class MainActivity : ComponentActivity() {
             setContent { MaterialTheme { FoundationScreen(Scene()) { startActivity(Intent(this, FixtureActivity::class.java)) } } }
             return
         }
+        enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(0xFF0D0F12.toInt()),
+            navigationBarStyle=SystemBarStyle.dark(0xFF0D0F12.toInt()))
         // Test-only project namespace prevents persisted edits from polluting unrelated native tests.
         val explicit = if(debug) intent.getStringExtra("studio_test_project") else null
         testProject = explicit != null
@@ -339,7 +340,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        setContent { MaterialTheme {
+        setContent { StudioTheme {
             LaunchedEffect(exportHolder.revision) { launchReadyExport() }
             ProjectDialogs()
             if (projectLoading || projectOpenFailed) {
@@ -352,14 +353,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-            } else StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground, ::selectLighting, ::selectComposition, ::setContactShadows, ::selectFocus,
-            ::resetCamera, { zoom(0.85) }, { zoom(1.18) }, ::undo, ::redo,
-            hasPhoto, importing, photoError, screenFit, ::pickPhoto, ::clearPhoto, ::changeFit,
-            exportBusy, exportMessage, ::exportStill,
-            motionPreviewUs, motionPlaying, motionIndex, motionError, ::addMotionPose, ::selectMotionPose,
-            ::replaceMotionPose, ::removeMotionPose, ::updateMotionSegment, ::appendMotionPreset,
-            ::scrubMotion, ::toggleMotion, ::exitMotionPreview,
-            projectSaveFailed, projectRecovered, missingMedia, { saveEditor(immediate=true) }, ::listProjects, projectActionFailed) } }
+            } else StudioScreen(editor,status,::viewport,
+                DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
+                PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose),
+                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus),
+                MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
+                    ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
+                OutputTools(exportBusy,exportMessage,::exportStill),
+                ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } }
     }
 
     private fun viewport(): FixtureViewport = studioViewport ?: FixtureViewport(this).apply {
@@ -410,6 +411,9 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun removeMotionPose() = editMotion { it?.remove(motionIndex) }
+    internal fun moveMotionPose(index:Int,timeUs:Long) = editMotion { it?.let { timeline ->
+        TimelineLayout.move(timeline,index,timeUs).also { motionIndex=index }
+    } }
 
     internal fun updateMotionSegment(holdUs: Long, transitionUs: Long, ease: MotionEase) = editMotion { timeline ->
         timeline?.let { it.replace(motionIndex,it.keyframes[motionIndex].copy(
@@ -461,7 +465,7 @@ class MainActivity : ComponentActivity() {
         val motion = editor.scene.motion ?: return
         if (!started || exportBusy || editor.activeGestureId != null || motion.durationUs == 0L) return
         motionStartUs = (motionPreviewUs ?: 0L).let { if (it >= motion.durationUs) 0L else it }
-        motionStartNs = System.nanoTime()
+        motionStartNs = 0L // anchor to the first Choreographer callback
         motionPlaying = true
         showMotionTime(motionStartUs)
         motionClock.postFrameCallback(motionFrame)
@@ -483,6 +487,8 @@ class MainActivity : ComponentActivity() {
         dispatch(EditorAction.Edit(editor.scene.copy(device = device,
             motion = editor.scene.motion?.forDevice(device)).withStudioRig(device.homeRig())))
     }
+    internal fun selectFinish(finish: StudioFinish) =
+        dispatch(EditorAction.Edit(editor.scene.copy(finish = finish)))
     internal fun selectBackground(background: StudioBackground) =
         dispatch(EditorAction.Edit(editor.scene.copy(background = background)))
     internal fun selectLighting(lighting: StudioLighting) =
@@ -498,6 +504,11 @@ class MainActivity : ComponentActivity() {
     internal fun redo() = dispatch(EditorAction.Redo)
     internal fun zoom(factor: Double) {
         dispatch(EditorAction.Edit(editor.scene.withStudioRig(boundedRig(currentRig().dolly(factor)))))
+    }
+    private fun adjustPose(axis: PoseAxis, value: Double) {
+        if (exportBusy || !value.isFinite()) return
+        val rig = axis.adjust(currentRig(), value,editor.scene.device)
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(rig)))
     }
     private fun currentRig() = editor.scene.studioRig ?: editor.scene.device.homeRig()
     private fun boundedRig(rig: CameraRig) = editor.scene.device.bound(rig)
@@ -531,11 +542,16 @@ class MainActivity : ComponentActivity() {
     private inner class StudioTouch {
         private var id: Long? = null
         private var points = emptyMap<Int, Pair<Float, Float>>()
-        fun cancel() { id?.let { dispatch(EditorAction.CancelGesture(it)) }; id = null; points = emptyMap() }
+        private val twist = StudioTwist()
+        fun cancel() { id?.let { dispatch(EditorAction.CancelGesture(it)) }; id = null; points = emptyMap(); twist.reset() }
         private fun sample(e: MotionEvent, excluded: Int = -1) =
             (0 until e.pointerCount).filter { it != excluded }.associate { e.getPointerId(it) to (e.getX(it) to e.getY(it)) }
         fun handle(e: MotionEvent): Boolean {
-            if (motionPreviewUs != null || exportBusy) return true
+            if (exportBusy) return true
+            if (motionPreviewUs != null) {
+                if(e.actionMasked != MotionEvent.ACTION_DOWN) return true
+                exitMotionPreview()
+            }
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     cancel()
@@ -544,8 +560,8 @@ class MainActivity : ComponentActivity() {
                     dispatch(EditorAction.BeginGesture(gestureId))
                     points = sample(e)
                 }
-                MotionEvent.ACTION_POINTER_DOWN -> points = sample(e)
-                MotionEvent.ACTION_POINTER_UP -> points = sample(e, e.actionIndex)
+                MotionEvent.ACTION_POINTER_DOWN -> { points = sample(e); twist.reset() }
+                MotionEvent.ACTION_POINTER_UP -> { points = sample(e, e.actionIndex); twist.reset() }
                 MotionEvent.ACTION_MOVE -> {
                     val token = id ?: return true
                     val next = sample(e)
@@ -553,14 +569,22 @@ class MainActivity : ComponentActivity() {
                     var rig = currentRig()
                     if (common.size == 1) {
                         val a = points.getValue(common[0]); val b = next.getValue(common[0])
-                        rig = rig.orbit(-(b.first-a.first).toDouble()*0.45, -(b.second-a.second).toDouble()*0.45)
+                        val sensitivity = .28 / resources.displayMetrics.density.coerceAtLeast(.1f)
+                        rig = rig.orbit(-(b.first-a.first).toDouble()*sensitivity, -(b.second-a.second).toDouble()*sensitivity)
                     } else if (common.size >= 2) {
                         val a = points.getValue(common[0]); val b = points.getValue(common[1])
                         val c = next.getValue(common[0]); val d = next.getValue(common[1])
                         val old = hypot((a.first-b.first).toDouble(), (a.second-b.second).toDouble())
                         val span = hypot((c.first-d.first).toDouble(), (c.second-d.second).toDouble())
-                        if (old > 2 && span > 2) rig = boundedRig(rig.dolly(old/span))
-                        val scale = rig.distanceMeters / (studioViewport?.height ?: 1).coerceAtLeast(1)
+                        val minimumSpan = 8 * resources.displayMetrics.density
+                        if (old > minimumSpan && span > minimumSpan) {
+                            rig = boundedRig(rig.dolly(old/span))
+                            val turn = twist.step(-StudioTwist.delta(b.first-a.first,b.second-a.second,d.first-c.first,d.second-c.second),StudioTwist.bank(rig))
+                            rig = rig.roll(turn.roll)
+                            if(turn.snapped) studioViewport?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                        val scale = 2 * rig.distanceMeters * kotlin.math.tan(Math.toRadians(rig.verticalFovDegrees/2)) /
+                            (studioViewport?.height ?: 1).coerceAtLeast(1)
                         rig = rig.pan(-((c.first+d.first-a.first-b.first)/2)*scale,
                             ((c.second+d.second-a.second-b.second)/2)*scale)
                     }
@@ -570,7 +594,7 @@ class MainActivity : ComponentActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     id?.let { dispatch(EditorAction.CommitGesture(it)) }
-                    id = null; points = emptyMap(); studioViewport?.performClick()
+                    id = null; points = emptyMap(); twist.reset(); studioViewport?.performClick()
                 }
                 MotionEvent.ACTION_CANCEL -> cancel()
             }
@@ -579,179 +603,102 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// UI state and actions are grouped by inspector domain rather than passed as a flat screen signature.
+private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseFinish:(StudioFinish)->Unit,
+    val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val fit:ScreenFit,
+    val pickPhoto:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit)
+private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
+    val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit)
+private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val chooseLighting:(StudioLighting)->Unit,
+    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit)
+private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
+    val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
+    val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
+    val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit)
+private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,
+    val exportStill:(Boolean,Boolean,StillAspect,Int)->Unit)
+private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
+    val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
+
 @Composable
-private fun StudioScreen(state: EditorState, status: Int, viewport: () -> FixtureViewport,
-    chooseDevice: (StudioDevice) -> Unit, chooseBackground: (StudioBackground) -> Unit,
-    chooseLighting: (StudioLighting) -> Unit, chooseComposition: (StudioComposition) -> Unit,
-    setContactShadows: (Boolean) -> Unit, chooseFocus: (StudioFocus) -> Unit,
-    reset: () -> Unit, zoomIn: () -> Unit, zoomOut: () -> Unit, undo: () -> Unit, redo: () -> Unit,
-    hasPhoto: Boolean, importing: Boolean, photoError: Boolean, fit: ScreenFit,
-    pickPhoto: () -> Unit, clearPhoto: () -> Unit, changeFit: (ScreenFit) -> Unit,
-    exportBusy: Boolean, exportMessage: Int, exportStill: (Boolean, Boolean, StillAspect, Int) -> Unit,
-    motionTime: Long?, motionPlaying: Boolean, motionIndex: Int, motionError: Boolean,
-    addPose: () -> Unit, selectPose: (Int) -> Unit, replacePose: () -> Unit, removePose: () -> Unit,
-    updateSegment: (Long, Long, MotionEase) -> Unit, appendPreset: (StudioMotionPreset) -> Unit,
-    scrubMotion: (Long) -> Unit, toggleMotion: () -> Unit, exitPreview: () -> Unit,
-    projectSaveFailed: Boolean, projectRecovered: Boolean, missingMedia: Boolean, retrySave: () -> Unit,
-    projects: () -> Unit, projectActionFailed: Boolean) {
+private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewport,device:DeviceTools,
+    pose:PoseTools,look:LookTools,motion:MotionTools,output:OutputTools,project:ProjectTools) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var transparent by rememberSaveable { mutableStateOf(true) }
     var aspectName by rememberSaveable { mutableStateOf(StillAspect.MATCH.name) }
     val aspect = StillAspect.valueOf(aspectName)
     var longEdge by rememberSaveable { mutableIntStateOf(1440) }
-    val tabs = listOf(R.string.studio_device, R.string.studio_camera, R.string.studio_background, R.string.studio_motion, R.string.studio_export)
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.safeDrawingPadding().fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick=projects,enabled=!exportBusy && !importing) { Text(stringResource(R.string.project_list)) }
-                Row {
-                    TextButton(onClick = { tab = 4 },enabled = !exportBusy) { Text(stringResource(R.string.studio_export)) }
-                    TextButton(onClick = undo, enabled = state.canUndo) { Text(stringResource(R.string.studio_undo)) }
-                    TextButton(onClick = redo, enabled = state.canRedo) { Text(stringResource(R.string.studio_redo)) }
-                }
-            }
-            Text(stringResource(status), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-            if (projectSaveFailed) Row(Modifier.padding(horizontal=12.dp)) {
-                Text(stringResource(R.string.project_save_failed),Modifier.weight(1f))
-                TextButton(onClick=retrySave) { Text(stringResource(R.string.project_retry)) }
-            }
-            if (projectActionFailed) Text(stringResource(R.string.project_action_failed),Modifier.padding(horizontal=12.dp))
-            if (projectRecovered) Text(stringResource(R.string.project_recovered),Modifier.padding(horizontal=12.dp))
-            if (missingMedia) Text(stringResource(R.string.project_media_missing),Modifier.padding(horizontal=12.dp))
-            Box(Modifier.fillMaxWidth().weight(1f),contentAlignment = Alignment.Center) {
-                val ratio = aspect.ratio
-                AndroidView(factory = { viewport() },
-                    modifier = if (ratio == null) Modifier.fillMaxSize() else Modifier.aspectRatio(ratio))
-            }
-            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-                tabs.forEachIndexed { index, label ->
-                    Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(label), maxLines = 1) })
-                }
-            }
-            val panelScroll = key(tab) { rememberScrollState() }
-            Column(Modifier.fillMaxWidth().height(156.dp).verticalScroll(panelScroll).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                when (tab) {
+    var showExport by rememberSaveable { mutableStateOf(false) }
+    StudioChrome(tab, { tab=it }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
+        project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,{showExport=true},viewport,longEdge,
+        project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave) {
+            when (tab) {
                     0 -> {
                         val labels = listOf(R.string.studio_phone, R.string.studio_tablet, R.string.studio_slab)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StudioDevice.entries.forEachIndexed { i, device ->
-                                FilterChip(selected = state.scene.device == device, onClick = { chooseDevice(device) },
-                                    label = { Text(stringResource(labels[i])) })
+                        DeviceCards(state.scene.device,labels,device.chooseDevice)
+                        FinishSwatches(state.scene.finish,device.chooseFinish)
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(onClick = device.pickPhoto, enabled = !device.importing) {
+                                Text(stringResource(if (device.hasPhoto) R.string.photo_replace else R.string.photo_import))
                             }
+                            if (device.hasPhoto) TextButton(onClick = device.clearPhoto) { Text(stringResource(R.string.photo_clear)) }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = pickPhoto, enabled = !importing) {
-                                Text(stringResource(if (hasPhoto) R.string.photo_replace else R.string.photo_import))
-                            }
-                            if (hasPhoto) TextButton(onClick = clearPhoto) { Text(stringResource(R.string.photo_clear)) }
-                        }
-                        if (importing) Text(stringResource(R.string.photo_loading))
-                        if (photoError) Text(stringResource(R.string.photo_error))
-                        if (hasPhoto) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = fit == ScreenFit.CONTAIN, onClick = { changeFit(ScreenFit.CONTAIN) },
+                        if (device.importing) Text(stringResource(R.string.photo_loading))
+                        if (device.photoError) Text(stringResource(R.string.photo_error))
+                        if (device.hasPhoto) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = device.fit == ScreenFit.CONTAIN, onClick = { device.changeFit(ScreenFit.CONTAIN) },
                                 label = { Text(stringResource(R.string.photo_contain)) })
-                            FilterChip(selected = fit == ScreenFit.COVER, onClick = { changeFit(ScreenFit.COVER) },
+                            FilterChip(selected = device.fit == ScreenFit.COVER, onClick = { device.changeFit(ScreenFit.COVER) },
                                 label = { Text(stringResource(R.string.photo_cover)) })
                         }
                     }
                     1 -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(onClick = zoomIn) { Text(stringResource(R.string.fixture_zoom_in)) }
-                            TextButton(onClick = zoomOut) { Text(stringResource(R.string.fixture_zoom_out)) }
-                            TextButton(onClick = reset) { Text(stringResource(R.string.fixture_reset)) }
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = pose.zoomIn) { Text(stringResource(R.string.fixture_zoom_in)) }
+                            TextButton(onClick = pose.zoomOut) { Text(stringResource(R.string.fixture_zoom_out)) }
+                            TextButton(onClick = pose.reset) { Text(stringResource(R.string.fixture_reset)) }
                         }
                         val compositions = listOf(R.string.pose_front,R.string.pose_hero,R.string.pose_side,R.string.pose_detail)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             StudioComposition.entries.forEachIndexed { index, preset ->
-                                OutlinedButton(onClick = { chooseComposition(preset) }) { Text(stringResource(compositions[index])) }
+                                OutlinedButton(onClick = { pose.chooseComposition(preset) }) { Text(stringResource(compositions[index])) }
                             }
                         }
+                        TextButton(onClick=motion.addPose,enabled=!output.exportBusy && motion.motionTime==null && (state.scene.motion?.keyframes?.size ?: 0)<MotionTimeline.MAX_KEYFRAMES) { Text(stringResource(R.string.save_pose)) }
+                        PoseRulers(state.scene.studioRig ?: state.scene.device.homeRig(),state.scene.device,pose.adjustPose)
                         Text(stringResource(R.string.studio_camera_help))
+                    }
+                    2 -> {
+                        val lights = listOf(R.string.light_neutral,R.string.light_warm,R.string.light_edge)
+                        LightCards(state.scene.lighting,lights,look.chooseLighting)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.studio_contact_shadows), Modifier.weight(1f))
+                            Switch(checked = state.scene.contactShadows, onCheckedChange = look.setContactShadows)
+                        }
+                        Text(stringResource(R.string.studio_contact_shadows_help),style = MaterialTheme.typography.bodySmall)
                         Text(stringResource(R.string.studio_focus),style = MaterialTheme.typography.labelMedium)
                         val focusLabels = listOf(R.string.focus_off,R.string.focus_subtle,R.string.focus_portrait)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             StudioFocus.entries.forEachIndexed { i, mode ->
-                                FilterChip(selected = state.scene.focus == mode,onClick = { chooseFocus(mode) },
+                                FilterChip(selected = state.scene.focus == mode,onClick = { look.chooseFocus(mode) },
                                     label = { Text(stringResource(focusLabels[i])) })
                             }
                         }
                     }
-                    2 -> {
+                    3 -> {
                         val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue,
                             R.string.studio_black,R.string.studio_sage,R.string.studio_sand,
                             R.string.gradient_slate,R.string.gradient_amber,R.string.gradient_mint)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StudioBackground.entries.forEachIndexed { i, bg ->
-                                FilterChip(selected = state.scene.background == bg, onClick = { chooseBackground(bg) },
-                                    label = { Text(stringResource(labels[i])) })
-                            }
-                        }
-                        Text(stringResource(R.string.studio_lighting),style = MaterialTheme.typography.labelMedium)
-                        val lights = listOf(R.string.light_neutral,R.string.light_warm,R.string.light_edge)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StudioLighting.entries.forEachIndexed { index, light ->
-                                FilterChip(selected = state.scene.lighting == light,onClick = { chooseLighting(light) },
-                                    label = { Text(stringResource(lights[index])) })
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.studio_contact_shadows), Modifier.weight(1f))
-                            Switch(checked = state.scene.contactShadows, onCheckedChange = setContactShadows)
-                        }
-                        Text(stringResource(R.string.studio_contact_shadows_help),
-                            style = MaterialTheme.typography.bodySmall)
+                        BackdropCards(state.scene.background,transparent,labels,{transparent=true},{transparent=false; look.chooseBackground(it)})
                     }
-                    3 -> MotionPanel(state.scene.motion,motionTime,motionPlaying,motionIndex,motionError,
-                        !exportBusy,addPose,selectPose,replacePose,removePose,updateSegment,appendPreset,
-                        scrubMotion,toggleMotion,exitPreview)
-                    else -> {
-                        Text(stringResource(R.string.still_aspect),style = MaterialTheme.typography.labelMedium)
-                        val ratios = listOf(R.string.still_match,R.string.ratio_square,R.string.ratio_portrait,
-                            R.string.ratio_classic,R.string.ratio_story,R.string.ratio_landscape,
-                            R.string.ratio_classic_landscape,R.string.ratio_wide_portrait)
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StillAspect.entries.forEachIndexed { index, candidate ->
-                                FilterChip(selected = aspect == candidate,enabled = !exportBusy,
-                                    onClick = { aspectName = candidate.name },label = { Text(stringResource(ratios[index])) })
-                            }
-                        }
-                        if (motionTime != null) Text(stringResource(R.string.motion_export_frame,motionTime/1_000_000.0))
-                        Text(stringResource(R.string.still_resolution),style = MaterialTheme.typography.labelMedium)
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (edge in listOf(1080,1440,2048)) FilterChip(selected = longEdge == edge,
-                                enabled = !exportBusy,onClick = { longEdge = edge },
-                                label = { Text(stringResource(R.string.still_edge,edge)) })
-                        }
-                        val exact = aspect.size(longEdge)
-                        if (exact != null) Text(stringResource(R.string.canvas_dimensions,exact.width,exact.height))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = transparent, onClick = { transparent = true },
-                                label = { Text(stringResource(R.string.still_transparent)) })
-                            FilterChip(selected = !transparent, onClick = { transparent = false },
-                                label = { Text(stringResource(R.string.still_background)) })
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = { exportStill(transparent,false,aspect,longEdge) },
-                                enabled = !exportBusy && status == R.string.fixture_ready) {
-                                Text(stringResource(R.string.still_save))
-                            }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                TextButton(onClick = { exportStill(transparent,true,aspect,longEdge) },
-                                    enabled = !exportBusy && status == R.string.fixture_ready) {
-                                    Text(stringResource(R.string.still_gallery))
-                                }
-                            }
-                        }
-                        if (transparent && state.scene.focus != StudioFocus.OFF) {
-                            Text(stringResource(R.string.focus_transparent_export_note),style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (exportMessage != 0) Text(stringResource(exportMessage))
-                    }
-                }
+                    else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
+                        !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
+                        motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose)
             }
-        }
     }
+    if(showExport) ExportSheet(aspect,longEdge,transparent,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,
+        {aspectName=it.name},{longEdge=it},{transparent=it},{showExport=false},
+        {gallery -> output.exportStill(transparent,gallery,aspect,longEdge)})
 }
 
 @Composable

@@ -45,6 +45,7 @@ data class Scene(
     val contactShadows: Boolean = false,
     val focus: StudioFocus = StudioFocus.OFF,
     val motion: MotionTimeline? = null,
+    val finish: StudioFinish = StudioFinish.TITANIUM,
 ) {
     init { require(durationUs >= 0) }
 }

@@ -7,11 +7,11 @@ import org.json.JSONTokener
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-/** Strict schema v1. Android's built-in JSON reader; no external dependencies.
+/** Strict schema v1/v2. Android's built-in JSON reader; no external dependencies.
  * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
  */
 internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
-    const val VERSION = 1
+    const val VERSION = 2
     override fun id(value: ProjectDocument) = value.projectId
     override fun revision(value: ProjectDocument) = value.revision
     override fun media(value: ProjectDocument) = value.mediaHashes
@@ -32,7 +32,7 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             .put("rig",rig(requireNotNull(s.studioRig))).put("background",s.background.name)
             .put("lighting",s.lighting.name).put("contactShadows",s.contactShadows).put("focus",s.focus.name)
             .put("motion",s.motion?.let { doubles(it.encode()) } ?: JSONObject.NULL)
-            .put("motionIndex",value.motionIndex).put("screenMedia",media).put("screenFit",value.screenFit)
+            .put("finish",s.finish.name).put("motionIndex",value.motionIndex).put("screenMedia",media).put("screenFit",value.screenFit)
             .toString().toByteArray(Charsets.UTF_8)
     }
     private fun keys(obj: JSONObject, vararg expected: String) {
@@ -62,8 +62,9 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
         require(tokener.nextClean() == '\u0000') { "Trailing JSON content" }
         val version = integer(o,"schemaVersion",1,Int.MAX_VALUE.toLong()).toInt()
         if (version > VERSION) throw ProjectStorage.FutureSchema(version)
-        keys(o,"schemaVersion","projectId","revision","device","canvasWidth","canvasHeight","durationUs","rig",
+        val fields = arrayOf("schemaVersion","projectId","revision","device","canvasWidth","canvasHeight","durationUs","rig",
             "background","lighting","contactShadows","focus","motion","motionIndex","screenMedia","screenFit")
+        keys(o, *(if(version == 1) fields else fields + "finish"))
         val a = array(o,"rig",9)
         require(a.size == 9)
         val r = CameraRig(Vec3(a[0],a[1],a[2]),Rotation(a[3],a[4],a[5],a[6]),a[7],a[8])
@@ -72,7 +73,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             durationUs=integer(o,"durationUs",0,MotionTimeline.MAX_DURATION_US),
             device=StudioDevice.valueOf(string(o,"device")),background=StudioBackground.valueOf(string(o,"background")),
             lighting=StudioLighting.valueOf(string(o,"lighting")),contactShadows=o.get("contactShadows") as? Boolean ?: error("Expected shadows boolean"),
-            focus=StudioFocus.valueOf(string(o,"focus")),motion=timeline).withStudioRig(r)
+            focus=StudioFocus.valueOf(string(o,"focus")),motion=timeline,
+            finish=if(version == 1) StudioFinish.TITANIUM else StudioFinish.valueOf(string(o,"finish"))).withStudioRig(r)
         val m = if (o.isNull("screenMedia")) null else {
             val mo = o.get("screenMedia") as? JSONObject ?: error("Expected media object")
             keys(mo,"sha256","mimeType","width","height","byteSize")

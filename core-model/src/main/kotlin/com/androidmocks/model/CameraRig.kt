@@ -37,6 +37,11 @@ data class CameraRig(
         return copy(orientation = yaw * orientation * pitch)
     }
 
+    /** Rotate the image plane about camera-local +Z; eye and orbit target stay fixed. */
+    fun roll(degrees: Double): CameraRig = copy(
+        orientation = orientation * axisRotation(Vec3(0.0, 0.0, 1.0), degrees),
+    )
+
     /** Move the target and eye together in the camera's local image plane. */
     fun pan(rightMeters: Double, upMeters: Double): CameraRig {
         require(rightMeters.isFinite() && upMeters.isFinite())

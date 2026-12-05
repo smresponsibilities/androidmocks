@@ -15,10 +15,15 @@ internal fun checkProjectJson(root: File) {
         val rig=StudioDevice.TABLET.homeRig().orbit(165.0,18.0).pan(.02,.03)
         val motion=MotionTimeline(listOf(MotionKeyframe(StudioDevice.TABLET.homeRig()),MotionKeyframe(rig)))
         val scene=Scene(device=StudioDevice.TABLET,background=StudioBackground.GRADIENT_MINT,
-            lighting=StudioLighting.EDGE,focus=StudioFocus.SUBTLE,contactShadows=true,motion=motion).withStudioRig(rig)
+            lighting=StudioLighting.EDGE,focus=StudioFocus.SUBTLE,contactShadows=true,motion=motion,finish=StudioFinish.WARM_SAND).withStudioRig(rig)
         val snapshot=base.edit(scene=scene,screenMedia=media,screenFit="COVER",motionIndex=1)
         val bytes=ProjectJson.encode(snapshot)
         assertEquals(snapshot,ProjectJson.decode(bytes))
+        // Schema 1 is the certified S2 format; migrate the missing finish to the original material.
+        val legacy=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",1)
+        legacy.remove("finish")
+        assertEquals(snapshot.copy(scene=snapshot.scene.copy(finish=StudioFinish.TITANIUM)),
+            ProjectJson.decode(legacy.toString().toByteArray()))
         fun reject(edit:(JSONObject)->Unit) {
             val modified=JSONObject(String(bytes,Charsets.UTF_8)).apply(edit)
             assertTrue(runCatching { ProjectJson.decode(modified.toString().toByteArray()) }.isFailure)
@@ -26,6 +31,8 @@ internal fun checkProjectJson(root: File) {
         reject { it.put("revision",1.5) }
         reject { it.put("screenFit","content://provider") }
         reject { it.put("device","UNKNOWN") }
+        reject { it.put("finish","UNKNOWN") }
+        reject { it.remove("finish") }
         reject { it.put("unknownField","unrecognized reference") }
         reject { it.getJSONObject("screenMedia").put("uri","content://provider") }
         reject { it.put("motionIndex",128) }

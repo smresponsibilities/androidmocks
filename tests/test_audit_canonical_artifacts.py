@@ -1,7 +1,7 @@
 import hashlib
 import json
 import unittest
-from scripts.audit_canonical_artifacts import verify, artifact_url, advisory_scope, SCOPES
+from scripts.audit_canonical_artifacts import verify, artifact_url, advisory_scope, selected, SCOPES
 
 class CanonicalArtifactTest(unittest.TestCase):
     def item(self,coordinate="com.google.android.filament:filament-android:1.81.1",filename="filament-android-1.81.1.aar"):
@@ -38,3 +38,17 @@ class CanonicalArtifactTest(unittest.TestCase):
             {"coordinate":"g:d:1","evidence":["app/gradle.lockfile:_internal-unified-test-platform-core"],"advisory_ids":["D"]}]},
             "+--- g:c:1")
         self.assertEqual([x["scope"] for x in rows],["selected_app_graph","unknown","build_graph_evidence","host_test_infrastructure"])
+
+    def test_duplicate_selected_artifact_records_preserve_multiplicity(self):
+        raw=self.item()
+        inventory={scope:{"components":[raw["coordinate"]],"artifacts":[]} for scope in SCOPES}
+        inventory[SCOPES[0]]["artifacts"]=[raw,dict(raw)]
+        inventory[SCOPES[1]]["artifacts"]=[dict(raw)]
+        rows=selected(inventory)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["scopes"],list(SCOPES[:2]))
+        self.assertEqual(rows[0]["scope_occurrences"],{SCOPES[0]:2,SCOPES[1]:1})
+        self.assertEqual(verify(rows[0],lambda u,n:b"abc")["scope_occurrences"],rows[0]["scope_occurrences"])
+        inventory[SCOPES[0]]["artifacts"][1]=dict(raw,sha256="0"*64)
+        with self.assertRaisesRegex(ValueError,"Conflicting selected artifact identity"):
+            selected(inventory)

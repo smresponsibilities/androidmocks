@@ -111,6 +111,7 @@ def artifact_url(item, read=fetch):
 
 def verify(item, read=fetch):
     row = {k:item[k] for k in ("coordinate","filename","bytes","sha256","scopes")}
+    row["scope_occurrences"] = item.get("scope_occurrences",{s:1 for s in item["scopes"]})
     try:
         if not HASH.fullmatch(item["sha256"]) or not 0 < item["bytes"] <= 128*1024*1024:
             raise ValueError("Invalid expected hash/size")
@@ -135,12 +136,14 @@ def selected(inventory):
             if raw["coordinate"] not in inventory[scope]["components"]:
                 raise ValueError("Artifact missing from selected graph")
             key = (raw["coordinate"],raw["filename"])
-            item = items.setdefault(key,{k:raw[k] for k in ("coordinate","filename","bytes","sha256")}|{"scopes":[]})
+            item = items.setdefault(key,{k:raw[k] for k in ("coordinate","filename","bytes","sha256")}|{"scopes":[],"scope_occurrences":{}})
             if item["bytes"] != raw["bytes"] or item["sha256"] != raw["sha256"]:
                 raise ValueError("Conflicting selected artifact identity")
-            if scope in item["scopes"]:
-                raise ValueError("Duplicate scoped artifact")
-            item["scopes"].append(scope)
+            # Gradle can emit the same resolved artifact through multiple variants.
+            # Collapse byte-identical identities, but retain multiplicity as evidence.
+            item["scope_occurrences"][scope] = item["scope_occurrences"].get(scope,0)+1
+            if scope not in item["scopes"]:
+                item["scopes"].append(scope)
     if not items or len(items)>200:
         raise ValueError("Unexpected artifact inventory size")
     return list(items.values())

@@ -1,7 +1,7 @@
-name: API37 command-line tools qualification
+name: API37 Google APIs qualified AVD
 on:
   push:
-    branches: [audit/b02-api37-avd-tools]
+    branches: [audit/b02-api37-google-qualified]
 permissions:
   contents: read
 concurrency:
@@ -154,7 +154,7 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           sdkmanager --list > evidence/sdkmanager-list.txt
-          image="system-images;android-37.0;default;x86_64"
+          image="system-images;android-37.0;google_apis;x86_64"
           awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt
           printf '%s\n' "$image" | tee evidence/system-image-package.txt
           # Install the exact listed stable tool release alongside the runner's tools.
@@ -175,7 +175,7 @@ jobs:
           "$tools/avdmanager" create avd --force --name "mocks-ci-$API" --path "$ANDROID_AVD_HOME/mocks-ci-$API.avd" --package "$image" <<< no
           cp "$ANDROID_AVD_HOME/mocks-ci-$API.ini" evidence/qualified-parser.ini
           grep -Fx 'target=android-37.0' evidence/qualified-parser.ini
-          grep -Fx 'image.sysdir.1=system-images/android-37.0/default/x86_64/' "$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
+          grep -Fx 'image.sysdir.1=system-images/android-37.0/google_apis/x86_64/' "$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
           if [[ "$API" == 37 ]]; then
             config="$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
             sed -i '/^hw.ramSize[[:space:]]*=/d' "$config"

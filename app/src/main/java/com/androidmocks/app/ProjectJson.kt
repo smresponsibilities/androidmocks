@@ -1,0 +1,85 @@
+package com.androidmocks.app
+
+import com.androidmocks.model.*
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+
+/** Strict schema v1. Android's built-in JSON reader; no external dependencies.
+ * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
+ */
+internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
+    const val VERSION = 1
+    override fun id(value: ProjectDocument) = value.projectId
+    override fun revision(value: ProjectDocument) = value.revision
+    override fun media(value: ProjectDocument) = value.mediaHashes
+    private fun doubles(values: DoubleArray) = JSONArray().apply { values.forEach { put(it) } }
+    private fun rig(r: CameraRig): JSONArray {
+        val q = r.orientation
+        return doubles(doubleArrayOf(r.target.x,r.target.y,r.target.z,q.x,q.y,q.z,q.w,r.distanceMeters,r.verticalFovDegrees))
+    }
+    override fun encode(value: ProjectDocument): ByteArray {
+        val s = value.scene
+        val media = value.screenMedia?.let {
+            JSONObject().put("sha256",it.sha256).put("mimeType",it.mimeType)
+                .put("width",it.width).put("height",it.height).put("byteSize",it.byteSize)
+        } ?: JSONObject.NULL
+        return JSONObject().put("schemaVersion",VERSION).put("projectId",value.projectId)
+            .put("revision",value.revision).put("device",s.device.name)
+            .put("canvasWidth",s.canvas.width).put("canvasHeight",s.canvas.height).put("durationUs",s.durationUs)
+            .put("rig",rig(requireNotNull(s.studioRig))).put("background",s.background.name)
+            .put("lighting",s.lighting.name).put("contactShadows",s.contactShadows).put("focus",s.focus.name)
+            .put("motion",s.motion?.let { doubles(it.encode()) } ?: JSONObject.NULL)
+            .put("motionIndex",value.motionIndex).put("screenMedia",media).put("screenFit",value.screenFit)
+            .toString().toByteArray(Charsets.UTF_8)
+    }
+    private fun keys(obj: JSONObject, vararg expected: String) {
+        require(obj.keys().asSequence().toSet() == expected.toSet()) { "Unknown or missing project fields" }
+    }
+    private fun string(obj: JSONObject, key: String) = obj.get(key) as? String ?: error("Expected string: $key")
+    private fun integer(obj: JSONObject, key: String, min: Long, max: Long): Long {
+        // Android JSONTokener parses integral literals as Integer or Long. Reject all floating and string coercions.
+        val raw = obj.get(key)
+        require(raw is Int || raw is Long) { "Expected integer: $key" }
+        return (raw as Number).toLong().also { require(it in min..max) }
+    }
+    private fun array(obj: JSONObject, key: String, max: Int): DoubleArray {
+        val a = obj.get(key) as? JSONArray ?: error("Expected array: $key")
+        require(a.length() in 1..max)
+        return DoubleArray(a.length()) { i ->
+            val n = a.get(i) as? Number ?: error("Expected number at $key/$i")
+            n.toDouble().also { require(it.isFinite()) }
+        }
+    }
+    override fun decode(bytes: ByteArray): ProjectDocument {
+        require(bytes.size in 1..512*1024)
+        val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+        val tokener = JSONTokener(text)
+        val o = tokener.nextValue() as? JSONObject ?: error("Expected project object")
+        require(tokener.nextClean() == '\u0000') { "Trailing JSON content" }
+        val version = integer(o,"schemaVersion",1,Int.MAX_VALUE.toLong()).toInt()
+        if (version > VERSION) throw ProjectStorage.FutureSchema(version)
+        keys(o,"schemaVersion","projectId","revision","device","canvasWidth","canvasHeight","durationUs","rig",
+            "background","lighting","contactShadows","focus","motion","motionIndex","screenMedia","screenFit")
+        val a = array(o,"rig",9)
+        require(a.size == 9)
+        val r = CameraRig(Vec3(a[0],a[1],a[2]),Rotation(a[3],a[4],a[5],a[6]),a[7],a[8])
+        val timeline = if (o.isNull("motion")) null else MotionTimeline.decode(array(o,"motion",1+MotionTimeline.MAX_KEYFRAMES*15))
+        val s = Scene(canvas=CanvasSize(integer(o,"canvasWidth",1,8192).toInt(),integer(o,"canvasHeight",1,8192).toInt()),
+            durationUs=integer(o,"durationUs",0,MotionTimeline.MAX_DURATION_US),
+            device=StudioDevice.valueOf(string(o,"device")),background=StudioBackground.valueOf(string(o,"background")),
+            lighting=StudioLighting.valueOf(string(o,"lighting")),contactShadows=o.get("contactShadows") as? Boolean ?: error("Expected shadows boolean"),
+            focus=StudioFocus.valueOf(string(o,"focus")),motion=timeline).withStudioRig(r)
+        val m = if (o.isNull("screenMedia")) null else {
+            val mo = o.get("screenMedia") as? JSONObject ?: error("Expected media object")
+            keys(mo,"sha256","mimeType","width","height","byteSize")
+            ProjectMedia(string(mo,"sha256"),string(mo,"mimeType"),integer(mo,"width",1,2048).toInt(),
+                integer(mo,"height",1,2048).toInt(),integer(mo,"byteSize",1,50L*1024*1024))
+        }
+        return ProjectDocument(string(o,"projectId"),integer(o,"revision",0,Long.MAX_VALUE-1),s,m,
+            string(o,"screenFit"),integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt())
+    }
+}

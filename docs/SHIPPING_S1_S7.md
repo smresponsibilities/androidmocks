@@ -4,8 +4,8 @@ Existing PR #8 is the integration branch; no diagnostic branches or roadmap expa
 
 | Ticket | Scope | Status |
 | --- | --- | --- |
-| S1 | B03-T03/B06-T01/B07-T01 look development: lens, clipping, async imported screen preparation, texture ownership, front/hero/rear evidence | Candidate |
-| S2 | B03-T01/B13-T01/T02 durable media vault and atomic project store, recovery and rotation/process death | Pending S1 |
+| S1 | B03-T03/B06-T01/B07-T01 look development: lens, clipping, async imported screen preparation, texture ownership, front/hero/rear evidence | Emulator gates passed; physical and rear-lighting polish S4 |
+| S2 | B03-T01/B13-T01/T02 durable media vault and atomic project store, recovery and rotation/process death | Candidate |
 | S3 | B05-T03/B10-T02/B15-T01 original editor, stable preview/export framing, roll, visual timeline, accessible controls | Pending S2 |
 | S4 | B04-T02/B07-T02/T03/B15-T02/T03 still output, JPEG, bounded polish, R8/signing/privacy/alignment and physical-device release | Pending S3 |
 | S5 | B08-T01/T02/T03/B11-T01/T02 production Route A AVC with cancellation and staged publication | Pending S4 |
@@ -23,3 +23,7 @@ Rollback S1 as a single commit; no schema changes or dependencies. Do not mark S
 ## S1 fix-up 1 — explicit mip-generation usage
 
 Run [47577847664](https://github.com/smresponsibilities/androidmocks/actions/runs/47577847664) at 510150c passed all five fast workflows but failed StudioIntegrationTest.boundedPhotoDecodeFitAndLiveReplacement:99 on both API26 and API36 (six of seven Studio tests passed on each). Downloaded live-logcat evidence from artifacts 15957173587 and 15957328117 confirms the same precondition at RenderSession.setScreen:640: Texture usage does not have GEN_MIPMAPPABLE set. Pinned Filament [Texture.java](https://github.com/google/filament/blob/v1.81.1/android/filament-android/src/main/java/com/google/android/filament/Texture.java#L547-L550) and [Texture.cpp](https://github.com/google/filament/blob/v1.81.1/filament/src/details/Texture.cpp#L772-L778) confirm the requirement. Add DEFAULT | GEN_MIPMAPPABLE to the imported Studio screen builder only. Preserve marker diagnostic path, mip chain, exact color assertions, ownership checks and all native gates. No test weakening, new dependencies, or unrelated changes. Independent decoded marker CRC passed in both failed native runs. New runtime result pending. One of two allowed S1 fix-ups used.
+
+## S1 gate and S2 candidate
+
+S1 fix-up f1f53ec passed all five fast workflows and both API26/API36 full native jobs in [47579144953](https://github.com/smresponsibilities/androidmocks/actions/runs/47579144953). The original imported-screen regression passed after explicit GEN_MIPMAPPABLE usage. Downloaded and inspected the actual turntable captures on both APIs; rear lighting remains too dark and will be addressed within S4, without changing S1's pass. Exact independent marker CRC and zero-tolerance PTS passed. Physical hardware is not certified. S2 is now the active candidate: see [durable projects and media](S2_DURABLE_PROJECTS.md). No release or new branch.

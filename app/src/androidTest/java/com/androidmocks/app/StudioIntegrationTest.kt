@@ -18,6 +18,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(AndroidJUnit4::class)
 class StudioIntegrationTest {
+    private fun launchProject(): ActivityScenario<MainActivity> {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val intent=android.content.Intent(context,MainActivity::class.java)
+            .putExtra("studio_test_project","test-"+java.util.UUID.randomUUID().toString())
+        return ActivityScenario.launch(intent)
+    }
+
     private fun frame(scenario: ActivityScenario<MainActivity>, after: Long): Long {
         val end = SystemClock.elapsedRealtime() + 15000
         while (SystemClock.elapsedRealtime() < end) {
@@ -62,6 +69,8 @@ class StudioIntegrationTest {
 
     @Test fun boundedPhotoDecodeFitAndLiveReplacement() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val jsonRoot=java.io.File(context.cacheDir,"project-json-"+java.util.UUID.randomUUID())
+        try { checkProjectJson(jsonRoot) } finally { jsonRoot.deleteRecursively() }
         val file = java.io.File.createTempFile("synthetic-photo-", ".png", context.cacheDir)
         val original = Bitmap.createBitmap(240,480,Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(original)
@@ -91,12 +100,35 @@ class StudioIntegrationTest {
                 assertEquals(Color.GREEN,rgb(fitted.width*3/4,fitted.height/4))
                 assertEquals(Color.BLUE,rgb(fitted.width/4,fitted.height*3/4))
                 assertEquals(Color.YELLOW,rgb(fitted.width*3/4,fitted.height*3/4))
-                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                launchProject().use { scenario ->
                     var count = frame(scenario,0)
                     scenario.onActivity {
                         requireNotNull(it.studioViewport).showPhoto(requireNotNull(decoded.copy(Bitmap.Config.ARGB_8888,false)),ScreenFit.COVER)
                     }
                     count = frame(scenario,count)
+                    // Import the actual synthetic PNG through the durable store, not a fake media reference.
+                    val store=ProjectStore.get(context)
+                    val imported=store.importPhotoStream { file.inputStream() }.get(15,TimeUnit.SECONDS)
+                    lateinit var saved: ProjectDocument
+                    scenario.onActivity { activity ->
+                        activity.changeFit(ScreenFit.COVER)
+                        activity.acceptImported(imported)
+                        saved=requireNotNull(activity.activeDocument)
+                        assertEquals("COVER",saved.screenFit)
+                    }
+                    store.flush(saved.projectId).get(15,TimeUnit.SECONDS).getOrThrow()
+                    scenario.recreate()
+                    count=frame(scenario,0)
+                    scenario.onActivity { assertEquals(saved,it.activeDocument) }
+                    val restored=store.decodePhoto(requireNotNull(saved.screenMedia)).get(15,TimeUnit.SECONDS)
+                    try {
+                        assertEquals(decoded.width,restored.width)
+                        assertEquals(decoded.height,restored.height)
+                        assertEquals(Color.RED,restored.getPixel(60,120))
+                        assertEquals(Color.GREEN,restored.getPixel(180,120))
+                        assertEquals(Color.BLUE,restored.getPixel(60,360))
+                        assertEquals(Color.YELLOW,restored.getPixel(180,360))
+                    } finally { restored.recycle() }
                     scenario.onActivity { it.selectDevice(StudioDevice.TABLET) }
                     count = frame(scenario,count)
                     scenario.onActivity {
@@ -125,7 +157,7 @@ class StudioIntegrationTest {
     }
 
     @Test fun transparentStillHasAlphaAndPreservesViewport() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        launchProject().use { scenario ->
             val before = frame(scenario,0)
             val latch = CountDownLatch(1)
             val output = java.util.concurrent.atomic.AtomicReference<Pair<com.androidmocks.model.StillSize,ByteArray>>()
@@ -157,7 +189,7 @@ class StudioIntegrationTest {
     }
 
     @Test fun gradientExportHasColorVariationAndTransparentModeExcludesIt() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        launchProject().use { scenario ->
             val before = frame(scenario,0)
             scenario.onActivity { it.selectBackground(com.androidmocks.model.StudioBackground.GRADIENT_AMBER) }
             frame(scenario,before)
@@ -192,7 +224,7 @@ class StudioIntegrationTest {
     }
 
     @Test fun contactShadowsKeepScreenAndTransparentExportAcrossDeviceReplacement() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        launchProject().use { scenario ->
             var count = frame(scenario,0)
             scenario.onActivity { it.setContactShadows(true) }
             count = frame(scenario,count)
@@ -225,7 +257,7 @@ class StudioIntegrationTest {
     }
 
     @Test fun timelineScrubUsesDisplayedPoseAndDoesNotPolluteUndo() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        launchProject().use { scenario ->
             var count = frame(scenario,0)
             val home = StudioDevice.PHONE.homeRig()
             val hero = com.androidmocks.model.StudioComposition.HERO.rig(StudioDevice.PHONE)
@@ -252,7 +284,7 @@ class StudioIntegrationTest {
     }
 
     @Test fun opticalFocusKeepsTransparentReadbackAndRetainedEngine() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        launchProject().use { scenario ->
             val before = frame(scenario,0)
             scenario.onActivity {
                 it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
@@ -332,7 +364,7 @@ class StudioIntegrationTest {
     }
 
     @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        launchProject().use { scenario ->
             var count = frame(scenario,0)
             captureStudioEvidence("phone-editor.png")
             captureTurntable(scenario,"phone-front.png")

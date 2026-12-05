@@ -96,4 +96,16 @@
     <string name="ratio_landscape">16:9</string>
     <string name="ratio_classic_landscape">4:3</string>
     <string name="ratio_wide_portrait">5:4</string>
+    <string name="project_loading">Opening project…</string>
+    <string name="project_open_failed">Project could not be opened. Your files have not been overwritten.</string>
+    <string name="project_retry">Retry</string>
+    <string name="project_save_failed">Project not saved. Retry before leaving.</string>
+    <string name="project_recovered">Recovered previous project revision.</string>
+    <string name="project_media_missing">Screen image is missing or damaged. Replace or clear it before exporting.</string>
+    <string name="project_list">Projects</string>
+    <string name="project_action_failed">Could not complete project operation. Existing project data was preserved.</string>
+    <string name="project_name">Project ID</string>
+    <string name="project_name_hint">Use letters, numbers, hyphens or underscores.</string>
+    <string name="project_create">Create</string>
+    <string name="project_delete">Delete project</string>
 </resources>

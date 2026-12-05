@@ -1,0 +1,43 @@
+package com.androidmocks.app
+
+import com.androidmocks.model.*
+import org.json.JSONObject
+import org.junit.Assert.*
+import java.io.File
+
+/** Invoke inside existing native Studio integration suite, not a new workflow. */
+internal fun checkProjectJson(root: File) {
+    val storage=ProjectStorage(root,ProjectJson)
+    val imported=storage.ingest("synthetic-test-content".byteInputStream(),100){}
+    imported.use {
+        val media=ProjectMedia(imported.hash,"image/png",100,200,imported.bytes)
+        val base=ProjectDocument.empty("project-1")
+        val rig=StudioDevice.TABLET.homeRig().orbit(165.0,18.0).pan(.02,.03)
+        val motion=MotionTimeline(listOf(MotionKeyframe(StudioDevice.TABLET.homeRig()),MotionKeyframe(rig)))
+        val scene=Scene(device=StudioDevice.TABLET,background=StudioBackground.GRADIENT_MINT,
+            lighting=StudioLighting.EDGE,focus=StudioFocus.SUBTLE,contactShadows=true,motion=motion).withStudioRig(rig)
+        val snapshot=base.edit(scene=scene,screenMedia=media,screenFit="COVER",motionIndex=1)
+        val bytes=ProjectJson.encode(snapshot)
+        assertEquals(snapshot,ProjectJson.decode(bytes))
+        fun reject(edit:(JSONObject)->Unit) {
+            val modified=JSONObject(String(bytes,Charsets.UTF_8)).apply(edit)
+            assertTrue(runCatching { ProjectJson.decode(modified.toString().toByteArray()) }.isFailure)
+        }
+        reject { it.put("revision",1.5) }
+        reject { it.put("screenFit","content://provider") }
+        reject { it.put("device","UNKNOWN") }
+        reject { it.put("unknownField","unrecognized reference") }
+        reject { it.getJSONObject("screenMedia").put("uri","content://provider") }
+        reject { it.put("motionIndex",128) }
+        reject { it.getJSONArray("rig").put(8,0) }
+        val future=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",99)
+        assertEquals(99,(runCatching { ProjectJson.decode(future.toString().toByteArray()) }.exceptionOrNull() as ProjectStorage.FutureSchema).version)
+        storage.save(snapshot)
+        storage.save(snapshot.edit(screenFit="CONTAIN"))
+        File(root,"projects/project-1/project.json").writeText("{broken")
+        val recovered=storage.load("project-1") as ProjectStorage.Loaded.Found
+        assertEquals(snapshot,recovered.value)
+        assertTrue(recovered.recovered)
+        assertTrue(storage.collect(graceMs=0).blocked)
+    }
+}

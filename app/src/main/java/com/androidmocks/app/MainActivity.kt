@@ -1,6 +1,7 @@
 package com.androidmocks.app
 
 import android.os.Bundle
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -55,117 +56,258 @@ class MainActivity : ComponentActivity() {
     private var gestureId = 0L
     private val touch = StudioTouch()
     private val photoWorker = Executors.newSingleThreadExecutor()
-    private var photoTask: java.util.concurrent.Future<*>? = null
     private var photoGeneration = 0L
+    private val projectStore by lazy { ProjectStore.get(applicationContext) }
+    private var document: ProjectDocument? = null
+    private var projectId = "default"
+    private var testProject = false
+    private var projectsOpen by mutableStateOf(false)
+    private var projectsLoading by mutableStateOf(false)
+    private var projectIds by mutableStateOf<List<String>>(emptyList())
+    private var projectActionFailed by mutableStateOf(false)
+    private var projectDelete by mutableStateOf<String?>(null)
+    private var projectName by mutableStateOf("")
+    private var projectLoading by mutableStateOf(true)
+    private var projectOpenFailed by mutableStateOf(false)
+    private var projectSaveFailed by mutableStateOf(false)
+    private var projectRecovered by mutableStateOf(false)
+    private var missingMedia by mutableStateOf(false)
+    internal val activeDocument: ProjectDocument? get() = document
+    private var pendingPreview: Bitmap? = null
     private var hasPhoto by mutableStateOf(false)
     private var importing by mutableStateOf(false)
     private var photoError by mutableStateOf(false)
     private var screenFit by mutableStateOf(ScreenFit.CONTAIN)
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
+        if (uri != null && document != null && !projectLoading) {
             val generation = ++photoGeneration
-            photoTask?.cancel(true)
             importing = true
             photoError = false
-            photoTask = photoWorker.submit {
-                val result = try { PhotoImport.read(applicationContext,uri) }
-                    catch (_: java.io.IOException) { null }
-                    catch (_: RuntimeException) { null }
+            // Do not cancel a Future that may already own a bitmap and a media pin.
+            val future = projectStore.importPhoto(uri)
+            photoWorker.execute {
+                val result = runCatching { future.get() }.getOrNull()
                 runOnUiThread {
-                    if (isDestroyed || generation != photoGeneration) result?.recycle()
+                    if (isDestroyed || generation != photoGeneration) result?.let(projectStore::release)
                     else {
                         importing = false
                         if (result == null) photoError = true
-                        else {
-                            hasPhoto = true
-                            viewport().showPhoto(result,screenFit)
-                        }
-                    }
-                }
-            }
-        }
-    }
-    private val exportWorker = Executors.newSingleThreadExecutor()
-    private val exportHandler = Handler(Looper.getMainLooper())
-    private var exportBusy by mutableStateOf(false)
-    private var exportMessage by mutableIntStateOf(0)
-    private var exportGeneration = 0L
-    private var pendingPng: ByteArray? = null
-    private val saveDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-        val bytes = pendingPng
-        pendingPng = null
-        if (uri == null || bytes == null) {
-            exportBusy = false
-            exportMessage = if (uri == null) 0 else R.string.still_error
-        } else {
-            exportWorker.submit {
-                val ok = runCatching { StillPng.writeDocument(applicationContext,uri,bytes) }.isSuccess
-                runOnUiThread {
-                    if (!isDestroyed) {
-                        exportBusy = false
-                        exportMessage = if (ok) R.string.still_saved else R.string.still_error
+                        else acceptImported(result)
                     }
                 }
             }
         }
     }
 
-    private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int) {
-        if (exportBusy || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
-        pauseMotion()
-        exportBusy = true
-        exportMessage = R.string.still_working
-        val generation = ++exportGeneration
-        val name = "AndroidMocks-${System.currentTimeMillis()}.png"
-        val timeout = Runnable {
-            if (!isDestroyed && generation == exportGeneration && exportBusy) {
-                exportGeneration++
-                exportBusy = false
-                exportMessage = R.string.still_error
+    internal fun acceptImported(result: ProjectStore.ImportedPhoto) {
+        val current = document
+        if (current == null || isDestroyed) { projectStore.release(result); return }
+        val bitmap = result.takeBitmap()
+        val next = current.edit(screenMedia=result.media)
+        document = next
+        hasPhoto = true
+        missingMedia = false
+        photoError = false
+        // Transfer the pin to the serialized save queue before transferring the bitmap.
+        enqueueProject(next,result,immediate=true)
+        viewport().showPhoto(bitmap,screenFit)
+    }
+
+    private fun enqueueProject(value: ProjectDocument, pin: AutoCloseable? = null, immediate: Boolean = false) {
+        projectStore.enqueueSave(value,pin) { result ->
+            runOnUiThread {
+                if (!isDestroyed && document?.revision == value.revision && document?.projectId == value.projectId) {
+                    projectSaveFailed = result.isFailure
+                    if (result.isSuccess) projectRecovered = false
+                }
             }
         }
+        if (immediate) projectStore.flush(value.projectId)
+    }
+
+    private fun saveEditor(immediate: Boolean = false) {
+        val current = document ?: return
+        if (editor.activeGestureId != null || projectLoading) return
+        val next = current.edit(scene=editor.scene,screenFit=screenFit.name,
+            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0))
+        if (next != current) { document = next; enqueueProject(next,immediate=immediate) }
+        else if (immediate) enqueueProject(current,immediate=true)
+    }
+
+    private fun openProject(target: String = projectId, createOnly: Boolean = false) {
+        if (document != null && exportingOrImporting()) return
+        val prior = document
+        if (prior != null) { pauseMotion(); touch.cancel(); saveEditor(immediate=true) }
+        photoGeneration++
+        projectLoading = true
+        projectOpenFailed = false
+        projectActionFailed = false
+        projectsOpen = false
+        val future = projectStore.open(target,prior?.projectId,remember=!testProject,createOnly=createOnly)
+        photoWorker.execute {
+            val result = runCatching { future.get() }.getOrNull()
+            runOnUiThread {
+                if (isDestroyed) { result?.bitmap?.recycle(); return@runOnUiThread }
+                if (result == null) {
+                    projectLoading = false
+                    if (prior == null) projectOpenFailed = true else projectActionFailed = true
+                    return@runOnUiThread
+                }
+                val value = result.document
+                studioViewport?.dispose(); studioViewport = null
+                pendingPreview?.recycle(); pendingPreview = null
+                projectId = value.projectId
+                document = value
+                editor = EditorState.create(value.scene)
+                motionIndex = value.motionIndex
+                motionPreviewUs = null
+                screenFit = ScreenFit.valueOf(value.screenFit)
+                hasPhoto = value.screenMedia != null
+                missingMedia = result.missingMedia
+                photoError = result.missingMedia
+                projectRecovered = result.recovered
+                projectSaveFailed = false
+                status = R.string.fixture_waiting
+                pendingPreview = result.bitmap
+                projectLoading = false
+            }
+        }
+    }
+
+    private fun listProjects() {
+        if (projectLoading || exportingOrImporting()) return
+        projectsOpen = true
+        projectsLoading = true
+        projectActionFailed = false
+        projectName = ""
+        val future = projectStore.listIds()
+        photoWorker.execute {
+            val ids = runCatching { future.get() }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                projectsLoading = false
+                projectActionFailed = ids.isFailure
+                projectIds = ids.getOrDefault(emptyList())
+            }
+        }
+    }
+    private fun exportingOrImporting() = exportBusy || importing
+    private fun deleteProject(id: String) {
+        if (id == projectId || exportingOrImporting() || projectLoading) return
+        projectDelete = null
+        projectsLoading = true
+        val future = projectStore.delete(id)
+        photoWorker.execute {
+            val ok = runCatching { future.get() }.isSuccess
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                projectsLoading = false
+                if(ok) projectIds=projectIds.filterNot { it == id } else projectActionFailed=true
+            }
+        }
+    }
+
+    @Composable private fun ProjectDialogs() {
+        if (projectsOpen) AlertDialog(onDismissRequest={ projectsOpen=false; projectDelete=null },
+            title={ Text(stringResource(R.string.project_list)) },
+            text={ Column(Modifier.heightIn(max=350.dp).verticalScroll(rememberScrollState())) {
+                if (projectsLoading) CircularProgressIndicator()
+                if (projectActionFailed) Text(stringResource(R.string.project_action_failed))
+                for (id in projectIds) Row(verticalAlignment=Alignment.CenterVertically) {
+                    TextButton(onClick={ openProject(id) },enabled=!projectsLoading && id!=projectId,modifier=Modifier.weight(1f)) { Text(id) }
+                    if(id!=projectId) TextButton(onClick={ projectDelete=id },enabled=!projectsLoading) { Text(stringResource(R.string.project_delete)) }
+                }
+                OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
+                    singleLine=true,label={ Text(stringResource(R.string.project_name)) })
+                Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
+            } },confirmButton={ TextButton(onClick={ openProject(projectName,createOnly=true) },
+                enabled=!projectsLoading && projectName.matches(Regex("[A-Za-z0-9_-]{1,64}")) && projectName !in projectIds) {
+                Text(stringResource(R.string.project_create)) } },
+            dismissButton={ TextButton(onClick={projectsOpen=false}) { Text(stringResource(android.R.string.cancel)) } })
+        projectDelete?.let { id -> AlertDialog(onDismissRequest={projectDelete=null},
+            title={Text(stringResource(R.string.project_delete))},text={Text(id)},
+            confirmButton={TextButton(onClick={deleteProject(id)}){Text(stringResource(R.string.project_delete))}},
+            dismissButton={TextButton(onClick={projectDelete=null}){Text(stringResource(android.R.string.cancel))}}) }
+    }
+
+    private var exportHolder = StillExportRetainer()
+    private val exportHandler = Handler(Looper.getMainLooper())
+    private var resumed = false
+    private val exportBusy: Boolean get() { exportHolder.revision; return exportHolder.session.stage != StillExportSession.Stage.IDLE }
+    private val exportMessage: Int get() = exportHolder.message
+    private val saveDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val holder = exportHolder
+        val token = holder.session.generation
+        val bytes = holder.session.documentBytes()
+        if (uri == null || bytes == null) {
+            holder.finish(token,if(uri==null) 0 else R.string.still_error)
+            if(bytes==null && uri!=null) holder.message=R.string.still_error
+        } else {
+            holder.changed()
+            val context = applicationContext
+            val handler = exportHandler
+            holder.worker.execute {
+                val ok=runCatching { StillPng.writeDocument(context,uri,bytes) }.isSuccess
+                handler.post { holder.finish(token,if(ok) R.string.still_saved else R.string.still_error) }
+            }
+        }
+    }
+    private fun launchReadyExport() {
+        val holder=exportHolder
+        if(!resumed || isDestroyed || !holder.session.launchPicker()) return
+        holder.changed()
+        try { saveDocument.launch(holder.session.name) }
+        catch (_: RuntimeException) { holder.finish(holder.session.generation,R.string.still_error) }
+    }
+    private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int) {
+        if (document == null || missingMedia || importing || projectLoading || exportBusy || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
+        pauseMotion()
+        val holder = exportHolder
+        val name = "AndroidMocks-${System.currentTimeMillis()}.png"
+        val token = holder.session.begin(name)
+        holder.message = R.string.still_working
+        holder.changed()
+        val timeout = Runnable {
+            if(holder.session.generation==token && holder.session.stage==StillExportSession.Stage.CAPTURING)
+                holder.finish(token,R.string.still_error)
+        }
+        val handler=exportHandler
+        val context=applicationContext
         val accepted = studioViewport?.captureStill(transparent,longEdge,aspect.size(longEdge)) { size, rgba ->
-            exportHandler.removeCallbacks(timeout)
-            if (!isDestroyed && generation == exportGeneration) exportWorker.submit {
-                val bytes = runCatching { StillPng.encode(size,rgba) }.getOrNull()
-                val gallerySaved = if (bytes != null && gallery && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                    runCatching { StillPng.writeGallery(applicationContext,name,bytes) }.isSuccess else false
-                runOnUiThread {
-                    if (!isDestroyed && generation == exportGeneration) {
-                        if (bytes == null || gallery) {
-                            exportBusy = false
-                            exportMessage = if (gallerySaved) R.string.still_saved else R.string.still_error
-                        } else {
-                            pendingPng = bytes
-                            try { saveDocument.launch(name) }
-                            catch (_: RuntimeException) {
-                                pendingPng = null
-                                exportBusy = false
-                                exportMessage = R.string.still_error
-                            }
-                        }
+            handler.removeCallbacks(timeout)
+            if(holder.session.captured(token)) {
+                holder.changed()
+                holder.worker.execute {
+                    val bytes=runCatching { StillPng.encode(size,rgba) }.getOrNull()
+                    val gallerySaved=if(bytes!=null && gallery && Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q)
+                        runCatching { StillPng.writeGallery(context,name,bytes) }.isSuccess else false
+                    handler.post {
+                        if(bytes==null || gallery) holder.finish(token,if(gallerySaved) R.string.still_saved else R.string.still_error)
+                        else if(holder.session.ready(token,bytes)) holder.changed()
                     }
                 }
             }
         } == true
-        if (accepted) exportHandler.postDelayed(timeout,15000)
-        else {
-            exportBusy = false
-            exportMessage = R.string.still_error
-        }
+        if(accepted) handler.postDelayed(timeout,15000) else holder.finish(token,R.string.still_error)
     }
 
     private fun pickPhoto() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    private fun changeFit(mode: ScreenFit) {
+    internal fun changeFit(mode: ScreenFit) {
         screenFit = mode
         studioViewport?.changeScreenFit(mode)
+        saveEditor()
     }
     private fun clearPhoto() {
         photoGeneration++
-        photoTask?.cancel(true)
         importing = false
         photoError = false
         hasPhoto = false
+        missingMedia = false
+        document?.let { current ->
+            val next = current.edit(screenMedia=null)
+            document = next
+            enqueueProject(next,immediate=true)
+        }
         studioViewport?.showPhoto(null,screenFit)
     }
 
@@ -176,14 +318,48 @@ class MainActivity : ComponentActivity() {
             setContent { MaterialTheme { FoundationScreen(Scene()) { startActivity(Intent(this, FixtureActivity::class.java)) } } }
             return
         }
-        restoreStudio(savedInstanceState)
-        setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground, ::selectLighting, ::selectComposition, ::setContactShadows, ::selectFocus,
+        // Test-only project namespace prevents persisted edits from polluting unrelated native tests.
+        val explicit = if(debug) intent.getStringExtra("studio_test_project") else null
+        testProject = explicit != null
+        @Suppress("DEPRECATION")
+        val retained = lastCustomNonConfigurationInstance as? StillExportRetainer
+        if(retained!=null) { exportHolder.dispose(); exportHolder=retained }
+        // The persisted selection is authoritative for real projects, including a rotation during a switch.
+        val restored = if(testProject) savedInstanceState?.getString("studio.projectId") ?: explicit else null
+        if(restored!=null) { projectId=restored; openProject() }
+        else {
+            val selected=projectStore.selectedId()
+            photoWorker.execute {
+                val id=runCatching { selected.get() }.getOrNull()
+                runOnUiThread {
+                    if(!isDestroyed) {
+                        if(id==null) { projectLoading=false; projectOpenFailed=true }
+                        else { projectId=id; openProject() }
+                    }
+                }
+            }
+        }
+        setContent { MaterialTheme {
+            LaunchedEffect(exportHolder.revision) { launchReadyExport() }
+            ProjectDialogs()
+            if (projectLoading || projectOpenFailed) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
+                        if (projectLoading) { CircularProgressIndicator(); Text(stringResource(R.string.project_loading)) }
+                        else {
+                            Text(stringResource(R.string.project_open_failed))
+                            TextButton(onClick={ openProject() }) { Text(stringResource(R.string.project_retry)) }
+                        }
+                    }
+                }
+            } else StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground, ::selectLighting, ::selectComposition, ::setContactShadows, ::selectFocus,
             ::resetCamera, { zoom(0.85) }, { zoom(1.18) }, ::undo, ::redo,
             hasPhoto, importing, photoError, screenFit, ::pickPhoto, ::clearPhoto, ::changeFit,
             exportBusy, exportMessage, ::exportStill,
             motionPreviewUs, motionPlaying, motionIndex, motionError, ::addMotionPose, ::selectMotionPose,
             ::replaceMotionPose, ::removeMotionPose, ::updateMotionSegment, ::appendMotionPreset,
-            ::scrubMotion, ::toggleMotion, ::exitMotionPreview) } }
+            ::scrubMotion, ::toggleMotion, ::exitMotionPreview,
+            projectSaveFailed, projectRecovered, missingMedia, { saveEditor(immediate=true) }, ::listProjects, projectActionFailed) } }
     }
 
     private fun viewport(): FixtureViewport = studioViewport ?: FixtureViewport(this).apply {
@@ -192,6 +368,7 @@ class MainActivity : ComponentActivity() {
         showStudioScene(displayScene())
         screenStatusListener = { ok -> photoError = !ok }
         changeScreenFit(screenFit)
+        pendingPreview?.let { showPhoto(it,screenFit); pendingPreview = null }
         setActive(started)
         studioViewport = this
     }
@@ -212,6 +389,7 @@ class MainActivity : ComponentActivity() {
             motionIndex = motionIndex.coerceIn(0,(editor.scene.motion?.keyframes?.lastIndex ?: 0))
         }
         studioViewport?.showStudioScene(editor.scene)
+        if (editor.activeGestureId == null) saveEditor()
     }
 
     internal fun addMotionPose() = editMotion {
@@ -324,50 +502,28 @@ class MainActivity : ComponentActivity() {
     private fun currentRig() = editor.scene.studioRig ?: editor.scene.device.homeRig()
     private fun boundedRig(rig: CameraRig) = editor.scene.device.bound(rig)
 
-    private fun restoreStudio(saved: Bundle?) {
-        val data = saved?.getDoubleArray("studio.rig") ?: return
-        if (data.size != 9) return
-        try {
-            val device = StudioDevice.valueOf(saved.getString("studio.device") ?: return)
-            val background = StudioBackground.valueOf(saved.getString("studio.background") ?: return)
-            val rig = CameraRig(Vec3(data[0], data[1], data[2]), Rotation(data[3], data[4], data[5], data[6]),
-                data[7], data[8])
-            val lighting = StudioLighting.valueOf(saved.getString("studio.lighting") ?: StudioLighting.NEUTRAL.name)
-            val motion = saved.getDoubleArray("studio.motion")?.let {
-                runCatching { MotionTimeline.decode(it) }.getOrNull()
-            }
-            editor = EditorState.create(Scene(device = device, background = background, lighting = lighting,
-                contactShadows = saved.getBoolean("studio.contactShadows",false),motion=motion,
-                focus = StudioFocus.valueOf(saved.getString("studio.focus") ?: StudioFocus.OFF.name)).withStudioRig(rig))
-            motionIndex = saved.getInt("studio.motionIndex",0).coerceIn(0,motion?.keyframes?.lastIndex ?: 0)
-        } catch (_: IllegalArgumentException) { /* Invalid saved state retains defaults. */ }
-    }
-
     override fun onSaveInstanceState(outState: Bundle) {
-        val rig = currentRig()
-        val q = rig.orientation
-        outState.putDoubleArray("studio.rig", doubleArrayOf(rig.target.x, rig.target.y, rig.target.z,
-            q.x, q.y, q.z, q.w, rig.distanceMeters, rig.verticalFovDegrees))
-        outState.putString("studio.device", editor.scene.device.name)
-        outState.putString("studio.background", editor.scene.background.name)
-        outState.putString("studio.lighting", editor.scene.lighting.name)
-        outState.putBoolean("studio.contactShadows", editor.scene.contactShadows)
-        outState.putString("studio.focus",editor.scene.focus.name)
-        editor.scene.motion?.let { outState.putDoubleArray("studio.motion",it.encode()) }
-        outState.putInt("studio.motionIndex",motionIndex)
+        touch.cancel()
+        saveEditor(immediate=true)
+        outState.putString("studio.projectId",projectId)
         super.onSaveInstanceState(outState)
     }
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onRetainCustomNonConfigurationInstance(): Any = exportHolder
+    override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
+    override fun onPause() { resumed=false; super.onPause() }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
-    override fun onStop() { pauseMotion(); touch.cancel(); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onStop() { pauseMotion(); touch.cancel(); saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
-        photoTask?.cancel(true)
-        photoWorker.shutdownNow()
-        exportGeneration++
-        exportHandler.removeCallbacksAndMessages(null)
-        pendingPng = null
-        exportWorker.shutdownNow()
+        // Pending imports/restores still own results; let their stale callbacks dispose safely.
+        photoWorker.shutdown()
+        pendingPreview?.recycle(); pendingPreview = null
+        // Native readback belongs to the old viewport; encoded data and publication do not.
+        if(exportHolder.session.cancelCapture()) { exportHolder.message=R.string.still_error; exportHolder.changed() }
+        // Do not remove holder-owned completion callbacks; they target only the retained state.
+        if(!isChangingConfigurations) exportHolder.dispose()
         studioViewport?.dispose(); studioViewport = null
         super.onDestroy()
     }
@@ -435,7 +591,9 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
     motionTime: Long?, motionPlaying: Boolean, motionIndex: Int, motionError: Boolean,
     addPose: () -> Unit, selectPose: (Int) -> Unit, replacePose: () -> Unit, removePose: () -> Unit,
     updateSegment: (Long, Long, MotionEase) -> Unit, appendPreset: (StudioMotionPreset) -> Unit,
-    scrubMotion: (Long) -> Unit, toggleMotion: () -> Unit, exitPreview: () -> Unit) {
+    scrubMotion: (Long) -> Unit, toggleMotion: () -> Unit, exitPreview: () -> Unit,
+    projectSaveFailed: Boolean, projectRecovered: Boolean, missingMedia: Boolean, retrySave: () -> Unit,
+    projects: () -> Unit, projectActionFailed: Boolean) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var transparent by rememberSaveable { mutableStateOf(true) }
     var aspectName by rememberSaveable { mutableStateOf(StillAspect.MATCH.name) }
@@ -445,7 +603,7 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.safeDrawingPadding().fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.studio_title), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick=projects,enabled=!exportBusy && !importing) { Text(stringResource(R.string.project_list)) }
                 Row {
                     TextButton(onClick = { tab = 4 },enabled = !exportBusy) { Text(stringResource(R.string.studio_export)) }
                     TextButton(onClick = undo, enabled = state.canUndo) { Text(stringResource(R.string.studio_undo)) }
@@ -453,6 +611,13 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                 }
             }
             Text(stringResource(status), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
+            if (projectSaveFailed) Row(Modifier.padding(horizontal=12.dp)) {
+                Text(stringResource(R.string.project_save_failed),Modifier.weight(1f))
+                TextButton(onClick=retrySave) { Text(stringResource(R.string.project_retry)) }
+            }
+            if (projectActionFailed) Text(stringResource(R.string.project_action_failed),Modifier.padding(horizontal=12.dp))
+            if (projectRecovered) Text(stringResource(R.string.project_recovered),Modifier.padding(horizontal=12.dp))
+            if (missingMedia) Text(stringResource(R.string.project_media_missing),Modifier.padding(horizontal=12.dp))
             Box(Modifier.fillMaxWidth().weight(1f),contentAlignment = Alignment.Center) {
                 val ratio = aspect.ratio
                 AndroidView(factory = { viewport() },

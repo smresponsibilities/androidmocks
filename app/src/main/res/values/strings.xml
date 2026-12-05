@@ -42,4 +42,15 @@
     <string name="photo_error">Could not open this image. Try a JPEG, PNG or WebP under 50 MiB.</string>
     <string name="photo_contain">Contain</string>
     <string name="photo_cover">Cover</string>
+    <string name="studio_black">Onyx</string>
+    <string name="studio_sage">Sage</string>
+    <string name="studio_sand">Sand</string>
+    <string name="studio_lighting">Studio light</string>
+    <string name="light_neutral">Neutral</string>
+    <string name="light_warm">Warm</string>
+    <string name="light_edge">Edge</string>
+    <string name="pose_front">Front</string>
+    <string name="pose_hero">Hero</string>
+    <string name="pose_side">Oblique</string>
+    <string name="pose_detail">Detail</string>
 </resources>

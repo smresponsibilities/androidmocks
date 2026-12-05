@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -162,7 +163,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         restoreStudio(savedInstanceState)
-        setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground,
+        setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground, ::selectLighting, ::selectComposition,
             ::resetCamera, { zoom(0.85) }, { zoom(1.18) }, ::undo, ::redo,
             hasPhoto, importing, photoError, screenFit, ::pickPhoto, ::clearPhoto, ::changeFit,
             exportBusy, exportMessage, ::exportStill) } }
@@ -188,6 +189,10 @@ class MainActivity : ComponentActivity() {
     }
     private fun selectBackground(background: StudioBackground) =
         dispatch(EditorAction.Edit(editor.scene.copy(background = background)))
+    internal fun selectLighting(lighting: StudioLighting) =
+        dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting)))
+    internal fun selectComposition(preset: StudioComposition) =
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(preset.rig(editor.scene.device))))
     internal fun resetCamera() = dispatch(EditorAction.Edit(editor.scene.withStudioRig(editor.scene.device.homeRig())))
     internal fun undo() = dispatch(EditorAction.Undo)
     internal fun redo() = dispatch(EditorAction.Redo)
@@ -206,7 +211,8 @@ class MainActivity : ComponentActivity() {
             val background = StudioBackground.valueOf(saved.getString("studio.background") ?: return)
             val rig = CameraRig(Vec3(data[0], data[1], data[2]), Rotation(data[3], data[4], data[5], data[6]),
                 data[7], data[8])
-            editor = EditorState.create(Scene(device = device, background = background).withStudioRig(rig))
+            val lighting = StudioLighting.valueOf(saved.getString("studio.lighting") ?: StudioLighting.NEUTRAL.name)
+            editor = EditorState.create(Scene(device = device, background = background, lighting = lighting).withStudioRig(rig))
         } catch (_: IllegalArgumentException) { /* Invalid saved state retains defaults. */ }
     }
 
@@ -217,6 +223,7 @@ class MainActivity : ComponentActivity() {
             q.x, q.y, q.z, q.w, rig.distanceMeters, rig.verticalFovDegrees))
         outState.putString("studio.device", editor.scene.device.name)
         outState.putString("studio.background", editor.scene.background.name)
+        outState.putString("studio.lighting", editor.scene.lighting.name)
         super.onSaveInstanceState(outState)
     }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
@@ -287,6 +294,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun StudioScreen(state: EditorState, status: Int, viewport: () -> FixtureViewport,
     chooseDevice: (StudioDevice) -> Unit, chooseBackground: (StudioBackground) -> Unit,
+    chooseLighting: (StudioLighting) -> Unit, chooseComposition: (StudioComposition) -> Unit,
     reset: () -> Unit, zoomIn: () -> Unit, zoomOut: () -> Unit, undo: () -> Unit, redo: () -> Unit,
     hasPhoto: Boolean, importing: Boolean, photoError: Boolean, fit: ScreenFit,
     pickPhoto: () -> Unit, clearPhoto: () -> Unit, changeFit: (ScreenFit) -> Unit,
@@ -342,14 +350,29 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                             TextButton(onClick = zoomOut) { Text(stringResource(R.string.fixture_zoom_out)) }
                             TextButton(onClick = reset) { Text(stringResource(R.string.fixture_reset)) }
                         }
+                        val compositions = listOf(R.string.pose_front,R.string.pose_hero,R.string.pose_side,R.string.pose_detail)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StudioComposition.entries.forEachIndexed { index, preset ->
+                                OutlinedButton(onClick = { chooseComposition(preset) }) { Text(stringResource(compositions[index])) }
+                            }
+                        }
                         Text(stringResource(R.string.studio_camera_help))
                     }
                     2 -> {
-                        val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue,
+                            R.string.studio_black,R.string.studio_sage,R.string.studio_sand)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StudioBackground.entries.forEachIndexed { i, bg ->
                                 FilterChip(selected = state.scene.background == bg, onClick = { chooseBackground(bg) },
                                     label = { Text(stringResource(labels[i])) })
+                            }
+                        }
+                        Text(stringResource(R.string.studio_lighting),style = MaterialTheme.typography.labelMedium)
+                        val lights = listOf(R.string.light_neutral,R.string.light_warm,R.string.light_edge)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StudioLighting.entries.forEachIndexed { index, light ->
+                                FilterChip(selected = state.scene.lighting == light,onClick = { chooseLighting(light) },
+                                    label = { Text(stringResource(lights[index])) })
                             }
                         }
                     }

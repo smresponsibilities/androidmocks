@@ -38,6 +38,7 @@ import kotlin.math.sin
 import com.androidmocks.model.CameraRig
 import com.androidmocks.model.Scene as EditorScene
 import com.androidmocks.model.StudioBackground
+import com.androidmocks.model.StudioLighting
 import com.androidmocks.model.StudioDevice
 import com.androidmocks.app.NativeSessionLifetime.Slot
 
@@ -82,6 +83,7 @@ internal class FixtureViewport(
                 statusListener?.invoke(R.string.fixture_waiting)
             }
             if (previous?.background != value.background) current?.background(value.background)
+            if (previous?.lighting != value.lighting) current?.lighting(value.lighting)
             requestRender()
         } catch (e: RuntimeException) { fail(e) }
         catch (e: java.io.IOException) { fail(e) }
@@ -213,6 +215,7 @@ internal class FixtureViewport(
                     loadedDevice = editing?.device
                     editing?.let { scene ->
                         it.background(scene.background)
+                        it.lighting(scene.lighting)
                         photo?.let { bitmap -> it.setScreen(screenPixels(bitmap,scene.device,fit)) }
                     }
                     engineOpenCount++
@@ -507,6 +510,16 @@ private class RenderSession private constructor(private val engine: Engine) {
             throw NativeCleanupFailure(Slot.MODEL, failure)
         }
         loadModel(bytes)
+    }
+
+    fun lighting(preset: StudioLighting) {
+        lifetime.requireReady()
+        val manager = engine.lightManager
+        val instance = manager.getInstance(lightEntity)
+        check(instance != 0)
+        manager.setDirection(instance,preset.x,preset.y,preset.z)
+        manager.setColor(instance,preset.red,preset.green,preset.blue)
+        manager.setIntensity(instance,preset.lux)
     }
 
     fun background(color: StudioBackground) {

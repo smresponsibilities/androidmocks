@@ -41,6 +41,7 @@ data class Scene(
     val studioRig: CameraRig? = null,
     val device: StudioDevice = StudioDevice.PHONE,
     val background: StudioBackground = StudioBackground.CHARCOAL,
+    val lighting: StudioLighting = StudioLighting.NEUTRAL,
 ) {
     init { require(durationUs >= 0) }
 }

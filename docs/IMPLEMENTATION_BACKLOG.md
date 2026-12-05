@@ -23,3 +23,5 @@ Each item is open. Dependencies and exit criteria are mandatory. Use issue IDs w
 ## First implementation PR
 
 B01 only: choose compatible dependencies, create minimal Compose screen, pure model types, CI build/lint/unit and emulator launch; do not add fake renderer or assets. B02 then proves actual rendering. Keep spike branches disposable; record failures and decision changes in ADRs. See [roadmap](../ROADMAP.md).
+
+See [reviewed executable master roadmap](MASTER_ROADMAP.md) and its machine-readable ticket ledger for the expanded implementation sequence.

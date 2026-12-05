@@ -11,7 +11,7 @@ android {
     defaultConfig {
         applicationId = "com.androidmocks.app"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "0.0.1-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -29,8 +29,8 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    implementation("com.google.android.filament:filament-android:1.81.0")
-    implementation("com.google.android.filament:gltfio-android:1.81.0")
+    implementation("com.google.android.filament:filament-android:1.81.1")
+    implementation("com.google.android.filament:gltfio-android:1.81.1")
     // Keep Compose unchanged for isolated toolchain comparison.
     //noinspection GradleDependency
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))

@@ -158,11 +158,12 @@ def make_glb(device, segments=12):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir",type=Path,required=True)
+    parser.add_argument("--high-only",action="store_true")
     args=parser.parse_args()
     args.output_dir.mkdir(parents=True,exist_ok=False)
     entries=[]
     for name,device in PRESETS.items():
-        for lod,segments in (("low",4),("medium",12),("high",24)):
+        for lod,segments in ((("high",24),) if args.high_only else (("low",4),("medium",12),("high",24))):
             filename=f"{name}-{lod}.glb"
             data=make_glb(device,segments)
             (args.output_dir/filename).write_bytes(data)

@@ -50,8 +50,8 @@ class EditorState private constructor(
             else next(gesture = Gesture(action.id, scene), lastGestureId = action.id)
         }
         is EditorAction.PreviewCamera -> {
-            if (gesture?.id != action.id || scene.camera == action.camera) this
-            else next(scene = scene.copy(camera = action.camera))
+            if (gesture?.id != action.id || (scene.camera == action.camera && scene.studioRig == action.rig)) this
+            else next(scene = scene.copy(camera = action.camera, studioRig = action.rig))
         }
         is EditorAction.CommitGesture -> {
             if (gesture?.id != action.id) this
@@ -77,7 +77,7 @@ class EditorState private constructor(
 sealed interface EditorAction {
     data class Edit(val scene: Scene) : EditorAction
     data class BeginGesture(val id: Long) : EditorAction
-    data class PreviewCamera(val id: Long, val camera: Camera) : EditorAction
+    data class PreviewCamera(val id: Long, val camera: Camera, val rig: CameraRig? = null) : EditorAction
     data class CommitGesture(val id: Long) : EditorAction
     data class CancelGesture(val id: Long) : EditorAction
     data object Undo : EditorAction

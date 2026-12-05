@@ -27,6 +27,10 @@ import com.google.android.filament.gltfio.UbershaderProvider
 import java.nio.ByteBuffer
 import kotlin.math.cos
 import kotlin.math.sin
+import com.androidmocks.model.CameraRig
+import com.androidmocks.model.Scene as EditorScene
+import com.androidmocks.model.StudioBackground
+import com.androidmocks.model.StudioDevice
 import com.androidmocks.app.NativeSessionLifetime.Slot
 
 /** Main-thread native scene lifetime is bounded by this viewport; swapchains by each surface. */
@@ -34,6 +38,33 @@ internal class FixtureViewport(
     context: Context,
 ) : SurfaceView(context), SurfaceHolder.Callback {
     var statusListener: ((Int) -> Unit)? = null
+    private var studioScene: EditorScene? = null
+    var studioTouch: ((MotionEvent) -> Boolean)? = null
+    private var loadedDevice: StudioDevice? = null
+
+    fun showStudioScene(value: EditorScene) {
+        if (disposed || studioScene == value) return
+        val previous = studioScene
+        studioScene = value
+        try {
+            val current = session
+            if (current != null && loadedDevice != value.device) {
+                current.replaceModel(readModel(value.device))
+                loadedDevice = value.device
+                ready = false
+                statusListener?.invoke(R.string.fixture_waiting)
+            }
+            if (previous?.background != value.background) current?.background(value.background)
+            requestRender()
+        } catch (e: RuntimeException) { fail(e) }
+        catch (e: java.io.IOException) { fail(e) }
+    }
+
+    private fun readModel(device: StudioDevice?): ByteBuffer {
+        val bytes = context.assets.open(device?.assetName ?: "fixture.glb").use { it.readBytes() }
+        require(bytes.size in 1..(if (device == null) 20_000 else 200_000))
+        return ByteBuffer.wrap(bytes)
+    }
     private var session: RenderSession? = null
     internal var engineOpenCount = 0
         private set
@@ -59,7 +90,9 @@ internal class FixtureViewport(
         val current = session
         if (active && !disposed && current != null && current.surfaceBound && w > 0 && h > 0 && redraw.pending) {
             try {
-                current.cameraPose(pose.yaw, pose.pitch, pose.distance, w, h)
+                val editing = studioScene
+                if (editing == null) current.cameraPose(pose.yaw, pose.pitch, pose.distance, w, h)
+                else current.studioCamera(editing.studioRig ?: editing.device.homeRig(), w, h)
                 val accepted = current.render(nanos)
                 val now = SystemClock.elapsedRealtimeNanos()
                 redraw.record(accepted, now)
@@ -121,11 +154,11 @@ internal class FixtureViewport(
             val current = session ?: run {
                 Filament.init()
                 Gltfio.init()
-                // This is a bounded, bundled fixture, never user input.
-                val bytes = context.assets.open("fixture.glb").use { it.readBytes() }
-                require(bytes.size in 1..20_000)
-                RenderSession.open(ByteBuffer.wrap(bytes)).also {
+                val editing = studioScene
+                RenderSession.open(readModel(editing?.device)).also {
                     session = it
+                    loadedDevice = editing?.device
+                    editing?.let { scene -> it.background(scene.background) }
                     engineOpenCount++
                 }
             }
@@ -188,6 +221,7 @@ internal class FixtureViewport(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        studioTouch?.let { return it(event) }
         fun pointer(index: Int) = FixturePointer(
             event.getPointerId(index), event.getX(index), event.getY(index))
         when (event.actionMasked) {
@@ -228,6 +262,7 @@ internal class FixtureViewport(
         active = false
         holder.removeCallback(this)
         statusListener = null
+        studioTouch = null
         release()
     }
 
@@ -249,6 +284,7 @@ internal class FixtureViewport(
         stopFrames()
         val old = session
         session = null
+        loadedDevice = null
         ready = false
         old?.close()
     }
@@ -344,18 +380,57 @@ private class RenderSession private constructor(private val engine: Engine) {
         val loader = lifetime.acquire(Slot.ASSET_LOADER, {
             AssetLoader(engine, provider, EntityManager.get())
         }, AssetLoader::destroy).also { assets = it }
-        val resourceLoader = lifetime.acquire(Slot.RESOURCES, { ResourceLoader(engine) },
+        lifetime.acquire(Slot.RESOURCES, { ResourceLoader(engine) },
             ResourceLoader::destroy).also { resources = it }
-        val asset = lifetime.acquire(Slot.MODEL, {
-            requireNotNull(loader.createAsset(bytes)) { "GLB import failed" }
-        }) {
-            world.removeEntities(it.entities)
-            loader.destroyAsset(it)
+        lifetime.register(Slot.MODEL) {
+            val owned = model
+            model = null
+            if (owned != null) {
+                world.removeEntities(owned.entities)
+                loader.destroyAsset(owned)
+            }
         }
+        loadModel(bytes)
+    }
+
+    private fun loadModel(bytes: ByteBuffer) {
+        val loader = requireNotNull(assets)
+        val resourceLoader = requireNotNull(resources)
+        val world = requireNotNull(scene)
+        val asset = requireNotNull(loader.createAsset(bytes)) { "GLB import failed" }
         model = asset
         resourceLoader.loadResources(asset)
         asset.releaseSourceData()
         world.addEntities(asset.entities)
+    }
+
+    fun replaceModel(bytes: ByteBuffer) {
+        lifetime.requireReady()
+        val previous = requireNotNull(model)
+        model = null
+        try {
+            engine.flushAndWait()
+            requireNotNull(scene).removeEntities(previous.entities)
+            requireNotNull(assets).destroyAsset(previous)
+            engine.flushAndWait()
+        } catch (failure: RuntimeException) {
+            throw NativeCleanupFailure(Slot.MODEL, failure)
+        }
+        loadModel(bytes)
+    }
+
+    fun background(color: StudioBackground) {
+        lifetime.requireReady()
+        sky?.setColor(color.red, color.green, color.blue, 1f)
+    }
+
+    fun studioCamera(rig: CameraRig, width: Int, height: Int) {
+        lifetime.requireReady()
+        val lens = camera ?: return
+        val eye = rig.position
+        val up = rig.up
+        lens.setProjection(rig.verticalFovDegrees, width.toDouble() / height, 0.001, 100.0, Camera.Fov.VERTICAL)
+        lens.lookAt(eye.x, eye.y, eye.z, rig.target.x, rig.target.y, rig.target.z, up.x, up.y, up.z)
     }
 
     fun resize(width: Int, height: Int) {
@@ -387,7 +462,6 @@ private class RenderSession private constructor(private val engine: Engine) {
         lifetime.checkOwner()
         // Remove all externally usable handles before entering native teardown.
         binding.detach()
-        model = null
         resources = null
         assets = null
         materials = null

@@ -38,6 +38,9 @@ data class Scene(
     val canvas: CanvasSize = CanvasSize(1080, 1440),
     val camera: Camera = Camera(),
     val durationUs: Long = 0,
+    val studioRig: CameraRig? = null,
+    val device: StudioDevice = StudioDevice.PHONE,
+    val background: StudioBackground = StudioBackground.CHARCOAL,
 ) {
     init { require(durationUs >= 0) }
 }

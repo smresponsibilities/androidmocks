@@ -28,6 +28,7 @@ data class CameraRig(
     }
 
     val position: Vec3 get() = target + orientation.rotate(Vec3(0.0, 0.0, distanceMeters))
+    val up: Vec3 get() = orientation.rotate(Vec3(0.0, 1.0, 0.0))
 
     /** World-Y yaw followed by local-X pitch. Roll is preserved; poles are traversable. */
     fun orbit(yawDegrees: Double, pitchDegrees: Double): CameraRig {

@@ -80,3 +80,37 @@ androidComponents {
         )
     }
 }
+
+abstract class GenerateStudioAssets @Inject constructor(private val execOperations: ExecOperations) : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val scripts: ConfigurableFileCollection
+    @get:Internal
+    abstract val repository: DirectoryProperty
+    @get:Input
+    abstract val python: Property<String>
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+    @TaskAction
+    fun generate() {
+        val output = outputDirectory.get().asFile
+        if (output.exists()) check(output.deleteRecursively())
+        execOperations.exec {
+            workingDir(repository.get().asFile)
+            commandLine(python.get(), "-m", "scripts.generate_generic_devices", "--high-only", "--output-dir", output.absolutePath)
+        }
+        for (name in listOf("phone", "tablet", "slab")) check(output.resolve("$name-high.glb").length() in 1L..200_000L)
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<GenerateStudioAssets>("generate${variant.name.replaceFirstChar { it.uppercaseChar() }}StudioAssets") {
+            repository.set(rootProject.layout.projectDirectory)
+            scripts.from(rootProject.file("scripts/generate_generic_devices.py"), rootProject.file("scripts/generate_render_fixture.py"))
+            python.set(providers.gradleProperty("fixturePython").orElse(
+                if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "python" else "python3"))
+        }
+        checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(task, GenerateStudioAssets::outputDirectory)
+    }
+}

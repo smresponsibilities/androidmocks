@@ -310,18 +310,7 @@ for name in samples.csv route-a.mp4; do
   adb_cmd exec-out run-as com.androidmocks.app cat "cache/encoder-probe/$name" > "$encoder_dir/$name" || true
 done
 [[ "$encoder_rc" == 0 ]]
-grep -Eq '^OK \(1 test\)
-grep -q 'Status: ok' "$out/after-instrumentation.txt"
-adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
-python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
-# Retain conservative detection on the fresh isolated guest, including native
-# fatal messages that may not have reached the crash buffer yet.
-python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
-kill -0 "$emu_pid"
-adb_cmd shell pidof com.androidmocks.app
-[[ "$studio_failed" == 0 ]]
-echo "PASS: API $api APK installed and launched twice with expected UI"
- "$encoder_dir/instrumentation.txt"
+grep -Eq '^OK \(1 test\)$' "$encoder_dir/instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$encoder_dir/instrumentation.txt"
 test -s "$encoder_dir/route-a.mp4"
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity --ez fixture_diagnostics true | tee "$out/after-instrumentation.txt"

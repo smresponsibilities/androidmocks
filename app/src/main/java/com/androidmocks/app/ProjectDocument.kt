@@ -27,7 +27,7 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
         require(scene.durationUs in 0..MotionTimeline.MAX_DURATION_US)
         require(motionIndex in 0..(scene.motion?.keyframes?.lastIndex ?: 0))
         // Do not clamp legacy camera poses, nor silently discard a timeline on restore.
-        require(scene.motion == null || scene.motion.keyframes.size <= MotionTimeline.MAX_KEYFRAMES)
+        require((scene.motion?.keyframes?.size ?: 0) <= MotionTimeline.MAX_KEYFRAMES)
     }
     val mediaHashes: Set<String> get() = setOfNotNull(screenMedia?.sha256)
 

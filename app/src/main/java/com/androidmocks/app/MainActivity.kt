@@ -587,6 +587,9 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                                 }
                             }
                         }
+                        if (transparent && state.scene.focus != StudioFocus.OFF) {
+                            Text(stringResource(R.string.focus_transparent_export_note),style = MaterialTheme.typography.bodySmall)
+                        }
                         if (exportMessage != 0) Text(stringResource(exportMessage))
                     }
                 }

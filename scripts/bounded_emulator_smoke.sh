@@ -307,7 +307,7 @@ grep -q '^INSTRUMENTATION_CODE: -1' "$asset_dir/instrumentation.txt"
 python3 -m scripts.analyze_retained_asset_stress "$asset_dir" | tee "$asset_dir/report.txt"
 # Experimental encoder route is isolated from all previous tests. Preserve raw evidence.
 adb_cmd shell am force-stop com.androidmocks.app
-adb_cmd shell run-as com.androidmocks.app rm -rf cache/encoder-probe
+adb_cmd shell run-as com.androidmocks.app rm -rf cache/encoder-probe cache/encoder-markers
 encoder_dir="$out/encoder-probe"
 mkdir -p "$encoder_dir"
 encoder_rc=0
@@ -317,11 +317,18 @@ timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
 for name in codec-config.txt samples.csv route-a.mp4; do
   adb_cmd exec-out run-as com.androidmocks.app cat "cache/encoder-probe/$name" > "$encoder_dir/$name" || true
 done
+marker_dir="$out/encoder-markers"
+mkdir -p "$marker_dir"
+for name in codec-config.txt samples.csv route-a.mp4; do
+  adb_cmd exec-out run-as com.androidmocks.app cat "cache/encoder-markers/$name" > "$marker_dir/$name" || true
+done
 adb_cmd logcat -d -v threadtime > "$encoder_dir/codec-logcat.txt" || true
 [[ "$encoder_rc" == 0 ]]
-grep -Eq '^OK \(1 test\)$' "$encoder_dir/instrumentation.txt"
+grep -Eq '^OK \(2 tests\)$' "$encoder_dir/instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$encoder_dir/instrumentation.txt"
 test -s "$encoder_dir/route-a.mp4"
+test -s "$marker_dir/route-a.mp4"
+python3 -m scripts.video_surface_markers "$marker_dir/route-a.mp4" | tee "$marker_dir/decoded-report.json"
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity --ez fixture_diagnostics true | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"

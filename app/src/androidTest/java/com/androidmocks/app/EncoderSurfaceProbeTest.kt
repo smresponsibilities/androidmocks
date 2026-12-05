@@ -26,7 +26,11 @@ import java.util.concurrent.TimeUnit
 /** Isolated diagnostic Route A. No user export or hardware acceleration claim. */
 @RunWith(AndroidJUnit4::class)
 class EncoderSurfaceProbeTest {
-    @Test fun directSwapchainPreservesPresentationTimes() {
+    @Test fun directSwapchainPreservesPresentationTimes() = encode(false)
+
+    @Test fun directSwapchainPreservesRenderedFrameIdentities() = encode(true)
+
+    private fun encode(marked: Boolean) {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val width=320
         val height=320
@@ -51,7 +55,7 @@ class EncoderSurfaceProbeTest {
         // Do not silently change dimensions, profile or rate when unsupported.
         val name=requireNotNull(MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format))
         Log.i("EncoderSurfaceProbe","codec=$name size=${width}x$height fps=$fps")
-        val dir=File(context.cacheDir,"encoder-probe").apply { mkdirs() }
+        val dir=File(context.cacheDir,if (marked) "encoder-markers" else "encoder-probe").apply { mkdirs() }
         val output=File(dir,"route-a.mp4")
         val trace=File(dir,"samples.csv")
         val config=File(dir,"codec-config.txt")
@@ -139,8 +143,11 @@ class EncoderSurfaceProbeTest {
                     val pts=rate.frameTimeUs(i,duration)+originUs
                     // A deliberate stall distinguishes media time from render arrival time.
                     if(i==12L) Thread.sleep(100)
-                    assertTrue("Frame $i rejected",render.renderEncoderProbe(
-                        CameraRig().orbit(i.toDouble(),0.0),width,height,pts*1_000))
+                    val rig=if(marked) {
+                        render.setScreen(EncoderFrameMarker.pixels(i.toInt(),rate.frameTimeUs(i,duration)))
+                        CameraRig(distanceMeters=.25)
+                    } else CameraRig().orbit(i.toDouble(),0.0)
+                    assertTrue("Frame $i rejected",render.renderEncoderProbe(rig,width,height,pts*1_000))
                 }
                 render.detach()
             } finally { render.close() }

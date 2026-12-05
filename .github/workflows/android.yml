@@ -72,14 +72,16 @@ jobs:
       - name: Install emulator runtime and screenshot dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-pil libpulse0
+          sudo apt-get install -y --no-install-recommends python3-pil libpulse0 ffmpeg
           mkdir -p evidence
-          dpkg-query -W python3-pil libpulse0 | tee evidence/host-packages.txt
+          dpkg-query -W python3-pil libpulse0 ffmpeg | tee evidence/host-packages.txt
+          ffmpeg -version | tee evidence/ffmpeg-version.txt
           ldconfig -p | grep -F 'libpulse.so.0'
       - name: Test smoke verifier before emulator
         run: |
           python3 -m unittest discover -s tests -p test_analyze_retained_surface_stress.py -v
           python3 -m unittest discover -s tests -p test_analyze_retained_asset_stress.py -v
+          python3 -m unittest discover -s tests -p test_video_surface_markers.py -v
           bash -n scripts/bounded_emulator_smoke.sh
           /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
       - name: Enable KVM

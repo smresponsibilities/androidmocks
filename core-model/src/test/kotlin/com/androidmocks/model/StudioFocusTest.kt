@@ -20,6 +20,10 @@ class StudioFocusTest {
         assertFalse(StudioFocus.OFF.enabledFor(1080,1920))
         assertFalse(StudioFocus.PORTRAIT.enabledFor(63,256))
         assertTrue(StudioFocus.SUBTLE.enabledFor(64,256))
+        for (mode in StudioFocus.entries) {
+            assertFalse(mode.enabledForStill(1080,1920,true))
+            assertEquals(mode.enabledFor(1080,1920),mode.enabledForStill(1080,1920,false))
+        }
         val original = Scene()
         val changed = original.copy(focus = StudioFocus.PORTRAIT)
         val state = EditorState.create(original).reduce(EditorAction.Edit(changed))

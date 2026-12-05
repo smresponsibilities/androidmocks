@@ -242,25 +242,35 @@ class StudioIntegrationTest {
                 it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
                 it.selectFocus(com.androidmocks.model.StudioFocus.PORTRAIT)
             }
-            // A defocused screen need not satisfy the unblurred four-quadrant threshold.
-            // Readback itself must complete with nonempty visible geometry and clear corners.
-            val latch = CountDownLatch(1)
-            val result = java.util.concurrent.atomic.AtomicReference<ByteArray>()
-            scenario.onActivity { activity ->
-                assertTrue(requireNotNull(activity.studioViewport).captureStill(true,256) { size,rgba ->
-                    try { result.set(StillPng.encode(size,rgba)) }
-                    finally { latch.countDown() }
-                })
+            fun capture(transparent: Boolean): Bitmap {
+                val latch = CountDownLatch(1)
+                val result = java.util.concurrent.atomic.AtomicReference<ByteArray>()
+                scenario.onActivity { activity ->
+                    assertTrue(requireNotNull(activity.studioViewport).captureStill(transparent,256) { size,rgba ->
+                        try { result.set(StillPng.encode(size,rgba)) }
+                        finally { latch.countDown() }
+                    })
+                }
+                assertTrue("Optical PNG readback timed out",latch.await(20,TimeUnit.SECONDS))
+                val bytes=requireNotNull(result.get())
+                return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
             }
-            assertTrue("Depth of field PNG readback timed out",latch.await(20,TimeUnit.SECONDS))
-            val bytes = requireNotNull(result.get())
-            val bitmap = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            val sharp=capture(true)
             try {
-                assertEquals(0,Color.alpha(bitmap.getPixel(2,2)))
-                val pixels = IntArray(bitmap.width*bitmap.height)
-                bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+                for(x in listOf(2,sharp.width-3)) for(y in listOf(2,sharp.height-3))
+                    assertEquals("Transparent corner",0,Color.alpha(sharp.getPixel(x,y)))
+                val pixels=IntArray(sharp.width*sharp.height)
+                sharp.getPixels(pixels,0,sharp.width,0,0,sharp.width,sharp.height)
                 assertTrue(pixels.count { Color.alpha(it)>128 } > 30)
-            } finally { bitmap.recycle() }
+            } finally { sharp.recycle() }
+            val opaque=capture(false)
+            try {
+                for(x in listOf(2,opaque.width-3)) for(y in listOf(2,opaque.height-3))
+                    assertEquals("Opaque corner",255,Color.alpha(opaque.getPixel(x,y)))
+                val pixels=IntArray(opaque.width*opaque.height)
+                opaque.getPixels(pixels,0,opaque.width,0,0,opaque.width,opaque.height)
+                assertTrue("Opaque output must contain visible variation",pixels.toSet().size>30)
+            } finally { opaque.recycle() }
             scenario.onActivity {
                 it.selectFocus(com.androidmocks.model.StudioFocus.OFF)
                 it.resetCamera()

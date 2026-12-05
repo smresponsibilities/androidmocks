@@ -8,6 +8,11 @@ enum class StudioFocus(val cocScale: Float) {
     fun enabledFor(width: Int, height: Int): Boolean =
         this != OFF && minOf(width,height) >= 64
 
+    /** Transparent still export must preserve the matte. Native DOF currently fails
+     * this contract on both tested Android API levels. No alpha reconstruction. */
+    fun enabledForStill(width: Int,height: Int,transparent: Boolean): Boolean =
+        !transparent && enabledFor(width,height)
+
     /** Focus the orbit target. Ensure the thin-lens denominator stays positive even at narrow FOV. */
     fun distanceMeters(rig: CameraRig, focalLengthMeters: Double): Float {
         require(focalLengthMeters.isFinite() && focalLengthMeters > 0.0 && focalLengthMeters <= 10.0)

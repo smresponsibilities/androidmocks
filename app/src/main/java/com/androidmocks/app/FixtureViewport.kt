@@ -669,9 +669,9 @@ internal class RenderSession private constructor(private val engine: Engine) {
     }
 
     /** Keep the existing exposure; vary only the optical circle of confusion scale. */
-    private fun configureFocus(target: View, width: Int, height: Int) {
+    private fun configureFocus(target: View, width: Int, height: Int, transparentStill: Boolean = false) {
         target.setDepthOfFieldOptions(View.DepthOfFieldOptions().apply {
-            enabled = focusMode.enabledFor(width,height)
+            enabled = focusMode.enabledForStill(width,height,transparentStill)
             cocScale = focusMode.cocScale
             foregroundRingCount = 3
             backgroundRingCount = 3
@@ -772,7 +772,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
             offscreen.renderTarget = target
             if (studioSession) {
                 configureViewShadows(offscreen)
-                configureFocus(offscreen,size.width,size.height)
+                configureFocus(offscreen,size.width,size.height,transparent)
             }
             offscreen.blendMode = if (transparent) View.BlendMode.TRANSLUCENT else View.BlendMode.OPAQUE
             // Filament temporal dithering adds noise to RGBA, including alpha. For an

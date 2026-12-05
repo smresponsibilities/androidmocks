@@ -259,6 +259,59 @@ class EnginePipeDiscriminationTest {
         File(dir, "completed.txt").writeText("$mode,${Process.myPid()},6\n")
     }
 
+    /** One display initialization reference, repeated independent never-current pbuffers. */
+    @Test fun stagePbufferHeld() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val dir = File(instrumentation.targetContext.cacheDir, "egl-stages")
+        check(!dir.exists() || dir.deleteRecursively())
+        check(dir.mkdirs())
+        val file = File(dir, "samples.csv")
+        file.writeText("cycle,phase,pid,elapsed_ms,total_fd,emulator_pipe,pipe_goldfish,pipe_goldfish_dprctd,pipe_qemu,task_count,filament_driver,shader_compiler,hwui,binder,probe_worker,other,vanished\n")
+        val started = SystemClock.elapsedRealtime()
+        val baseline = snapshot(file, 0, "baseline", started)
+        val task = FutureTask<Unit> {
+            fun record(cycle: Int, phase: String) {
+                check(snapshot(file, cycle, phase, started) <= baseline + 40)
+                check(SystemClock.elapsedRealtime() - started < 60_000)
+            }
+            val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            eglCheck(display != EGL14.EGL_NO_DISPLAY, "getDisplay")
+            val version = IntArray(2)
+            eglCheck(EGL14.eglInitialize(display, version, 0, version, 1), "initialize")
+            record(0, "held_initialized")
+            eglCheck(EGL14.eglBindAPI(EGL14.EGL_OPENGL_ES_API), "bindAPI")
+            val configs = arrayOfNulls<android.opengl.EGLConfig>(1)
+            val count = IntArray(1)
+            val attrs = intArrayOf(EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_NONE)
+            eglCheck(EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, count, 0) && count[0] == 1, "chooseConfig")
+            val config = checkNotNull(configs[0])
+            record(0, "held_configured")
+            for (cycle in 1..6) {
+                record(cycle, "before")
+                val surface = EGL14.eglCreatePbufferSurface(display, config,
+                    intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+                eglCheck(surface != EGL14.EGL_NO_SURFACE, "createPbufferSurface")
+                record(cycle, "pbuffer_created")
+                eglCheck(EGL14.eglDestroySurface(display, surface), "destroySurface")
+                record(cycle, "pbuffer_destroyed")
+                SystemClock.sleep(500)
+                record(cycle, "settled")
+            }
+            eglCheck(EGL14.eglTerminate(display), "terminate")
+            record(7, "held_terminated")
+        }
+        val thread = Thread(task, "EglProbeWorker")
+        thread.start()
+        thread.join(65_000)
+        check(!thread.isAlive)
+        task.get(1, TimeUnit.SECONDS)
+        SystemClock.sleep(5_000)
+        check(snapshot(file, 7, "tail", started) <= baseline + 40)
+        File(dir, "completed.txt").writeText("pbuffer_held,${Process.myPid()},6\n")
+    }
+
     @Test fun stageDisplay() = stageProbe("display")
     @Test fun stageContext() = stageProbe("context")
     @Test fun stagePbuffer() = stageProbe("pbuffer")

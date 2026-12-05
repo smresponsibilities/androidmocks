@@ -8,6 +8,7 @@ from scripts.parse_meminfo_slope import trend
 
 PHASES = {
     "display": ("before", "initialized", "terminated", "settled"),
+    "pbuffer_held": ("before", "pbuffer_created", "pbuffer_destroyed", "settled"),
     "context": ("before", "initialized", "configured", "context_created", "context_destroyed", "terminated", "settled"),
     "pbuffer": ("before", "initialized", "configured", "pbuffer_created", "pbuffer_destroyed", "terminated", "settled"),
     "full": ("before", "initialized", "configured", "context_created", "pbuffer_created", "current", "unbound",
@@ -20,7 +21,13 @@ def analyze(directory, mode):
     if len(marker) != 3 or marker[0] != mode or not marker[1].isascii() or not marker[1].isdecimal() or int(marker[1]) <= 0 or marker[2] != "6":
         raise ValueError("Invalid completion marker")
     pid = int(marker[1])
-    expected = [(0, "baseline")] + [(c, p) for c in range(1, 7) for p in PHASES[mode]] + [(7, "tail")]
+    expected = [(0, "baseline")]
+    if mode == "pbuffer_held":
+        expected.extend([(0, "held_initialized"), (0, "held_configured")])
+    expected.extend((c, p) for c in range(1, 7) for p in PHASES[mode])
+    if mode == "pbuffer_held":
+        expected.append((7, "held_terminated"))
+    expected.append((7, "tail"))
     rows = []
     with (directory / "samples.csv").open(newline="") as stream:
         reader = csv.reader(stream)

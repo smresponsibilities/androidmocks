@@ -12,7 +12,13 @@ class EglStagesTest(unittest.TestCase):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp)
                 (path / "completed.txt").write_text(f"{mode},42,6\n")
-                sequence = [(0, "baseline")] + [(c, p) for c in range(1, 7) for p in phases] + [(7, "tail")]
+                sequence = [(0, "baseline")]
+                if mode == "pbuffer_held":
+                    sequence.extend([(0, "held_initialized"), (0, "held_configured")])
+                sequence.extend((c, p) for c in range(1, 7) for p in phases)
+                if mode == "pbuffer_held":
+                    sequence.append((7, "held_terminated"))
+                sequence.append((7, "tail"))
                 with (path / "samples.csv").open("w", newline="") as stream:
                     writer = csv.writer(stream)
                     writer.writerow(FIELDS)

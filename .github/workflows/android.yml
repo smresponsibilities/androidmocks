@@ -1,9 +1,7 @@
-name: Android foundation
+name: Pbuffer parity diagnostic
 on:
   push:
-    branches: [audit/b02-egl-stage-attribution]
-  pull_request:
-  workflow_dispatch:
+    branches: [audit/b02-pbuffer-parity]
 permissions:
   contents: read
 concurrency:
@@ -12,11 +10,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        api: [36]
+        api: [26, 36]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -82,7 +80,7 @@ jobs:
           ldconfig -p | grep -F 'libpulse.so.0'
       - name: Test smoke verifier before emulator
         run: |
-          bash -n scripts/bounded_emulator_smoke.sh
+          bash -n scripts/bounded_emulator_smoke.sh scripts/bounded_pbuffer_probe.sh
           /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
       - name: Enable KVM
         run: |
@@ -116,20 +114,12 @@ jobs:
           test -s "$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
           emulator -list-avds | grep -Fx "mocks-ci-$API"
           emulator -accel-check | tee evidence/acceleration.txt
-      - name: Install and launch twice
-        timeout-minutes: 42
+      - name: Raw pbuffer lifecycle parity
+        timeout-minutes: 12
         env:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_GPU: swangle
-        run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-      - name: Report classified FD trends
-        run: |
-          set -euo pipefail
-          python3 -m scripts.analyze_fd_classes evidence/telemetry | tee evidence/telemetry/fd-class-analysis.txt
-      - name: Report device descriptor subtypes and surface control
-        run: |
-          set -euo pipefail
-          python3 -m scripts.analyze_device_fd evidence/telemetry | tee evidence/telemetry/device-fd-analysis.txt
+        run: bash scripts/bounded_pbuffer_probe.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Record selected Filament runtime dependencies
         if: always() && steps.compile.outcome == 'success'
         run: |

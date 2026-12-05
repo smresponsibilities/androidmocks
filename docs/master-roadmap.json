@@ -639,7 +639,7 @@
         "B08-T01-S05"
       ],
       "implementation": "Test direct swapchain timestamps vs proven EGL/shared context or buffer interop; CPU reference. Verify APIs/fences; no presumed deterministic bridge.",
-      "verification": "VFX01/02 decoded identity and PTS under stalls, route-specific failure evidence; ADR only after real hardware. New upstream encoder input surface frame timestamps crash report; Route A must be gated, Route B candidate requires validation. Prior encoder timestamp report fixed in exact v1.81.1 source, upstream PR10832 merged and reporter confirms; Route A conditional hardware/PTS test and Route B fallback, no production export certification.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.",
+      "verification": "VFX01/02 decoded identity and PTS under stalls, route-specific failure evidence; ADR only after real hardware. New upstream encoder input surface frame timestamps crash report; Route A must be gated, Route B candidate requires validation. Prior encoder timestamp report fixed in exact v1.81.1 source, upstream PR10832 merged and reporter confirms; Route A conditional hardware/PTS test and Route B fallback, no production export certification.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.\nNative 47567675378 API36 direct surface 30-frame exact PTS pass, API26 configure failed before rendering. Legacy profile+level correction pending; independent decoded marker, physical and 1080p remain open.",
       "owner": "agent + physical device owner",
       "evidence": [
         "https://github.com/google/filament/issues/10698",
@@ -648,7 +648,8 @@
         "https://github.com/smresponsibilities/androidmocks/commit/55e63ed1ecfbb3077e102d9752d9a6223373cf69",
         "https://github.com/smresponsibilities/androidmocks/commit/71e84cdf5aa03a8661ce58138d6435f98517608c",
         "https://github.com/smresponsibilities/androidmocks/commit/6b07b64df8eab73d2380453c7131ef3d8d3258a5",
-        "https://github.com/google/filament/pull/10832"
+        "https://github.com/google/filament/pull/10832",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47567675378"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -663,9 +664,11 @@
         "B08-T02-S03"
       ],
       "implementation": "Checked arithmetic, parity against Python; decode markers and independently demux PTS; validate associations and B-frame reordering, not sort away invalid samples.",
-      "verification": "1000 cross-language vectors, 300 frame roundtrip each rate, explicit measured timescale tolerance.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.",
+      "verification": "1000 cross-language vectors, 300 frame roundtrip each rate, explicit measured timescale tolerance.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.\nNative 47567675378 API36 direct surface 30-frame exact PTS pass, API26 configure failed before rendering. Legacy profile+level correction pending; independent decoded marker, physical and 1080p remain open.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47567675378"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2165,9 +2168,11 @@
         "B08-T01-S01"
       ],
       "implementation": "Surface codec capability, concurrent drain, EOS and output format, cancellation.",
-      "verification": "Backpressure/fault tests and raw PTS trace.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.",
+      "verification": "Backpressure/fault tests and raw PTS trace.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.\nNative 47567675378 API36 direct surface 30-frame exact PTS pass, API26 configure failed before rendering. Legacy profile+level correction pending; independent decoded marker, physical and 1080p remain open.",
       "owner": "agent + physical device owner",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47567675378"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2180,9 +2185,11 @@
         "B08-T01-S02"
       ],
       "implementation": "Separate monotonic render time from media PTS; test presentation time semantics and stalls.",
-      "verification": "VFX01/02 actual decoded markers and PTS.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.",
+      "verification": "VFX01/02 actual decoded markers and PTS.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.\nNative 47567675378 API36 direct surface 30-frame exact PTS pass, API26 configure failed before rendering. Legacy profile+level correction pending; independent decoded marker, physical and 1080p remain open.",
       "owner": "agent + physical device owner",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47567675378"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2250,14 +2257,16 @@
       "parent": "B08-T02",
       "title": "Measured container timescale",
       "priority": "P0",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B08-T02-S02"
       ],
       "implementation": "Parse actual MP4 timescale, derive tolerance from observed quantization.",
-      "verification": "No arbitrary tolerance expansion.",
+      "verification": "No arbitrary tolerance expansion.\nNative 47567675378 API36 direct surface 30-frame exact PTS pass, API26 configure failed before rendering. Legacy profile+level correction pending; independent decoded marker, physical and 1080p remain open.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47567675378"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2509,16 +2518,18 @@
       "parent": "B11-T01",
       "title": "Codec capability negotiation",
       "priority": "P0",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B08-T03",
         "B09-T03",
         "B10-T01"
       ],
       "implementation": "Actual size/rate/alignment/profile; optional CodecDB only after artifact evidence.\n2026-12-06 parity refinement: 1080p30 H264 baseline; expose 60fps/2K/4K only after actual size/rate/crop and encoder test. HEVC alpha not assumed on Android.",
-      "verification": "No silent downgrade.\nAdditional acceptance: Probe and execute codec; unsupported capability hidden or explained; no silent downgrade.",
+      "verification": "No silent downgrade.\nAdditional acceptance: Probe and execute codec; unsupported capability hidden or explained; no silent downgrade.\nNative 47567675378 API36 direct surface 30-frame exact PTS pass, API26 configure failed before rendering. Legacy profile+level correction pending; independent decoded marker, physical and 1080p remain open.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47567675378"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {

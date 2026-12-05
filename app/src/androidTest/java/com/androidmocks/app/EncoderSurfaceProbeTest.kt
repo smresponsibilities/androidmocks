@@ -42,7 +42,11 @@ class EncoderSurfaceProbeTest {
             setInteger(MediaFormat.KEY_FRAME_RATE,fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
             setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
-            if (Build.VERSION.SDK_INT>=29) setInteger(MediaFormat.KEY_MAX_B_FRAMES,0)
+            // Legacy OMX ACodec requires a level whenever profile is explicit.
+            // 320x320 @30 uses 400 macroblocks/frame, 12,000/s, 2 Mbps;
+            // AVC Level 2.1 admits 792/frame, 19,800/s and 4 Mbps.
+            if (Build.VERSION.SDK_INT<29) setInteger(MediaFormat.KEY_LEVEL,MediaCodecInfo.CodecProfileLevel.AVCLevel21)
+            else setInteger(MediaFormat.KEY_MAX_B_FRAMES,0)
         }
         // Do not silently change dimensions, profile or rate when unsupported.
         val name=requireNotNull(MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format))
@@ -50,13 +54,24 @@ class EncoderSurfaceProbeTest {
         val dir=File(context.cacheDir,"encoder-probe").apply { mkdirs() }
         val output=File(dir,"route-a.mp4")
         val trace=File(dir,"samples.csv")
+        val config=File(dir,"codec-config.txt")
+        config.writeText("sdk=${Build.VERSION.SDK_INT}\ncodec=$name\nformat=$format\n")
+        val caps=MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.first { it.name==name }
+            .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        config.appendText("profiles=${caps.profileLevels.joinToString { "${it.profile}:${it.level}" }}\n")
         if(output.exists()) check(output.delete())
         val codec=MediaCodec.createByCodecName(name)
         var codecStarted=false
         var input: android.view.Surface?=null
         val worker=Executors.newSingleThreadExecutor()
         try {
-            codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
+            try {
+                codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
+                config.appendText("configure=success\n")
+            } catch (e: MediaCodec.CodecException) {
+                config.appendText("configure=failed code=${e.errorCode} diagnostic=${e.diagnosticInfo} transient=${e.isTransient} recoverable=${e.isRecoverable}\n")
+                throw e
+            }
             val surface=codec.createInputSurface().also { input=it }
             codec.start()
             codecStarted=true

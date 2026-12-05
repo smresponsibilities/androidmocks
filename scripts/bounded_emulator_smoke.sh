@@ -306,9 +306,10 @@ encoder_rc=0
 timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.EncoderSurfaceProbeTest \
   com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$encoder_dir/instrumentation.txt" || encoder_rc=$?
-for name in samples.csv route-a.mp4; do
+for name in codec-config.txt samples.csv route-a.mp4; do
   adb_cmd exec-out run-as com.androidmocks.app cat "cache/encoder-probe/$name" > "$encoder_dir/$name" || true
 done
+adb_cmd logcat -d -v threadtime > "$encoder_dir/codec-logcat.txt" || true
 [[ "$encoder_rc" == 0 ]]
 grep -Eq '^OK \(1 test\)$' "$encoder_dir/instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$encoder_dir/instrumentation.txt"

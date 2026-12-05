@@ -1,20 +1,20 @@
-name: B01 canonical selected artifact audit
+name: B01 canonical metadata audit
 on:
   push:
-    branches: [audit/b01-canonical-artifact-review]
+    branches: [audit/b01-canonical-metadata-review]
 permissions:
   contents: read
   actions: read
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Test canonical verification and advisory attribution
-        run: python3 -m unittest discover -s tests -p test_audit_canonical_artifacts.py -v
+      - name: Test strict metadata inventory and canonical verification
+        run: python3 -m unittest discover -s tests -p 'test_audit_canonical_*.py' -v
       - name: Download exact completed CI evidence
         env:
           GH_TOKEN: ${{ github.token }}
@@ -22,12 +22,12 @@ jobs:
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15905820876/zip" > "$RUNNER_TEMP/b01-source.zip"
           echo "2b797d58c34278b6a09bb934a04dab75d3757187abb18ff3f5c76e3313c7ab42  $RUNNER_TEMP/b01-source.zip" | sha256sum -c -
-      - name: Compare selected artifact bytes from canonical repositories
-        run: python3 scripts/audit_canonical_artifacts.py "$RUNNER_TEMP/b01-source.zip" evidence
+      - name: Compare all generated POM and module metadata checksums
+        run: python3 -m scripts.audit_canonical_metadata "$RUNNER_TEMP/b01-source.zip" evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: b01-canonical-selected-artifact-review
+          name: b01-canonical-metadata-review
           path: evidence/
           if-no-files-found: warn
           retention-days: 7

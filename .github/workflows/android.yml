@@ -1,7 +1,7 @@
-name: Strict lint migration preflight
+name: Strict lint migration runtime
 on:
   push:
-    branches: [audit/b02-lint-migration]
+    branches: [audit/b02-migration-runtime]
 permissions:
   contents: read
 concurrency:
@@ -10,11 +10,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        api: [36]
+        api: [26, 36, 37]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -76,7 +76,12 @@ jobs:
             url="https://repo.maven.apache.org/maven2/com/google/android/filament/$module/$version/$module-$version.aar"
             temp="$(mktemp)"
             curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 "$url" -o "$temp"
-            expected="$(sha256sum "$temp" | cut -d' ' -f1)"
+            case "$module" in
+              filament-android) expected=74f727ea9afc1114c114886f17271f6ae1cc9b47311eb8705bd48357ce3ed3b8 ;;
+              gltfio-android) expected=09b076f36f0248f6471e04611a928550e8aef42c55d5f5ab0fb258e8cc522ac9 ;;
+              *) exit 1 ;;
+            esac
+            printf '%s  %s\n' "$expected" "$temp" | sha256sum -c -
             printf '%s  %s-%s.aar (canonical Central)\n' "$expected" "$module" "$version" | tee -a evidence/filament-aar-sha256.txt
             mapfile -t resolved < <(find "$GRADLE_USER_HOME/caches/modules-2/files-2.1/com.google.android.filament/$module/$version" -type f -name "$module-$version.aar")
             test "${#resolved[@]}" -ge 1
@@ -111,6 +116,79 @@ jobs:
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-release.txt
+      - name: Install emulator runtime and screenshot dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil libpulse0
+          mkdir -p evidence
+          dpkg-query -W python3-pil libpulse0 | tee evidence/host-packages.txt
+          ldconfig -p | grep -F 'libpulse.so.0'
+      - name: Test smoke verifier before emulator
+        run: |
+          bash -n scripts/bounded_emulator_smoke.sh
+          /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
+      - name: Enable KVM
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle --timeout=20
+            for attempt in {1..10}; do
+              if test -c /dev/kvm; then
+                sudo chmod 0666 /dev/kvm
+                if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+              fi
+              sleep 2
+            done
+            id
+            ls -l /dev/kvm || true
+            test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+          } 2>&1 | tee evidence/kvm.txt
+      - name: Emulator image and explicit AVD directory
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sdkmanager --list > evidence/sdkmanager-list.txt
+          image="system-images;android-$API;google_apis;x86_64"
+          if [[ "$API" == 37 ]]; then
+            # Select a real stable package listed by the SDK manager, not a preview codename.
+            if ! awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt; then
+              image="system-images;android-37.0;google_apis;x86_64"
+            fi
+            awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt
+          fi
+          printf '%s\n' "$image" | tee evidence/system-image-package.txt
+          sdkmanager "emulator" "$image"
+          echo no | avdmanager create avd --force --name "mocks-ci-$API" --path "$ANDROID_AVD_HOME/mocks-ci-$API.avd" --package "$image"
+          if [[ "$API" == 37 ]]; then
+            config="$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
+            sed -i '/^hw.ramSize[[:space:]]*=/d' "$config"
+            echo 'hw.ramSize=4096' >> "$config"
+          fi
+          ls -la "$ANDROID_AVD_HOME"
+          test -s "$ANDROID_AVD_HOME/mocks-ci-$API.ini"
+          test -s "$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
+          emulator -list-avds | grep -Fx "mocks-ci-$API"
+          emulator -accel-check | tee evidence/acceleration.txt
+      - name: Install and launch twice
+        timeout-minutes: 30
+        env:
+          API: ${{ matrix.api }}
+          MOCKS_EMULATOR_GPU: swangle
+        run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      - name: Report classified FD trends
+        run: |
+          set -euo pipefail
+          python3 -m scripts.analyze_fd_classes evidence/telemetry | tee evidence/telemetry/fd-class-analysis.txt
+      - name: Report device descriptor subtypes and surface control
+        run: |
+          set -euo pipefail
+          python3 -m scripts.analyze_device_fd evidence/telemetry | tee evidence/telemetry/device-fd-analysis.txt
       - name: Record selected Filament runtime dependencies
         if: always() && steps.compile.outcome == 'success'
         run: |

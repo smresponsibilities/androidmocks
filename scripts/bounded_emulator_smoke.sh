@@ -56,7 +56,9 @@ adb_cmd shell getprop ro.build.fingerprint > "$out/fingerprint.txt"
 adb -s "$serial" logcat -v threadtime > "$out/live-logcat.txt" 2>&1 &
 log_pid=$!
 adb_cmd shell input keyevent 82
-adb_cmd install "$apk" | tee "$out/install.txt"
+adb_cmd shell cmd package list packages android > "$out/package-readiness.txt"
+grep -q '^package:android' "$out/package-readiness.txt"
+adb_cmd install "$apk" 2>&1 | tee "$out/install.txt"
 grep -q '^Success' "$out/install.txt"
 # Fresh, isolated AVD: read the crash buffer rather than requiring a
 # clear operation on the main log buffer (fails on API 26).
@@ -140,7 +142,7 @@ for attempt in 1 2; do
   python3 scripts/fixture_smoke.py crashes "$out/crashes-after-$attempt.txt"
 done
 # Independent surface-buffer observation, after the unchanged display smoke.
-adb_cmd install -t "$test_apk" | tee "$out/install-test.txt"
+adb_cmd install -t "$test_apk" 2>&1 | tee "$out/install-test.txt"
 grep -q '^Success' "$out/install-test.txt"
 # Clear only the pilot cache before this fresh instrumentation run.
 adb_cmd shell run-as com.androidmocks.app rm -rf cache/fixture-telemetry

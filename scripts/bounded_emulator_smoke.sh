@@ -229,6 +229,29 @@ for spec in engine:engine eglReused:egl_reused eglJoined:egl_joined eglRelease:e
   kill -0 "$emu_pid"
 done
 [[ "$probe_failed" == 0 ]]
+# Stage probes are additive, fresh process per mode. Preserve partial rows on failure.
+stage_failed=0
+for spec in stageDisplay:display stageContext:context stagePbuffer:pbuffer stageFull:full; do
+  method="${spec%%:*}"
+  mode="${spec#*:}"
+  dest="$out/egl-stages/$mode"
+  mkdir -p "$dest"
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell run-as com.androidmocks.app rm -rf cache/egl-stages
+  rc=0
+  timeout -k 5s 90s adb -s "$serial" shell am instrument -w -r \
+    -e class "com.androidmocks.app.EnginePipeDiscriminationTest#$method" \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$dest/instrumentation.txt" || rc=$?
+  if [[ "$rc" != 0 ]]; then adb_cmd shell am force-stop com.androidmocks.app; fi
+  for name in samples.csv completed.txt; do
+    if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/egl-stages/$name" > "$dest/$name"; then stage_failed=1; fi
+  done
+  if [[ "$rc" != 0 ]] || ! grep -Eq '^OK \(1 test\)' "$dest/instrumentation.txt" ||
+    ! grep -q '^INSTRUMENTATION_CODE: -1' "$dest/instrumentation.txt"; then stage_failed=1; fi
+  if ! python3 -m scripts.analyze_egl_stages "$dest" "$mode" | tee "$dest/analysis.txt"; then stage_failed=1; fi
+  kill -0 "$emu_pid"
+done
+[[ "$stage_failed" == 0 ]]
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"

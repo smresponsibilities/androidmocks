@@ -179,6 +179,91 @@ class EnginePipeDiscriminationTest {
         File(directory, "completed.txt").writeText("$mode,${Process.myPid()},$cycles\n")
     }
 
+    /** Fresh process per mode; one reused owner worker and checked EGL ownership. */
+    private fun stageProbe(mode: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val dir = File(instrumentation.targetContext.cacheDir, "egl-stages")
+        check(!dir.exists() || dir.deleteRecursively())
+        check(dir.mkdirs())
+        val file = File(dir, "samples.csv")
+        file.writeText("cycle,phase,pid,elapsed_ms,total_fd,emulator_pipe,pipe_goldfish,pipe_goldfish_dprctd,pipe_qemu,task_count,filament_driver,shader_compiler,hwui,binder,probe_worker,other,vanished\n")
+        val started = SystemClock.elapsedRealtime()
+        val baseline = snapshot(file, 0, "baseline", started)
+        val task = FutureTask<Unit> {
+            fun record(cycle: Int, phase: String) {
+                check(snapshot(file, cycle, phase, started) <= baseline + 40)
+                check(SystemClock.elapsedRealtime() - started < 60_000)
+            }
+            for (cycle in 1..6) {
+                record(cycle, "before")
+                val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+                eglCheck(display != EGL14.EGL_NO_DISPLAY, "getDisplay")
+                val version = IntArray(2)
+                eglCheck(EGL14.eglInitialize(display, version, 0, version, 1), "initialize")
+                record(cycle, "initialized")
+                if (mode != "display") {
+                    eglCheck(EGL14.eglBindAPI(EGL14.EGL_OPENGL_ES_API), "bindAPI")
+                    val configs = arrayOfNulls<android.opengl.EGLConfig>(1)
+                    val count = IntArray(1)
+                    val attrs = intArrayOf(EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                        EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+                        EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+                        EGL14.EGL_NONE)
+                    eglCheck(EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, count, 0) && count[0] == 1, "chooseConfig")
+                    val config = checkNotNull(configs[0])
+                    record(cycle, "configured")
+                    val context = if (mode in setOf("context", "full")) {
+                        EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT,
+                            intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0).also {
+                            eglCheck(it != EGL14.EGL_NO_CONTEXT, "createContext")
+                            record(cycle, "context_created")
+                        }
+                    } else EGL14.EGL_NO_CONTEXT
+                    val surface = if (mode in setOf("pbuffer", "full")) {
+                        EGL14.eglCreatePbufferSurface(display, config,
+                            intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0).also {
+                            eglCheck(it != EGL14.EGL_NO_SURFACE, "createPbufferSurface")
+                            record(cycle, "pbuffer_created")
+                        }
+                    } else EGL14.EGL_NO_SURFACE
+                    if (mode == "full") {
+                        eglCheck(EGL14.eglMakeCurrent(display, surface, surface, context), "makeCurrent")
+                        GLES20.glFinish()
+                        check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
+                        record(cycle, "current")
+                        eglCheck(EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT), "unbind")
+                        record(cycle, "unbound")
+                    }
+                    if (surface != EGL14.EGL_NO_SURFACE) {
+                        eglCheck(EGL14.eglDestroySurface(display, surface), "destroySurface")
+                        record(cycle, "pbuffer_destroyed")
+                    }
+                    if (context != EGL14.EGL_NO_CONTEXT) {
+                        eglCheck(EGL14.eglDestroyContext(display, context), "destroyContext")
+                        record(cycle, "context_destroyed")
+                    }
+                }
+                eglCheck(EGL14.eglTerminate(display), "terminate")
+                record(cycle, "terminated")
+                SystemClock.sleep(500)
+                record(cycle, "settled")
+            }
+        }
+        val thread = Thread(task, "EglProbeWorker")
+        thread.start()
+        thread.join(65_000)
+        check(!thread.isAlive)
+        task.get(1, TimeUnit.SECONDS)
+        SystemClock.sleep(5_000)
+        check(snapshot(file, 7, "tail", started) <= baseline + 40)
+        File(dir, "completed.txt").writeText("$mode,${Process.myPid()},6\n")
+    }
+
+    @Test fun stageDisplay() = stageProbe("display")
+    @Test fun stageContext() = stageProbe("context")
+    @Test fun stagePbuffer() = stageProbe("pbuffer")
+    @Test fun stageFull() = stageProbe("full")
+
     @Test fun engine() = runProbe("engine", 6)
     @Test fun eglReused() = runProbe("egl_reused", 10)
     @Test fun eglJoined() = runProbe("egl_joined", 10)

@@ -1,7 +1,7 @@
 name: Android foundation
 on:
   push:
-    branches: [audit/b02-native-stage-isolation]
+    branches: [audit/b02-egl-stage-attribution]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -12,7 +12,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -117,7 +117,7 @@ jobs:
           emulator -list-avds | grep -Fx "mocks-ci-$API"
           emulator -accel-check | tee evidence/acceleration.txt
       - name: Install and launch twice
-        timeout-minutes: 32
+        timeout-minutes: 42
         env:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_GPU: swangle

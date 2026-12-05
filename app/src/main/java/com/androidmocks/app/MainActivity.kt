@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         restoreStudio(savedInstanceState)
-        setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground, ::selectLighting, ::selectComposition, ::setContactShadows,
+        setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground, ::selectLighting, ::selectComposition, ::setContactShadows, ::selectFocus,
             ::resetCamera, { zoom(0.85) }, { zoom(1.18) }, ::undo, ::redo,
             hasPhoto, importing, photoError, screenFit, ::pickPhoto, ::clearPhoto, ::changeFit,
             exportBusy, exportMessage, ::exportStill,
@@ -317,6 +317,8 @@ class MainActivity : ComponentActivity() {
         dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting)))
     internal fun setContactShadows(enabled: Boolean) =
         dispatch(EditorAction.Edit(editor.scene.copy(contactShadows = enabled)))
+    internal fun selectFocus(focus: StudioFocus) =
+        dispatch(EditorAction.Edit(editor.scene.copy(focus = focus)))
     internal fun selectComposition(preset: StudioComposition) =
         dispatch(EditorAction.Edit(editor.scene.withStudioRig(preset.rig(editor.scene.device))))
     internal fun resetCamera() = dispatch(EditorAction.Edit(editor.scene.withStudioRig(editor.scene.device.homeRig())))
@@ -342,7 +344,8 @@ class MainActivity : ComponentActivity() {
                 runCatching { MotionTimeline.decode(it) }.getOrNull()
             }
             editor = EditorState.create(Scene(device = device, background = background, lighting = lighting,
-                contactShadows = saved.getBoolean("studio.contactShadows",false),motion=motion).withStudioRig(rig))
+                contactShadows = saved.getBoolean("studio.contactShadows",false),motion=motion,
+                focus = StudioFocus.valueOf(saved.getString("studio.focus") ?: StudioFocus.OFF.name)).withStudioRig(rig))
             motionIndex = saved.getInt("studio.motionIndex",0).coerceIn(0,motion?.keyframes?.lastIndex ?: 0)
         } catch (_: IllegalArgumentException) { /* Invalid saved state retains defaults. */ }
     }
@@ -356,6 +359,7 @@ class MainActivity : ComponentActivity() {
         outState.putString("studio.background", editor.scene.background.name)
         outState.putString("studio.lighting", editor.scene.lighting.name)
         outState.putBoolean("studio.contactShadows", editor.scene.contactShadows)
+        outState.putString("studio.focus",editor.scene.focus.name)
         editor.scene.motion?.let { outState.putDoubleArray("studio.motion",it.encode()) }
         outState.putInt("studio.motionIndex",motionIndex)
         super.onSaveInstanceState(outState)
@@ -431,7 +435,7 @@ class MainActivity : ComponentActivity() {
 private fun StudioScreen(state: EditorState, status: Int, viewport: () -> FixtureViewport,
     chooseDevice: (StudioDevice) -> Unit, chooseBackground: (StudioBackground) -> Unit,
     chooseLighting: (StudioLighting) -> Unit, chooseComposition: (StudioComposition) -> Unit,
-    setContactShadows: (Boolean) -> Unit,
+    setContactShadows: (Boolean) -> Unit, chooseFocus: (StudioFocus) -> Unit,
     reset: () -> Unit, zoomIn: () -> Unit, zoomOut: () -> Unit, undo: () -> Unit, redo: () -> Unit,
     hasPhoto: Boolean, importing: Boolean, photoError: Boolean, fit: ScreenFit,
     pickPhoto: () -> Unit, clearPhoto: () -> Unit, changeFit: (ScreenFit) -> Unit,
@@ -505,6 +509,14 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                             }
                         }
                         Text(stringResource(R.string.studio_camera_help))
+                        Text(stringResource(R.string.studio_focus),style = MaterialTheme.typography.labelMedium)
+                        val focusLabels = listOf(R.string.focus_off,R.string.focus_subtle,R.string.focus_portrait)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StudioFocus.entries.forEachIndexed { i, mode ->
+                                FilterChip(selected = state.scene.focus == mode,onClick = { chooseFocus(mode) },
+                                    label = { Text(stringResource(focusLabels[i])) })
+                            }
+                        }
                     }
                     2 -> {
                         val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue,

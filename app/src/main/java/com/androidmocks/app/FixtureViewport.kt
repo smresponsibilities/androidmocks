@@ -40,6 +40,7 @@ import com.androidmocks.model.CameraRig
 import com.androidmocks.model.Scene as EditorScene
 import com.androidmocks.model.StudioBackground
 import com.androidmocks.model.StudioLighting
+import com.androidmocks.model.StudioFocus
 import com.androidmocks.model.StudioDevice
 import com.androidmocks.app.NativeSessionLifetime.Slot
 
@@ -87,6 +88,7 @@ internal class FixtureViewport(
             if (previous?.background != value.background) current?.background(value.background)
             if (previous?.lighting != value.lighting) current?.lighting(value.lighting)
             if (previous?.contactShadows != value.contactShadows) current?.contactShadows(value.contactShadows)
+            if (previous?.focus != value.focus) current?.focus(value.focus)
             requestRender()
         } catch (e: RuntimeException) { fail(e) }
         catch (e: java.io.IOException) { fail(e) }
@@ -225,6 +227,7 @@ internal class FixtureViewport(
                         it.background(scene.background)
                         it.lighting(scene.lighting)
                         it.contactShadows(scene.contactShadows)
+                        it.focus(scene.focus)
                         photo?.let { bitmap -> it.setScreen(screenPixels(bitmap,scene.device,fit)) }
                     }
                     engineOpenCount++
@@ -391,6 +394,9 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var gradientActive = false
     private var studioSession = false
     private var contactShadowsEnabled = false
+    private var focusMode = StudioFocus.OFF
+    private var previewWidth = 0
+    private var previewHeight = 0
     private val lifetime = NativeSessionLifetime().apply {
         register(Slot.ENGINE) { engine.destroy() }
         register(Slot.SYNCHRONIZE) { engine.flushAndWait() }
@@ -654,6 +660,27 @@ internal class RenderSession private constructor(private val engine: Engine) {
         view?.setVisibleLayers(GradientBackdrop.LAYER,if (gradientActive) GradientBackdrop.LAYER else 0)
     }
 
+    fun focus(mode: StudioFocus) {
+        lifetime.requireReady()
+        check(studioSession)
+        if (focusMode == mode) return
+        focusMode = mode
+        view?.let { configureFocus(it,previewWidth,previewHeight) }
+    }
+
+    /** Keep the existing exposure; vary only the optical circle of confusion scale. */
+    private fun configureFocus(target: View, width: Int, height: Int) {
+        target.setDepthOfFieldOptions(View.DepthOfFieldOptions().apply {
+            enabled = focusMode.enabledFor(width,height)
+            cocScale = focusMode.cocScale
+            foregroundRingCount = 3
+            backgroundRingCount = 3
+            fastGatherRingCount = 3
+            maxForegroundCOC = 24
+            maxBackgroundCOC = 24
+        })
+    }
+
     fun studioCamera(rig: CameraRig, width: Int, height: Int) {
         lifetime.requireReady()
         val lens = camera ?: return
@@ -661,6 +688,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val up = rig.up
         lens.setProjection(rig.verticalFovDegrees, width.toDouble() / height, 0.001, 100.0, Camera.Fov.VERTICAL)
         lens.lookAt(eye.x, eye.y, eye.z, rig.target.x, rig.target.y, rig.target.z, up.x, up.y, up.z)
+        if (focusMode != StudioFocus.OFF) lens.setFocusDistance(focusMode.distanceMeters(rig,lens.focalLength))
         if (gradientActive) backdrop?.let {
             val manager = engine.transformManager
             manager.setTransform(manager.getInstance(it.root),GradientBackdrop.transform(rig,width,height))
@@ -670,6 +698,9 @@ internal class RenderSession private constructor(private val engine: Engine) {
     fun resize(width: Int, height: Int) {
         lifetime.requireReady()
         view?.viewport = Viewport(0, 0, width, height)
+        previewWidth = width
+        previewHeight = height
+        if (studioSession && focusMode != StudioFocus.OFF) view?.let { configureFocus(it,width,height) }
     }
 
     fun cameraPose(yaw: Double, pitch: Double, distance: Double, width: Int, height: Int) {
@@ -739,7 +770,10 @@ internal class RenderSession private constructor(private val engine: Engine) {
             offscreen.camera = lens
             offscreen.viewport = Viewport(0,0,size.width,size.height)
             offscreen.renderTarget = target
-            if (studioSession) configureViewShadows(offscreen)
+            if (studioSession) {
+                configureViewShadows(offscreen)
+                configureFocus(offscreen,size.width,size.height)
+            }
             offscreen.blendMode = if (transparent) View.BlendMode.TRANSLUCENT else View.BlendMode.OPAQUE
             // Filament temporal dithering adds noise to RGBA, including alpha. For an
             // exported matte retain exact zero and full coverage; do not clamp real edges.

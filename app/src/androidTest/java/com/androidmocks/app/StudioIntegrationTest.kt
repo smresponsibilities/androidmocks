@@ -235,6 +235,41 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun opticalFocusKeepsTransparentReadbackAndRetainedEngine() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val before = frame(scenario,0)
+            scenario.onActivity {
+                it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
+                it.selectFocus(com.androidmocks.model.StudioFocus.PORTRAIT)
+            }
+            // A defocused screen need not satisfy the unblurred four-quadrant threshold.
+            // Readback itself must complete with nonempty visible geometry and clear corners.
+            val latch = CountDownLatch(1)
+            val result = java.util.concurrent.atomic.AtomicReference<ByteArray>()
+            scenario.onActivity { activity ->
+                assertTrue(requireNotNull(activity.studioViewport).captureStill(true,256) { size,rgba ->
+                    try { result.set(StillPng.encode(size,rgba)) }
+                    finally { latch.countDown() }
+                })
+            }
+            assertTrue("Depth of field PNG readback timed out",latch.await(20,TimeUnit.SECONDS))
+            val bytes = requireNotNull(result.get())
+            val bitmap = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            try {
+                assertEquals(0,Color.alpha(bitmap.getPixel(2,2)))
+                val pixels = IntArray(bitmap.width*bitmap.height)
+                bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+                assertTrue(pixels.count { Color.alpha(it)>128 } > 30)
+            } finally { bitmap.recycle() }
+            scenario.onActivity {
+                it.selectFocus(com.androidmocks.model.StudioFocus.OFF)
+                it.resetCamera()
+            }
+            frame(scenario,before)
+            scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
+        }
+    }
+
     @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var count = frame(scenario,0)

@@ -72,6 +72,10 @@
     <string name="gradient_mint">Mint gradient</string>
     <string name="studio_lighting">Studio light</string>
     <string name="studio_contact_shadows">Device contact shadows</string>
+    <string name="studio_focus">Depth of field</string>
+    <string name="focus_off">Off</string>
+    <string name="focus_subtle">Subtle</string>
+    <string name="focus_portrait">Portrait</string>
     <string name="studio_contact_shadows_help">Soft self-shadowing around device details. Does not add a floor shadow.</string>
     <string name="light_neutral">Neutral</string>
     <string name="light_warm">Warm</string>

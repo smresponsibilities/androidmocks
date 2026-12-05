@@ -43,6 +43,7 @@ data class Scene(
     val background: StudioBackground = StudioBackground.CHARCOAL,
     val lighting: StudioLighting = StudioLighting.NEUTRAL,
     val contactShadows: Boolean = false,
+    val focus: StudioFocus = StudioFocus.OFF,
     val motion: MotionTimeline? = null,
 ) {
     init { require(durationUs >= 0) }

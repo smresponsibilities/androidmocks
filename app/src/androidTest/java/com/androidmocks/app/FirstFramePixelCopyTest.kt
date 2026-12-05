@@ -160,6 +160,45 @@ class FirstFramePixelCopyTest {
         }
     }
 
+    @Test fun retainsEngineAcrossThreeRealSurfaceReplacements() {
+        ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+            val original = verifyBuffer(scenario, 1)
+            var last = awaitIdle(scenario, 0)
+            val viewport = original.view as FixtureViewport
+            scenario.onActivity {
+                assertEquals(1, viewport.engineOpenCount)
+                assertEquals(1, viewport.surfaceAttachCount)
+            }
+            repeat(3) { cycle ->
+                scenario.onActivity { viewport.visibility = View.GONE }
+                val deadline = SystemClock.elapsedRealtime() + 15_000
+                var detached = false
+                while (!detached && SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity {
+                        detached = !viewport.surfaceBound && !viewport.holder.surface.isValid
+                        if (detached) {
+                            assertTrue(!viewport.redrawPending)
+                            assertEquals(last, viewport.submittedFrameCount)
+                        }
+                    }
+                    if (!detached) SystemClock.sleep(100)
+                }
+                assertTrue("Surface destruction not observed", detached)
+                scenario.onActivity { viewport.visibility = View.VISIBLE }
+                val next = verifyBuffer(scenario, cycle + 2) {
+                    it in original.span * 0.95..original.span * 1.05
+                }
+                assertTrue(next.view === viewport)
+                last = awaitIdle(scenario, last)
+                scenario.onActivity {
+                    assertEquals(1, viewport.engineOpenCount)
+                    assertEquals(cycle + 2, viewport.surfaceAttachCount)
+                    assertTrue(viewport.surfaceBound)
+                }
+            }
+        }
+    }
+
     private fun awaitIdle(scenario: ActivityScenario<FixtureActivity>, after: Long): Long {
         val deadline = SystemClock.elapsedRealtime() + 15_000
         while (SystemClock.elapsedRealtime() < deadline) {

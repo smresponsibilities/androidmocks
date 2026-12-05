@@ -29,12 +29,17 @@ import kotlin.math.cos
 import kotlin.math.sin
 import com.androidmocks.app.NativeSessionLifetime.Slot
 
-/** All native resources are confined to the main thread and to one surface lifetime. */
+/** Main-thread native scene lifetime is bounded by this viewport; swapchains by each surface. */
 internal class FixtureViewport(
     context: Context,
 ) : SurfaceView(context), SurfaceHolder.Callback {
     var statusListener: ((Int) -> Unit)? = null
     private var session: RenderSession? = null
+    internal var engineOpenCount = 0
+        private set
+    internal var surfaceAttachCount = 0
+        private set
+    internal val surfaceBound: Boolean get() = session?.surfaceBound == true
     private var active = false
     private var disposed = false
     private var ready = false
@@ -52,7 +57,7 @@ internal class FixtureViewport(
     private val frameCallback = Choreographer.FrameCallback { nanos ->
         scheduled = false
         val current = session
-        if (active && !disposed && current != null && w > 0 && h > 0 && redraw.pending) {
+        if (active && !disposed && current != null && current.surfaceBound && w > 0 && h > 0 && redraw.pending) {
             try {
                 current.cameraPose(pose.yaw, pose.pitch, pose.distance, w, h)
                 val accepted = current.render(nanos)
@@ -96,7 +101,7 @@ internal class FixtureViewport(
     }
 
     private fun schedule() {
-        if (!scheduled && redraw.pending && active && !disposed && session != null && w > 0 && h > 0) {
+        if (!scheduled && redraw.pending && active && !disposed && surfaceBound && w > 0 && h > 0) {
             scheduled = true
             choreographer.postFrameCallback(frameCallback)
         }
@@ -110,15 +115,22 @@ internal class FixtureViewport(
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (disposed) return
-        release()
         statusListener?.invoke(R.string.fixture_waiting)
         try {
-            Filament.init()
-            Gltfio.init()
-            // This is a bounded, bundled fixture, never user input.
-            val bytes = context.assets.open("fixture.glb").use { it.readBytes() }
-            require(bytes.size in 1..20_000)
-            session = RenderSession.open(holder.surface, ByteBuffer.wrap(bytes))
+            check(!surfaceBound) { "Duplicate surface creation" }
+            val current = session ?: run {
+                Filament.init()
+                Gltfio.init()
+                // This is a bounded, bundled fixture, never user input.
+                val bytes = context.assets.open("fixture.glb").use { it.readBytes() }
+                require(bytes.size in 1..20_000)
+                RenderSession.open(ByteBuffer.wrap(bytes)).also {
+                    session = it
+                    engineOpenCount++
+                }
+            }
+            current.attach(holder.surface)
+            surfaceAttachCount++
             requestRender()
         } catch (e: RuntimeException) {
             fail(e)
@@ -146,9 +158,13 @@ internal class FixtureViewport(
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        release()
+        drag.cancel()
+        stopFrames()
+        ready = false
         w = 0
         h = 0
+        session?.detach()
+        statusListener?.invoke(R.string.fixture_waiting)
     }
 
     private fun applyPose(value: FixturePose) {
@@ -240,7 +256,7 @@ internal class FixtureViewport(
     private companion object { const val TAG = "AndroidMocksFixture" }
 }
 
-/** Owns exactly one engine, native surface and asset. Close only on the owner thread. */
+/** Owns one engine and scene plus a replaceable surface lease. Owner thread only. */
 private class RenderSession private constructor(private val engine: Engine) {
     private var renderer: Renderer? = null
     private var scene: Scene? = null
@@ -248,7 +264,19 @@ private class RenderSession private constructor(private val engine: Engine) {
     private var camera: Camera? = null
     private var cameraEntity = 0
     private var lightEntity = 0
-    private var swap: SwapChain? = null
+    private val binding = SurfaceLease<SwapChain>(engine::destroySwapChain, engine::flushAndWait)
+    val surfaceBound: Boolean get() = binding.bound
+
+    fun attach(surface: Surface) {
+        lifetime.requireReady()
+        check(surface.isValid)
+        binding.attach { engine.createSwapChain(surface) }
+    }
+
+    fun detach() {
+        lifetime.requireReady()
+        binding.detach()
+    }
     private var sky: Skybox? = null
     private var materials: UbershaderProvider? = null
     private var assets: AssetLoader? = null
@@ -260,10 +288,10 @@ private class RenderSession private constructor(private val engine: Engine) {
     }
 
     companion object {
-        fun open(surface: Surface, bytes: ByteBuffer): RenderSession {
+        fun open(bytes: ByteBuffer): RenderSession {
             val owner = RenderSession(Engine.create(Engine.Backend.OPENGL))
             try {
-                owner.initialize(surface, bytes)
+                owner.initialize(bytes)
                 owner.lifetime.ready()
                 return owner
             } catch (failure: RuntimeException) {
@@ -279,7 +307,7 @@ private class RenderSession private constructor(private val engine: Engine) {
         }
     }
 
-    private fun initialize(surface: Surface, bytes: ByteBuffer) {
+    private fun initialize(bytes: ByteBuffer) {
         renderer = lifetime.acquire(Slot.RENDERER, { engine.createRenderer() }, engine::destroyRenderer)
         val world = lifetime.acquire(Slot.SCENE, { engine.createScene() }, engine::destroyScene)
             .also { scene = it }
@@ -328,8 +356,6 @@ private class RenderSession private constructor(private val engine: Engine) {
         resourceLoader.loadResources(asset)
         asset.releaseSourceData()
         world.addEntities(asset.entities)
-        swap = lifetime.acquire(Slot.SWAP_CHAIN, { engine.createSwapChain(surface) },
-            engine::destroySwapChain)
     }
 
     fun resize(width: Int, height: Int) {
@@ -349,7 +375,7 @@ private class RenderSession private constructor(private val engine: Engine) {
 
     fun render(nanos: Long): Boolean {
         lifetime.requireReady()
-        val target = swap ?: return false
+        val target = binding.current ?: return false
         val draw = renderer ?: return false
         val renderView = view ?: return false
         if (!draw.beginFrame(target, nanos)) return false
@@ -360,7 +386,7 @@ private class RenderSession private constructor(private val engine: Engine) {
     fun close() {
         lifetime.checkOwner()
         // Remove all externally usable handles before entering native teardown.
-        swap = null
+        binding.detach()
         model = null
         resources = null
         assets = null

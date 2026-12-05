@@ -1,0 +1,39 @@
+name: B06 original procedural device validation
+on:
+  push:
+    branches: [audit/b06-procedural-devices]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Geometry and existing fixture tests
+        run: |
+          python3 -m unittest discover -s tests -p test_generic_devices.py -v
+          python3 -m unittest discover -s tests -p test_render_fixture.py -v
+      - name: Generate twice and compare
+        run: |
+          python3 -m scripts.generate_generic_devices --output-dir "$RUNNER_TEMP/devices-a"
+          python3 -m scripts.generate_generic_devices --output-dir "$RUNNER_TEMP/devices-b"
+          diff -r "$RUNNER_TEMP/devices-a" "$RUNNER_TEMP/devices-b"
+      - name: Install existing integrity-pinned validator
+        working-directory: tools/gltf-validation
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Validate every candidate GLB
+        run: |
+          set -euo pipefail
+          for model in "$RUNNER_TEMP"/devices-a/*.glb; do
+            node tools/gltf-validation/validate.cjs "$model"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: b06-generic-device-candidates
+          path: ${{ runner.temp }}/devices-a/
+          if-no-files-found: error
+          retention-days: 7

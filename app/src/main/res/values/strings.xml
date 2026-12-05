@@ -53,4 +53,15 @@
     <string name="pose_hero">Hero</string>
     <string name="pose_side">Oblique</string>
     <string name="pose_detail">Detail</string>
+    <string name="still_aspect">Aspect ratio</string>
+    <string name="still_match">Match preview</string>
+    <string name="still_resolution">Maximum long edge</string>
+    <string name="still_edge">%1$d px</string>
+    <string name="ratio_square">1:1</string>
+    <string name="ratio_portrait">4:5</string>
+    <string name="ratio_classic">3:4</string>
+    <string name="ratio_story">9:16</string>
+    <string name="ratio_landscape">16:9</string>
+    <string name="ratio_classic_landscape">4:3</string>
+    <string name="ratio_wide_portrait">5:4</string>
 </resources>

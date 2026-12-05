@@ -97,12 +97,14 @@ internal class FixtureViewport(
     private var stillPending = false
 
     /** One readback at a time; GPU submission and restoration stay on the engine owner thread. */
-    internal fun captureStill(transparent: Boolean, longEdge: Int = 1440,
+    internal fun captureStill(transparent: Boolean, longEdge: Int = 1440, exact: StillSize? = null,
         callback: (StillSize, ByteBuffer) -> Unit): Boolean {
         val current = session ?: return false
         val editing = studioScene ?: return false
         if (!active || disposed || !ready || !surfaceBound || stillPending || w <= 0 || h <= 0) return false
-        val size = StillSize.fromViewport(w,h,longEdge)
+        val size = exact ?: StillSize.fromViewport(w,h,longEdge)
+        // A selection can precede SurfaceHolder resize; refuse mismatched framing rather than crop.
+        if (exact != null && kotlin.math.abs(w.toDouble()/h - size.width.toDouble()/size.height) > 0.02) return false
         stillPending = true
         try {
             current.captureStill(editing.studioRig ?: editing.device.homeRig(), w,h,size,transparent) { buffer ->

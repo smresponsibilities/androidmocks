@@ -20,6 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -94,7 +96,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun exportStill(transparent: Boolean, gallery: Boolean) {
+    private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int) {
         if (exportBusy || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
         exportBusy = true
         exportMessage = R.string.still_working
@@ -107,7 +109,7 @@ class MainActivity : ComponentActivity() {
                 exportMessage = R.string.still_error
             }
         }
-        val accepted = studioViewport?.captureStill(transparent) { size, rgba ->
+        val accepted = studioViewport?.captureStill(transparent,longEdge,aspect.size(longEdge)) { size, rgba ->
             exportHandler.removeCallbacks(timeout)
             if (!isDestroyed && generation == exportGeneration) exportWorker.submit {
                 val bytes = runCatching { StillPng.encode(size,rgba) }.getOrNull()
@@ -298,9 +300,12 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
     reset: () -> Unit, zoomIn: () -> Unit, zoomOut: () -> Unit, undo: () -> Unit, redo: () -> Unit,
     hasPhoto: Boolean, importing: Boolean, photoError: Boolean, fit: ScreenFit,
     pickPhoto: () -> Unit, clearPhoto: () -> Unit, changeFit: (ScreenFit) -> Unit,
-    exportBusy: Boolean, exportMessage: Int, exportStill: (Boolean, Boolean) -> Unit) {
+    exportBusy: Boolean, exportMessage: Int, exportStill: (Boolean, Boolean, StillAspect, Int) -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
-    var transparent by remember { mutableStateOf(true) }
+    var transparent by rememberSaveable { mutableStateOf(true) }
+    var aspectName by rememberSaveable { mutableStateOf(StillAspect.MATCH.name) }
+    val aspect = StillAspect.valueOf(aspectName)
+    var longEdge by rememberSaveable { mutableIntStateOf(1440) }
     val tabs = listOf(R.string.studio_device, R.string.studio_camera, R.string.studio_background, R.string.studio_export)
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.safeDrawingPadding().fillMaxSize()) {
@@ -312,7 +317,11 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                 }
             }
             Text(stringResource(status), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-            AndroidView(factory = { viewport() }, modifier = Modifier.fillMaxWidth().weight(1f))
+            Box(Modifier.fillMaxWidth().weight(1f),contentAlignment = Alignment.Center) {
+                val ratio = aspect.ratio
+                AndroidView(factory = { viewport() },
+                    modifier = if (ratio == null) Modifier.fillMaxSize() else Modifier.aspectRatio(ratio))
+            }
             TabRow(selectedTabIndex = tab) {
                 tabs.forEachIndexed { index, label ->
                     Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(label), maxLines = 1) })
@@ -377,6 +386,24 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                         }
                     }
                     else -> {
+                        Text(stringResource(R.string.still_aspect),style = MaterialTheme.typography.labelMedium)
+                        val ratios = listOf(R.string.still_match,R.string.ratio_square,R.string.ratio_portrait,
+                            R.string.ratio_classic,R.string.ratio_story,R.string.ratio_landscape,
+                            R.string.ratio_classic_landscape,R.string.ratio_wide_portrait)
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StillAspect.entries.forEachIndexed { index, candidate ->
+                                FilterChip(selected = aspect == candidate,enabled = !exportBusy,
+                                    onClick = { aspectName = candidate.name },label = { Text(stringResource(ratios[index])) })
+                            }
+                        }
+                        Text(stringResource(R.string.still_resolution),style = MaterialTheme.typography.labelMedium)
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (edge in listOf(1080,1440,2048)) FilterChip(selected = longEdge == edge,
+                                enabled = !exportBusy,onClick = { longEdge = edge },
+                                label = { Text(stringResource(R.string.still_edge,edge)) })
+                        }
+                        val exact = aspect.size(longEdge)
+                        if (exact != null) Text(stringResource(R.string.canvas_dimensions,exact.width,exact.height))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = transparent, onClick = { transparent = true },
                                 label = { Text(stringResource(R.string.still_transparent)) })
@@ -384,12 +411,12 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                                 label = { Text(stringResource(R.string.still_background)) })
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = { exportStill(transparent,false) },
+                            Button(onClick = { exportStill(transparent,false,aspect,longEdge) },
                                 enabled = !exportBusy && status == R.string.fixture_ready) {
                                 Text(stringResource(R.string.still_save))
                             }
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                TextButton(onClick = { exportStill(transparent,true) },
+                                TextButton(onClick = { exportStill(transparent,true,aspect,longEdge) },
                                     enabled = !exportBusy && status == R.string.fixture_ready) {
                                     Text(stringResource(R.string.still_gallery))
                                 }

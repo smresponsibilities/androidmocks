@@ -485,12 +485,13 @@
         "B05-T02-S03"
       ],
       "implementation": "Unit quaternion, target and projection, pan/dolly/orbit, dynamic clipping from scene bounds; validate extreme aspect and finite values.",
-      "verification": "T02, pole passage, reset and projection landmarks. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge.",
+      "verification": "T02, pole passage, reset and projection landmarks. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge. Camera rig240e489 run47536337448 job145724524569 SUCCESS; archive15939645958 independently SHA256 3e71f270750e91c7e1caced3b809c4cca03b0977a65ed52d1d3da0d1f890f7e5, actual JUnit XML CameraRigTest7/7, EditorStateTest6/6, SceneTest9/9; zero failures/errors/skips. Pure Kotlin preparation only, no native/UI integration, automatic framing or physical certification.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/240e4891aeb6f759f2882a6656dfb84e4d910833",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448",
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337475"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337475",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448/artifacts/15939645958"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -522,9 +523,13 @@
         "B06-T01-S04"
       ],
       "implementation": "Parametric rounded geometry, separate named slots, original generic phone/tablet/slab, topology/UV/LOD and visual quality.",
-      "verification": "Deterministic bytes, Khronos validation, winding/normal/dimensions, front/rear/oblique views.",
+      "verification": "Deterministic bytes, Khronos validation, winding/normal/dimensions, front/rear/oblique views. B06 original geometry preparation feea496b4bb8fcc3d179fe3860c9f29908870dd9 independent child of green4e5138e, runs [{\"id\":47536893481,\"name\":\"B06 original procedural device validation\",\"status\":\"completed\",\"conclusion\":\"success\"},{\"id\":47536893389,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Closed bevelled rounded phone/tablet/slab with analytic unit normals and independent unlit rounded screen, three tessellation levels (4/12/24), nine deterministic embedded GLBs, SHA256 candidate manifest, five new topology/winding/UV/dimension/budget tests, previous fixture untouched. Existing integrity-pinned Khronos validator checks all nine with zero warning/error required. No native turntable, visual approval, glass/depth proof, camera details or foldable implementation. B02-T05 integration dependency remains blocked on hardware and rendered asset coverage. No production change or merge. Current formal ledger6 verified-done,7 partial,2 blocked,127 open; isolated passing editor code does not promote dependency-gated tickets.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/feea496b4bb8fcc3d179fe3860c9f29908870dd9",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536893481",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536893389"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -1781,12 +1786,13 @@
         "B05-T01"
       ],
       "implementation": "Verify local/world multiplication convention, orbit/pan/dolly; finite normalized rotation.",
-      "verification": "Projection and pole tests. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge.",
+      "verification": "Projection and pole tests. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge. Camera rig240e489 run47536337448 job145724524569 SUCCESS; archive15939645958 independently SHA256 3e71f270750e91c7e1caced3b809c4cca03b0977a65ed52d1d3da0d1f890f7e5, actual JUnit XML CameraRigTest7/7, EditorStateTest6/6, SceneTest9/9; zero failures/errors/skips. Pure Kotlin preparation only, no native/UI integration, automatic framing or physical certification.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/240e4891aeb6f759f2882a6656dfb84e4d910833",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448",
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337475"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337475",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448/artifacts/15939645958"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -1800,12 +1806,13 @@
         "B05-T02-S01"
       ],
       "implementation": "Compute bounds in camera space, not just distance; verify extreme cases.",
-      "verification": "No clipping in supported framing. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge.",
+      "verification": "No clipping in supported framing. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge. Camera rig240e489 run47536337448 job145724524569 SUCCESS; archive15939645958 independently SHA256 3e71f270750e91c7e1caced3b809c4cca03b0977a65ed52d1d3da0d1f890f7e5, actual JUnit XML CameraRigTest7/7, EditorStateTest6/6, SceneTest9/9; zero failures/errors/skips. Pure Kotlin preparation only, no native/UI integration, automatic framing or physical certification.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/240e4891aeb6f759f2882a6656dfb84e4d910833",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448",
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337475"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337475",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448/artifacts/15939645958"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -1819,12 +1826,13 @@
         "B05-T02-S02"
       ],
       "implementation": "Exact reset, rotation equivalence and extreme inputs.",
-      "verification": "T02 JVM tests. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge.",
+      "verification": "T02 JVM tests. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge. Camera rig240e489 run47536337448 job145724524569 SUCCESS; archive15939645958 independently SHA256 3e71f270750e91c7e1caced3b809c4cca03b0977a65ed52d1d3da0d1f890f7e5, actual JUnit XML CameraRigTest7/7, EditorStateTest6/6, SceneTest9/9; zero failures/errors/skips. Pure Kotlin preparation only, no native/UI integration, automatic framing or physical certification.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/240e4891aeb6f759f2882a6656dfb84e4d910833",
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448",
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337475"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337475",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536337448/artifacts/15939645958"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -1869,9 +1877,13 @@
         "B02-T05"
       ],
       "implementation": "Rounded geometry and material slots, smooth normals and no copied CAD.",
-      "verification": "Determinism and topology.",
+      "verification": "Determinism and topology. B06 original geometry preparation feea496b4bb8fcc3d179fe3860c9f29908870dd9 independent child of green4e5138e, runs [{\"id\":47536893481,\"name\":\"B06 original procedural device validation\",\"status\":\"completed\",\"conclusion\":\"success\"},{\"id\":47536893389,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Closed bevelled rounded phone/tablet/slab with analytic unit normals and independent unlit rounded screen, three tessellation levels (4/12/24), nine deterministic embedded GLBs, SHA256 candidate manifest, five new topology/winding/UV/dimension/budget tests, previous fixture untouched. Existing integrity-pinned Khronos validator checks all nine with zero warning/error required. No native turntable, visual approval, glass/depth proof, camera details or foldable implementation. B02-T05 integration dependency remains blocked on hardware and rendered asset coverage. No production change or merge. Current formal ledger6 verified-done,7 partial,2 blocked,127 open; isolated passing editor code does not promote dependency-gated tickets.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/feea496b4bb8fcc3d179fe3860c9f29908870dd9",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536893481",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536893389"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -1884,9 +1896,13 @@
         "B06-T01-S01"
       ],
       "implementation": "Verified depth/precision/materials, no fixed separation guarantee.",
-      "verification": "Depth and UV charts at varied pose.",
+      "verification": "Depth and UV charts at varied pose. B06 original geometry preparation feea496b4bb8fcc3d179fe3860c9f29908870dd9 independent child of green4e5138e, runs [{\"id\":47536893481,\"name\":\"B06 original procedural device validation\",\"status\":\"completed\",\"conclusion\":\"success\"},{\"id\":47536893389,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Closed bevelled rounded phone/tablet/slab with analytic unit normals and independent unlit rounded screen, three tessellation levels (4/12/24), nine deterministic embedded GLBs, SHA256 candidate manifest, five new topology/winding/UV/dimension/budget tests, previous fixture untouched. Existing integrity-pinned Khronos validator checks all nine with zero warning/error required. No native turntable, visual approval, glass/depth proof, camera details or foldable implementation. B02-T05 integration dependency remains blocked on hardware and rendered asset coverage. No production change or merge. Current formal ledger6 verified-done,7 partial,2 blocked,127 open; isolated passing editor code does not promote dependency-gated tickets.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/commit/feea496b4bb8fcc3d179fe3860c9f29908870dd9",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536893481",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47536893389"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {

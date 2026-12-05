@@ -631,14 +631,14 @@
       "parent": "B08",
       "priority": "P0",
       "title": "GPU-to-codec feasibility",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B02-T05",
         "B04-T01",
         "B08-T01-S05"
       ],
       "implementation": "Test direct swapchain timestamps vs proven EGL/shared context or buffer interop; CPU reference. Verify APIs/fences; no presumed deterministic bridge.",
-      "verification": "VFX01/02 decoded identity and PTS under stalls, route-specific failure evidence; ADR only after real hardware. New upstream encoder input surface frame timestamps crash report; Route A must be gated, Route B candidate requires validation. Prior encoder timestamp report fixed in exact v1.81.1 source, upstream PR10832 merged and reporter confirms; Route A conditional hardware/PTS test and Route B fallback, no production export certification.",
+      "verification": "VFX01/02 decoded identity and PTS under stalls, route-specific failure evidence; ADR only after real hardware. New upstream encoder input surface frame timestamps crash report; Route A must be gated, Route B candidate requires validation. Prior encoder timestamp report fixed in exact v1.81.1 source, upstream PR10832 merged and reporter confirms; Route A conditional hardware/PTS test and Route B fallback, no production export certification.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.",
       "owner": "agent + physical device owner",
       "evidence": [
         "https://github.com/google/filament/issues/10698",
@@ -656,13 +656,13 @@
       "parent": "B08",
       "priority": "P0",
       "title": "Rational Kotlin timebase and marker oracle",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B08-T01",
         "B08-T02-S03"
       ],
       "implementation": "Checked arithmetic, parity against Python; decode markers and independently demux PTS; validate associations and B-frame reordering, not sort away invalid samples.",
-      "verification": "1000 cross-language vectors, 300 frame roundtrip each rate, explicit measured timescale tolerance.",
+      "verification": "1000 cross-language vectors, 300 frame roundtrip each rate, explicit measured timescale tolerance.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2140,13 +2140,13 @@
       "parent": "B08-T01",
       "title": "Verify exact GPU interop APIs",
       "priority": "P0",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B02-T05",
         "B04-T01"
       ],
       "implementation": "Tagged Engine/Texture/Renderer/Stream and Android EGL APIs; do not assume shared context or imported texture support.",
-      "verification": "API matrix, source paths and actual compile probe.",
+      "verification": "API matrix, source paths and actual compile probe.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.",
       "owner": "agent + physical device owner",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2156,12 +2156,12 @@
       "parent": "B08-T01",
       "title": "Encoder drain and mux state machine",
       "priority": "P0",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B08-T01-S01"
       ],
       "implementation": "Surface codec capability, concurrent drain, EOS and output format, cancellation.",
-      "verification": "Backpressure/fault tests and raw PTS trace.",
+      "verification": "Backpressure/fault tests and raw PTS trace.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.",
       "owner": "agent + physical device owner",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2171,12 +2171,12 @@
       "parent": "B08-T01",
       "title": "Direct swapchain timestamp spike",
       "priority": "P0",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B08-T01-S02"
       ],
       "implementation": "Separate monotonic render time from media PTS; test presentation time semantics and stalls.",
-      "verification": "VFX01/02 actual decoded markers and PTS.",
+      "verification": "VFX01/02 actual decoded markers and PTS.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.",
       "owner": "agent + physical device owner",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2216,12 +2216,12 @@
       "parent": "B08-T02",
       "title": "Checked rational timebase",
       "priority": "P0",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B08-T01"
       ],
       "implementation": "Kotlin exact arithmetic and Python contract parity including bounds.",
-      "verification": "1000 vectors and overflow rejection.",
+      "verification": "1000 vectors and overflow rejection.\nSlice 6A candidate: exact rational clock and direct codec surface diagnostic (30 frames, 320x320, AVC Baseline). Separate native test and raw evidence; compile/native result pending. No hardware, decoded marker, container tolerance or product certification.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."

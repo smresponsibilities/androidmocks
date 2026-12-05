@@ -103,14 +103,11 @@ class MotionTimeline(keyframes: List<MotionKeyframe>) {
      * The terminal pose can be inspected via evaluate(durationUs); export uses [0,duration).
      */
     fun frameTimeUs(index: Long, fps: Int): Long {
-        require(fps in 1..120 && index>=0)
-        require(index<frameCount(fps))
-        return index*1_000_000L/fps
+        return VideoRate(fps).frameTimeUs(index,durationUs)
     }
 
     fun frameCount(fps: Int): Long {
-        require(fps in 1..120)
-        return (durationUs*fps+999_999L)/1_000_000L
+        return VideoRate(fps).frameCount(durationUs)
     }
 
     /** Bounded Activity-state transport, not the future persisted project schema.

@@ -361,7 +361,7 @@ internal class FixtureViewport(
 }
 
 /** Owns one engine and scene plus a replaceable surface lease. Owner thread only. */
-private class RenderSession private constructor(private val engine: Engine) {
+internal class RenderSession private constructor(private val engine: Engine) {
     private var renderer: Renderer? = null
     private var scene: Scene? = null
     private var view: View? = null
@@ -689,6 +689,25 @@ private class RenderSession private constructor(private val engine: Engine) {
         val renderView = view ?: return false
         if (!draw.beginFrame(target, nanos)) return false
         try { draw.render(renderView) } finally { draw.endFrame() }
+        return true
+    }
+
+    /** Diagnostic only: an isolated session bound to a codec surface, never the live editor.
+     * Caller drains codec concurrently and supplies explicit nonzero presentation timestamps.
+     * False beginFrame is not retried or counted as an encoded frame.
+     */
+    internal fun renderEncoderProbe(rig: CameraRig,width: Int,height: Int,ptsNs: Long): Boolean {
+        lifetime.requireReady()
+        require(ptsNs>0 && width>0 && height>0)
+        val target=requireNotNull(binding.current)
+        val draw=requireNotNull(renderer)
+        val renderView=requireNotNull(view)
+        studioCamera(rig,width,height)
+        resize(width,height)
+        draw.setPresentationTime(ptsNs)
+        if (!draw.beginFrame(target,System.nanoTime())) return false
+        try { draw.render(renderView) } finally { draw.endFrame() }
+        engine.flushAndWait()
         return true
     }
 

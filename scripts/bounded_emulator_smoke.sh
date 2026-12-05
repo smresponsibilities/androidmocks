@@ -297,6 +297,33 @@ done
 grep -Eq '^OK \(1 test\)' "$asset_dir/instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$asset_dir/instrumentation.txt"
 python3 -m scripts.analyze_retained_asset_stress "$asset_dir" | tee "$asset_dir/report.txt"
+# Experimental encoder route is isolated from all previous tests. Preserve raw evidence.
+adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell run-as com.androidmocks.app rm -rf cache/encoder-probe
+encoder_dir="$out/encoder-probe"
+mkdir -p "$encoder_dir"
+encoder_rc=0
+timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
+  -e class com.androidmocks.app.EncoderSurfaceProbeTest \
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$encoder_dir/instrumentation.txt" || encoder_rc=$?
+for name in samples.csv route-a.mp4; do
+  adb_cmd exec-out run-as com.androidmocks.app cat "cache/encoder-probe/$name" > "$encoder_dir/$name" || true
+done
+[[ "$encoder_rc" == 0 ]]
+grep -Eq '^OK \(1 test\)
+grep -q 'Status: ok' "$out/after-instrumentation.txt"
+adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
+python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
+# Retain conservative detection on the fresh isolated guest, including native
+# fatal messages that may not have reached the crash buffer yet.
+python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
+kill -0 "$emu_pid"
+adb_cmd shell pidof com.androidmocks.app
+[[ "$studio_failed" == 0 ]]
+echo "PASS: API $api APK installed and launched twice with expected UI"
+ "$encoder_dir/instrumentation.txt"
+grep -q '^INSTRUMENTATION_CODE: -1' "$encoder_dir/instrumentation.txt"
+test -s "$encoder_dir/route-a.mp4"
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity --ez fixture_diagnostics true | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"

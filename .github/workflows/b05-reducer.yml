@@ -1,7 +1,7 @@
-name: B05 isolated JVM editor reducer
+name: B05 isolated JVM camera rig
 on:
   push:
-    branches: [audit/b05-editor-reducer]
+    branches: [audit/b05-camera-rig]
 permissions:
   contents: read
 jobs:
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: b05-jvm-reducer-tests
+          name: b05-jvm-camera-tests
           path: core-model/build/test-results/test/
           if-no-files-found: error
           retention-days: 7

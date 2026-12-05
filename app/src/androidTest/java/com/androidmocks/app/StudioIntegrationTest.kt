@@ -137,6 +137,41 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun gradientExportHasColorVariationAndTransparentModeExcludesIt() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val before = frame(scenario,0)
+            scenario.onActivity { it.selectBackground(com.androidmocks.model.StudioBackground.GRADIENT_AMBER) }
+            frame(scenario,before)
+            fun capture(transparent: Boolean): Bitmap {
+                val latch = CountDownLatch(1)
+                val output = java.util.concurrent.atomic.AtomicReference<ByteArray>()
+                scenario.onActivity { activity ->
+                    assertTrue(requireNotNull(activity.studioViewport).captureStill(transparent,256) { size,rgba ->
+                        try { output.set(StillPng.encode(size,rgba)) }
+                        finally { latch.countDown() }
+                    })
+                }
+                assertTrue(latch.await(20,TimeUnit.SECONDS))
+                val bytes = requireNotNull(output.get())
+                return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            }
+            val opaque = capture(false)
+            try {
+                val top = opaque.getPixel(2,2)
+                val bottom = opaque.getPixel(2,opaque.height-3)
+                assertEquals(255,Color.alpha(top))
+                assertEquals(255,Color.alpha(bottom))
+                assertTrue("Gradient should brighten toward the top",Color.red(top)>Color.red(bottom)+15)
+            } finally { opaque.recycle() }
+            val clear = capture(true)
+            try {
+                assertEquals(0,Color.alpha(clear.getPixel(2,2)))
+                assertEquals(0,Color.alpha(clear.getPixel(2,clear.height-3)))
+            } finally { clear.recycle() }
+            scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
+        }
+    }
+
     @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var count = frame(scenario,0)

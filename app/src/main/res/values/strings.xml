@@ -45,6 +45,9 @@
     <string name="studio_black">Onyx</string>
     <string name="studio_sage">Sage</string>
     <string name="studio_sand">Sand</string>
+    <string name="gradient_slate">Slate gradient</string>
+    <string name="gradient_amber">Amber gradient</string>
+    <string name="gradient_mint">Mint gradient</string>
     <string name="studio_lighting">Studio light</string>
     <string name="light_neutral">Neutral</string>
     <string name="light_warm">Warm</string>

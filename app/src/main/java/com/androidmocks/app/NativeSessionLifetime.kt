@@ -6,7 +6,7 @@ internal class NativeSessionLifetime {
 
     // Dependency order, not reverse creation order: synchronize before freeing assets.
     enum class Slot {
-        SWAP_CHAIN, SYNCHRONIZE, MODEL, SCREEN_TEXTURE, RESOURCES, ASSET_LOADER, MATERIALS,
+        SWAP_CHAIN, SYNCHRONIZE, MODEL, SCREEN_TEXTURE, BACKDROP, RESOURCES, ASSET_LOADER, MATERIALS,
         SKYBOX, INDIRECT_LIGHT, REFLECTION_TEXTURE, VIEW, RENDERER, SCENE, LIGHT, CAMERA, ENGINE
     }
 

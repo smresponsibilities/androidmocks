@@ -19,7 +19,8 @@ class StudioPresetsTest {
             assertTrue(listOf(light.red,light.green,light.blue).all { it in 0f..1f })
             assertTrue(light.x*light.x + light.y*light.y + light.z*light.z > 0f)
         }
-        assertEquals(6,StudioBackground.entries.size)
+        assertEquals(6,StudioBackground.entries.count { !it.gradient })
+        assertEquals(3,StudioBackground.entries.count { it.gradient })
         for (bg in StudioBackground.entries) assertTrue(listOf(bg.red,bg.green,bg.blue).all { it in 0f..1f })
     }
 

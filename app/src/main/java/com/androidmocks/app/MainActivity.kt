@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
         if (editor.scene.device == device) return
         dispatch(EditorAction.Edit(editor.scene.copy(device = device).withStudioRig(device.homeRig())))
     }
-    private fun selectBackground(background: StudioBackground) =
+    internal fun selectBackground(background: StudioBackground) =
         dispatch(EditorAction.Edit(editor.scene.copy(background = background)))
     internal fun selectLighting(lighting: StudioLighting) =
         dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting)))
@@ -369,7 +369,8 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                     }
                     2 -> {
                         val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue,
-                            R.string.studio_black,R.string.studio_sage,R.string.studio_sand)
+                            R.string.studio_black,R.string.studio_sage,R.string.studio_sand,
+                            R.string.gradient_slate,R.string.gradient_amber,R.string.gradient_mint)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StudioBackground.entries.forEachIndexed { i, bg ->
                                 FilterChip(selected = state.scene.background == bg, onClick = { chooseBackground(bg) },

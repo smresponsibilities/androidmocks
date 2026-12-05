@@ -384,6 +384,8 @@ private class RenderSession private constructor(private val engine: Engine) {
     private var resources: ResourceLoader? = null
     private var model: FilamentAsset? = null
     private var screenTexture: Texture? = null
+    private var backdrop: FilamentAsset? = null
+    private var gradientActive = false
     private val lifetime = NativeSessionLifetime().apply {
         register(Slot.ENGINE) { engine.destroy() }
         register(Slot.SYNCHRONIZE) { engine.flushAndWait() }
@@ -458,6 +460,14 @@ private class RenderSession private constructor(private val engine: Engine) {
             }
         }
         lifetime.register(Slot.SCREEN_TEXTURE) { destroyScreenTexture() }
+        lifetime.register(Slot.BACKDROP) {
+            val owned = backdrop
+            backdrop = null
+            if (owned != null) {
+                world.removeEntities(owned.entities)
+                loader.destroyAsset(owned)
+            }
+        }
         loadModel(bytes)
     }
 
@@ -569,6 +579,28 @@ private class RenderSession private constructor(private val engine: Engine) {
     fun background(color: StudioBackground) {
         lifetime.requireReady()
         sky?.setColor(color.red, color.green, color.blue, 1f)
+        if (color.gradient) {
+            val asset = backdrop ?: requireNotNull(requireNotNull(assets).createAsset(GradientBackdrop.glb())).also {
+                backdrop = it // Track ownership before loading or mutating native resources.
+                requireNotNull(resources).loadResources(it)
+                it.releaseSourceData()
+                val manager = engine.renderableManager
+                for (entity in it.renderableEntities) {
+                    val instance = manager.getInstance(entity)
+                    manager.setLayerMask(instance,0xff,GradientBackdrop.LAYER)
+                    manager.setCastShadows(instance,false)
+                    manager.setReceiveShadows(instance,false)
+                    manager.setCulling(instance,false)
+                }
+                requireNotNull(scene).addEntities(it.entities)
+            }
+            val manager = engine.renderableManager
+            val instance = manager.getInstance(asset.renderableEntities.single())
+            val material = requireNotNull(manager.getMaterialInstanceAt(instance,0))
+            material.setParameter("baseColorFactor",color.red,color.green,color.blue,1f)
+        }
+        gradientActive = color.gradient
+        view?.setVisibleLayers(GradientBackdrop.LAYER,if (gradientActive) GradientBackdrop.LAYER else 0)
     }
 
     fun studioCamera(rig: CameraRig, width: Int, height: Int) {
@@ -578,6 +610,10 @@ private class RenderSession private constructor(private val engine: Engine) {
         val up = rig.up
         lens.setProjection(rig.verticalFovDegrees, width.toDouble() / height, 0.001, 100.0, Camera.Fov.VERTICAL)
         lens.lookAt(eye.x, eye.y, eye.z, rig.target.x, rig.target.y, rig.target.z, up.x, up.y, up.z)
+        if (gradientActive) backdrop?.let {
+            val manager = engine.transformManager
+            manager.setTransform(manager.getInstance(it.root),GradientBackdrop.transform(rig,width,height))
+        }
     }
 
     fun resize(width: Int, height: Int) {
@@ -634,6 +670,8 @@ private class RenderSession private constructor(private val engine: Engine) {
             offscreen.viewport = Viewport(0,0,size.width,size.height)
             offscreen.renderTarget = target
             offscreen.blendMode = if (transparent) View.BlendMode.TRANSLUCENT else View.BlendMode.OPAQUE
+            offscreen.setVisibleLayers(GradientBackdrop.LAYER,
+                if (gradientActive && !transparent) GradientBackdrop.LAYER else 0)
             if (transparent) world.skybox = null
             draw.clearOptions = Renderer.ClearOptions(0.0,0.0,0.0,0.0,0,true,true)
             studioCamera(rig,size.width,size.height)

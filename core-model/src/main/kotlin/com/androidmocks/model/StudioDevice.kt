@@ -7,9 +7,12 @@ enum class StudioDevice(val assetName: String, val homeDistance: Double, val min
     fun homeRig() = CameraRig(distanceMeters = homeDistance)
 }
 
-enum class StudioBackground(val red: Float, val green: Float, val blue: Float) {
+/** Linear RGB backdrop tint. Gradients interpolate from a dark lower edge to this upper tint. */
+enum class StudioBackground(val red: Float, val green: Float, val blue: Float, val gradient: Boolean = false) {
     CHARCOAL(0.10f, 0.12f, 0.16f), IVORY(0.78f, 0.75f, 0.67f), BLUE(0.12f, 0.23f, 0.38f),
-    BLACK(0.015f, 0.018f, 0.022f), SAGE(0.28f, 0.40f, 0.34f), SAND(0.56f, 0.42f, 0.30f)
+    BLACK(0.015f, 0.018f, 0.022f), SAGE(0.28f, 0.40f, 0.34f), SAND(0.56f, 0.42f, 0.30f),
+    GRADIENT_SLATE(0.35f,0.43f,0.58f,true), GRADIENT_AMBER(0.80f,0.49f,0.24f,true),
+    GRADIENT_MINT(0.35f,0.68f,0.54f,true)
 }
 
 fun Scene.withStudioRig(rig: CameraRig): Scene = copy(

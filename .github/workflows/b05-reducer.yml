@@ -1,0 +1,33 @@
+name: B05 isolated JVM editor reducer
+on:
+  push:
+    branches: [audit/b05-editor-reducer]
+permissions:
+  contents: read
+jobs:
+  domain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify wrapper and JDK
+        run: |
+          echo "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Domain boundary and tests
+        run: |
+          set -euo pipefail
+          if grep -RE '^import (android\.|androidx\.|com\.google\.android\.filament\.)' core-model/src/main; then
+            exit 1
+          fi
+          ./gradlew --no-daemon :core-model:test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: b05-jvm-reducer-tests
+          path: core-model/build/test-results/test/
+          if-no-files-found: error
+          retention-days: 7

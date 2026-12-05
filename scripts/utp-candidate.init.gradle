@@ -1,0 +1,54 @@
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+
+// Only the three observed UTP host configurations; never app runtime or buildscript.
+def targets = [
+    '_internal-unified-test-platform-core': 'io.netty',
+    '_internal-unified-test-platform-android-test-plugin-host-emulator-control': 'io.netty',
+    '_internal-unified-test-platform-android-test-plugin-result-listener-gradle': 'org.bouncycastle'
+]
+def patch = System.getProperty('androidmocks.utp.patch') == 'true'
+gradle.beforeProject { project ->
+    if (project.path == ':app' && patch) {
+        project.configurations.configureEach { cfg ->
+            if (targets.containsKey(cfg.name)) {
+                cfg.resolutionStrategy.eachDependency { d ->
+                    def r = d.requested
+                    if (targets[cfg.name] == 'io.netty' && r.group == 'io.netty' && r.name.startsWith('netty-') &&
+                        r.version in ['4.1.93.Final', '4.1.110.Final']) {
+                        d.useVersion('4.1.141.Final')
+                    }
+                    if (targets[cfg.name] == 'org.bouncycastle' && r.group == 'org.bouncycastle' &&
+                        r.name in ['bcprov-jdk18on', 'bcpkix-jdk18on', 'bcutil-jdk18on'] && r.version == '1.79') {
+                        d.useVersion('1.87')
+                    }
+                }
+            }
+        }
+    }
+}
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.project(':app')
+    app.tasks.register('writeUtpCandidateGraphs') {
+        doLast {
+            def appNames = ['debugRuntimeClasspath', 'releaseRuntimeClasspath', 'debugUnitTestRuntimeClasspath', 'debugAndroidTestRuntimeClasspath']
+            def names = app.configurations.findAll { it.name.startsWith('_internal-unified-test-platform-') }.collect { it.name }.sort()
+            if (!names.containsAll(targets.keySet())) throw new GradleException('Missing exact UTP target configuration')
+            def result = [:]
+            (names + appNames).each { name ->
+                def cfg = app.configurations.getByName(name)
+                if (!cfg.canBeResolved) throw new GradleException("Not resolvable: ${name}")
+                def graph = cfg.incoming.resolutionResult
+                def unresolved = graph.allDependencies.findAll { it instanceof UnresolvedDependencyResult }
+                if (!unresolved.empty) throw new GradleException("Unresolved dependency: ${name}: ${unresolved}")
+                result[name] = graph.allComponents.collect { c ->
+                    def id = c.id
+                    id instanceof ModuleComponentIdentifier ? "${id.group}:${id.module}:${id.version}".toString() : null
+                }.findAll { it != null }.unique().sort()
+            }
+            def output = new File(System.getProperty('androidmocks.utp.output'))
+            output.text = JsonOutput.prettyPrint(JsonOutput.toJson(result)) + '\n'
+        }
+    }
+}

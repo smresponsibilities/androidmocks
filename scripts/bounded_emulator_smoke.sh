@@ -154,6 +154,24 @@ done
 # Independent surface-buffer observation, after the unchanged display smoke.
 adb_cmd install -t "$test_apk" 2>&1 | tee "$out/install-test.txt"
 grep -q '^Success' "$out/install-test.txt"
+# Product journeys run before legacy telemetry so their evidence is retained even if a later gate fails.
+# Do not turn any failed product journey into a successful overall gate.
+studio_failed=0
+adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/studio-launch.txt"
+grep -q 'Status: ok' "$out/studio-launch.txt" || studio_failed=1
+adb_cmd shell am force-stop com.androidmocks.app
+studio_rc=0
+timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
+  -e class com.androidmocks.app.StudioIntegrationTest \
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/studio-instrumentation.txt" || studio_rc=$?
+if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(3 tests\)' "$out/studio-instrumentation.txt" ||
+   ! grep -q '^INSTRUMENTATION_CODE: -1' "$out/studio-instrumentation.txt"; then
+  studio_failed=1
+fi
+adb_cmd logcat -b crash -d -v brief > "$out/studio-crashes.txt"
+python3 scripts/fixture_smoke.py crashes "$out/studio-crashes.txt" || studio_failed=1
+adb_cmd shell am force-stop com.androidmocks.app
 # Clear only the pilot cache before this fresh instrumentation run.
 adb_cmd shell run-as com.androidmocks.app rm -rf cache/fixture-telemetry
 instrument_rc=0
@@ -288,16 +306,5 @@ python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
 python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
 kill -0 "$emu_pid"
 adb_cmd shell pidof com.androidmocks.app
-# Default launcher and actual Studio integration, in addition to existing fixture checks.
-adb_cmd shell am force-stop com.androidmocks.app
-adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/studio-launch.txt"
-grep -q 'Status: ok' "$out/studio-launch.txt"
-adb_cmd shell am force-stop com.androidmocks.app
-timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
-  -e class com.androidmocks.app.StudioIntegrationTest \
-  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/studio-instrumentation.txt"
-grep -Eq '^OK \(2 tests\)' "$out/studio-instrumentation.txt"
-grep -q '^INSTRUMENTATION_CODE: -1' "$out/studio-instrumentation.txt"
-adb_cmd logcat -b crash -d -v brief > "$out/studio-crashes.txt"
-python3 scripts/fixture_smoke.py crashes "$out/studio-crashes.txt"
+[[ "$studio_failed" == 0 ]]
 echo "PASS: API $api APK installed and launched twice with expected UI"

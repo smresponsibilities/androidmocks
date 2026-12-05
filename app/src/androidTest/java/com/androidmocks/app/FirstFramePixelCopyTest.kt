@@ -511,10 +511,14 @@ class FirstFramePixelCopyTest {
         // Activity-only comparison: normal app window/Compose lifecycle, no Filament viewport.
         // Not an identical SurfaceView control; retain that limitation when interpreting differences.
         for (cycle in 1..6) {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val intent = android.content.Intent(instrumentation.targetContext, MainActivity::class.java)
+                .putExtra("fixture_diagnostics", true)
+            ActivityScenario.launch<MainActivity>(intent).use { scenario ->
                 scenario.onActivity { activity ->
                     check(activity.window.decorView.isAttachedToWindow)
-                    check(descendants(activity.window.decorView).none { it is FixtureViewport })
+                    check(descendants(activity.window.decorView).none { it is FixtureViewport }) {
+                        "Activity-only control must use debug foundation, not Studio"
+                    }
                 }
             }
             instrumentation.waitForIdleSync()

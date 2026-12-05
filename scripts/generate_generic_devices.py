@@ -227,6 +227,8 @@ def main():
             entries.append({"name":name,"lod":lod,"file":filename,"bytes":len(data),
                             "sha256":hashlib.sha256(data).hexdigest(),"dimensions_m":vars(device),
                             "source":"original procedural code","license":"Apache-2.0","review":"candidate"})
+    from scripts.generate_studio_probe import FILENAME, make_probe
+    (args.output_dir/FILENAME).write_bytes(make_probe())
     (args.output_dir/"manifest.json").write_text(json.dumps(entries,indent=2,sort_keys=True)+"\n")
 
 if __name__=="__main__":

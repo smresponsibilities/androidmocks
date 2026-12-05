@@ -108,7 +108,7 @@ androidComponents {
     onVariants { variant ->
         val task = tasks.register<GenerateStudioAssets>("generate${variant.name.replaceFirstChar { it.uppercaseChar() }}StudioAssets") {
             repository.set(rootProject.layout.projectDirectory)
-            scripts.from(rootProject.file("scripts/generate_generic_devices.py"), rootProject.file("scripts/generate_render_fixture.py"))
+            scripts.from(rootProject.file("scripts/generate_generic_devices.py"), rootProject.file("scripts/generate_render_fixture.py"), rootProject.file("scripts/generate_studio_probe.py"))
             python.set(providers.gradleProperty("fixturePython").orElse(
                 if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "python" else "python3"))
         }

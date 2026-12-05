@@ -36,7 +36,9 @@ gradle.projectsEvaluated {
             def names = app.configurations.findAll { it.name.startsWith('_internal-unified-test-platform-') }.collect { it.name }.sort()
             if (!names.containsAll(targets.keySet())) throw new GradleException('Missing exact UTP target configuration')
             def result = [:]
-            (names + appNames).each { name ->
+            def binaryOnly = System.getProperty('androidmocks.utp.binaryOnly') == 'true'
+            def selectedNames = binaryOnly ? targets.keySet().toList().sort() : names + appNames
+            (selectedNames).each { name ->
                 def cfg = app.configurations.getByName(name)
                 if (!cfg.canBeResolved) throw new GradleException("Not resolvable: ${name}")
                 def graph = cfg.incoming.resolutionResult
@@ -48,10 +50,31 @@ gradle.projectsEvaluated {
                         throw new GradleException("Missing UTP artifact: ${name}")
                     }
                 }
-                result[name] = graph.allComponents.collect { c ->
+                def components = graph.allComponents.collect { c ->
                     def id = c.id
                     id instanceof ModuleComponentIdentifier ? "${id.group}:${id.module}:${id.version}".toString() : null
                 }.findAll { it != null }.unique().sort()
+                if (binaryOnly) {
+                    def artifacts = cfg.incoming.artifacts.artifacts.collect { artifact ->
+                        def id = artifact.id.componentIdentifier
+                        def file = artifact.file
+                        if (!(id instanceof ModuleComponentIdentifier)) return null
+                        if (id.group != targets[name]) return null
+                        if (!file.isFile()) throw new GradleException("Missing binary: ${id.displayName}")
+                        def digest = java.security.MessageDigest.getInstance('SHA-256')
+                        file.withInputStream { stream ->
+                            byte[] buffer = new byte[65536]
+                            int count
+                            while ((count = stream.read(buffer)) != -1) digest.update(buffer, 0, count)
+                        }
+                        [coordinate: "${id.group}:${id.module}:${id.version}".toString(),
+                         filename: file.name, bytes: file.length(), sha256: digest.digest().encodeHex().toString()]
+                    }.findAll { it != null }
+                    if (artifacts.empty) throw new GradleException("No targeted artifacts: ${name}")
+                    result[name] = [components: components, artifacts: artifacts]
+                } else {
+                    result[name] = components
+                }
             }
             def output = new File(System.getProperty('androidmocks.utp.output'))
             output.text = JsonOutput.prettyPrint(JsonOutput.toJson(result)) + '\n'

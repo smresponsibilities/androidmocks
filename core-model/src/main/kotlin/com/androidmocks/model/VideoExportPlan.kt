@@ -44,40 +44,43 @@ data class VideoExportPlan(val scene: Scene,val output: VideoOutput,val screenSh
  */
 enum class VideoStage { PREPARING, ENCODING, VERIFYING, READY_TO_PUBLISH, PUBLISHING, SUCCEEDED, FAILED, CANCELLED }
 
-data class VideoJobState private constructor(val totalFrames: Long,val submitted: Long,val stage: VideoStage) {
+class VideoJobState private constructor(val totalFrames: Long,val submitted: Long,val stage: VideoStage) {
+    // No generated public copy method: clients must use checked transitions.
+    private fun next(submitted: Long=this.submitted,stage: VideoStage=this.stage)=
+        VideoJobState(totalFrames,submitted,stage)
     val canCancel: Boolean get()=stage in setOf(VideoStage.PREPARING,VideoStage.ENCODING,VideoStage.VERIFYING,VideoStage.READY_TO_PUBLISH)
     val terminal: Boolean get()=stage in setOf(VideoStage.SUCCEEDED,VideoStage.FAILED,VideoStage.CANCELLED)
     fun start(): VideoJobState {
         check(stage==VideoStage.PREPARING)
-        return copy(stage=VideoStage.ENCODING)
+        return next(stage=VideoStage.ENCODING)
     }
     fun submittedFrame(index: Long): VideoJobState {
         check(stage==VideoStage.ENCODING && index==submitted && submitted<totalFrames)
-        return copy(submitted=submitted+1)
+        return next(submitted=submitted+1)
     }
     fun encoded(): VideoJobState {
         check(stage==VideoStage.ENCODING && submitted==totalFrames)
-        return copy(stage=VideoStage.VERIFYING)
+        return next(stage=VideoStage.VERIFYING)
     }
     fun verified(actualCount: Long): VideoJobState {
         check(stage==VideoStage.VERIFYING && actualCount==totalFrames)
-        return copy(stage=VideoStage.READY_TO_PUBLISH)
+        return next(stage=VideoStage.READY_TO_PUBLISH)
     }
     fun publish(): VideoJobState {
         check(stage==VideoStage.READY_TO_PUBLISH)
-        return copy(stage=VideoStage.PUBLISHING)
+        return next(stage=VideoStage.PUBLISHING)
     }
     fun published(): VideoJobState {
         check(stage==VideoStage.PUBLISHING)
-        return copy(stage=VideoStage.SUCCEEDED)
+        return next(stage=VideoStage.SUCCEEDED)
     }
     fun cancel(): VideoJobState {
         check(canCancel)
-        return copy(stage=VideoStage.CANCELLED)
+        return next(stage=VideoStage.CANCELLED)
     }
     fun fail(): VideoJobState {
         check(!terminal)
-        return copy(stage=VideoStage.FAILED)
+        return next(stage=VideoStage.FAILED)
     }
     companion object {
         fun create(totalFrames: Long): VideoJobState {

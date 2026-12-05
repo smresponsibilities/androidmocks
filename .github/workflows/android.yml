@@ -1,7 +1,7 @@
-name: API37 AOSP image diagnostic
+name: API37 command-line tools qualification
 on:
   push:
-    branches: [audit/b02-api37-aosp]
+    branches: [audit/b02-api37-avd-tools]
 permissions:
   contents: read
 concurrency:
@@ -157,8 +157,25 @@ jobs:
           image="system-images;android-37.0;default;x86_64"
           awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt
           printf '%s\n' "$image" | tee evidence/system-image-package.txt
-          sdkmanager "emulator" "$image"
-          echo no | avdmanager create avd --force --name "mocks-ci-$API" --path "$ANDROID_AVD_HOME/mocks-ci-$API.avd" --package "$image"
+          # Install the exact listed stable tool release alongside the runner's tools.
+          # Do not rely on the potentially stale 'latest' symlink or patch AVD target by hand.
+          old="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$old/sdkmanager" --version | tee evidence/runner-cmdline-tools-version.txt
+          "$old/sdkmanager" --install "cmdline-tools;24.0"
+          tools="$ANDROID_HOME/cmdline-tools/24.0/bin"
+          test -x "$tools/sdkmanager"
+          test -x "$tools/avdmanager"
+          "$tools/sdkmanager" --version | tee evidence/qualified-cmdline-tools-version.txt
+          grep -Eq '^24\.0([[:space:]]|$)' evidence/qualified-cmdline-tools-version.txt
+          "$tools/sdkmanager" "emulator" "$image"
+          # Compare generated metadata only; never boot the old-tool AVD.
+          mkdir -p "$RUNNER_TEMP/old-avd"
+          ANDROID_AVD_HOME="$RUNNER_TEMP/old-avd" "$old/avdmanager" create avd --force --name old-parser --path "$RUNNER_TEMP/old-avd/old-parser.avd" --package "$image" <<< no
+          cp "$RUNNER_TEMP/old-avd/old-parser.ini" evidence/old-parser.ini
+          "$tools/avdmanager" create avd --force --name "mocks-ci-$API" --path "$ANDROID_AVD_HOME/mocks-ci-$API.avd" --package "$image" <<< no
+          cp "$ANDROID_AVD_HOME/mocks-ci-$API.ini" evidence/qualified-parser.ini
+          grep -Fx 'target=android-37.0' evidence/qualified-parser.ini
+          grep -Fx 'image.sysdir.1=system-images/android-37.0/default/x86_64/' "$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
           if [[ "$API" == 37 ]]; then
             config="$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
             sed -i '/^hw.ramSize[[:space:]]*=/d' "$config"

@@ -1,0 +1,35 @@
+name: B01 final compiler provenance
+on:
+  push:
+    branches: [audit/b01-compiler-provenance]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test exact publisher identity
+        run: python3 -m unittest discover -s tests -p test_finish_compiler_provenance.py -v
+      - name: Fetch frozen source and partial binary audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15905820876/zip" > "$RUNNER_TEMP/source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15934149141/zip" > "$RUNNER_TEMP/prior.zip"
+      - name: Verify two exact official publisher assets and reconcile all binary rows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.finish_compiler_provenance "$RUNNER_TEMP/source.zip" "$RUNNER_TEMP/prior.zip" evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: b01-final-compiler-provenance
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

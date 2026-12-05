@@ -60,9 +60,16 @@ def urls(row):
     if not all(TOKEN.fullmatch(v) and ".." not in v for v in (group,module,version,name)):
         raise ValueError("Invalid binary identity")
     stem = module+"-"+version
-    if not name.endswith((".aar",".jar")) or not name.startswith((stem+".",stem+"-")):
+    if not name.endswith((".aar",".jar")):
+        raise ValueError("Unexpected binary extension")
+    if name.startswith((stem+".",stem+"-")):
+        published=name
+    elif (group.startswith("androidx.") and module.endswith("-android")
+            and name==module.removesuffix("-android")+"-release.aar"):
+        published=stem+".aar"
+    else:
         raise ValueError("Unexpected canonical binary filename")
-    suffix = group.replace(".","/")+"/"+module+"/"+version+"/"+name
+    suffix = group.replace(".","/")+"/"+module+"/"+version+"/"+published
     if group.startswith(GOOGLE_PREFIXES) or group in GOOGLE_GROUPS:
         return [GOOGLE+suffix]
     return [CENTRAL+suffix,GOOGLE+suffix]
@@ -92,9 +99,14 @@ def reconcile(rows, review, inventory):
         if prior["url"] != url:
             raise ValueError("Selected canonical URL mismatch")
         canonical_name = urlsplit(url).path.rsplit("/",1)[-1]
-        binary_key = prior["coordinate"],canonical_name
-        if binary_key in matched or binary_key not in by_key or by_key[binary_key]["sha256"] != prior["sha256"]:
+        candidates = {(prior["coordinate"], name) for name in (prior["filename"],canonical_name)}
+        candidates = {k for k in candidates if k in by_key and by_key[k]["sha256"]==prior["sha256"]
+                      and url in urls(by_key[k])}
+        if len(candidates)!=1:
             raise ValueError("Selected binary missing or ambiguous in XML")
+        binary_key = candidates.pop()
+        if binary_key in matched:
+            raise ValueError("Duplicate canonical XML match")
         matched[binary_key] = dict(by_key[binary_key],status="byte_match",
                                   canonical_sha256=prior["sha256"],bytes=prior["bytes"],
                                   url=url,evidence="prior_selected_review")

@@ -44,3 +44,10 @@ class BinaryAuditTest(unittest.TestCase):
         for name in ("../n-1.jar","other.jar","n-1.exe"):
             with self.subTest(name=name),self.assertRaises(ValueError):
                 urls(dict(self.row(),filename=name))
+
+    def test_exact_androidx_alias_maps_to_canonical(self):
+        row=dict(self.row(),coordinate="androidx.compose.animation:animation-android:1.8.2",
+                 filename="animation-release.aar")
+        self.assertEqual(urls(row),[GOOGLE+"androidx/compose/animation/animation-android/1.8.2/animation-android-1.8.2.aar"])
+        with self.assertRaises(ValueError):
+            urls(dict(row,filename="custom-release.aar"))

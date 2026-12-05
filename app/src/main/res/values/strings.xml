@@ -27,7 +27,6 @@
     <string name="studio_charcoal">Charcoal</string>
     <string name="studio_ivory">Ivory</string>
     <string name="studio_blue">Blue</string>
-    <string name="studio_device_help">Choose an original device shape. Photo import comes next.</string>
     <string name="studio_camera_help">Drag to orbit. Pinch to zoom and drag with two fingers to pan.</string>
     <string name="studio_export_pending">Image export is not available in this build.</string>
     <string name="photo_import">Import photo</string>

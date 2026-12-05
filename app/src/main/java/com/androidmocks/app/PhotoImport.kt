@@ -10,7 +10,8 @@ import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
+import androidx.core.graphics.createBitmap
 import android.net.Uri
 import android.os.Build
 import java.io.File
@@ -103,7 +104,7 @@ internal object PhotoImport {
         try {
             require(decoded.width in 1..MAX_EDGE && decoded.height in 1..MAX_EDGE)
             // New 8-bit sRGB bitmap; no Gainmap or source metadata is carried forward.
-            val sdr = Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888,
+            val sdr = createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888,
                 false, ColorSpace.get(ColorSpace.Named.SRGB))
             Canvas(sdr).apply {
                 drawColor(Color.BLACK)
@@ -153,7 +154,7 @@ internal fun screenPixels(photo: Bitmap, device: com.androidmocks.model.StudioDe
         else max(w.toFloat()/photo.width,h.toFloat()/photo.height)
     val dw = photo.width*scale
     val dh = photo.height*scale
-    val fitted = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+    val fitted = createBitmap(w,h,Bitmap.Config.ARGB_8888)
     try {
         Canvas(fitted).apply {
             drawColor(Color.BLACK)

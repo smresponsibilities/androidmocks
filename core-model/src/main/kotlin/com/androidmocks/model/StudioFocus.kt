@@ -4,6 +4,11 @@ package com.androidmocks.model
 enum class StudioFocus(val cocScale: Float) {
     OFF(1f), SUBTLE(4f), PORTRAIT(10f);
 
+    /** Candidate artistic calibration, preserving legacy 45-degree scenes. */
+    fun scaleFor(rig: CameraRig): Float = if (this == OFF) cocScale else
+        (cocScale * kotlin.math.tan(Math.toRadians(rig.verticalFovDegrees.coerceIn(28.0,45.0)/2)) /
+            kotlin.math.tan(Math.toRadians(45.0/2))).toFloat()
+
     /** Avoid small-frame post-process mip chains; native renderer still owns final blur. */
     fun enabledFor(width: Int, height: Int): Boolean =
         this != OFF && minOf(width,height) >= 64

@@ -101,7 +101,7 @@ class MotionTimeline(keyframes: List<MotionKeyframe>) {
      * Original timeline remains available through scene undo.
      */
     fun forDevice(device: StudioDevice): MotionTimeline = MotionTimeline(poses.map { key ->
-        key.copy(rig=key.rig.copy(distanceMeters=key.rig.distanceMeters.coerceIn(device.minDistance,2.0)))
+        key.copy(rig=device.bound(key.rig))
     })
 
     /** Append preserves existing endpoint and hold; no hidden duplicate removal. */

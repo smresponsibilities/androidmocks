@@ -1,10 +1,34 @@
 package com.androidmocks.model
 
-enum class StudioDevice(val assetName: String, val homeDistance: Double, val minDistance: Double) {
-    PHONE("phone-high.glb", 0.4, 0.18),
-    TABLET("tablet-high.glb", 0.65, 0.30),
-    SLAB("slab-high.glb", 0.4, 0.18);
-    fun homeRig() = CameraRig(distanceMeters = homeDistance)
+enum class StudioDevice(val assetName: String, val legacyHomeDistance: Double,
+    val legacyMinDistance: Double, val boundingRadius: Double, val screenAspect: Double) {
+    PHONE("phone-high.glb", 0.4, 0.18, 0.09, .0684/.1484),
+    TABLET("tablet-high.glb", 0.65, 0.30, 0.16, .166/.234),
+    SLAB("slab-high.glb", 0.4, 0.18, 0.09, .074/.138);
+
+    companion object {
+        const val MAX_DISTANCE = 3.0
+        const val HOME_FOV = 28.0
+        private const val LEGACY_FOV = 45.0
+        private fun halfAngleTangent(fov: Double) = kotlin.math.tan(Math.toRadians(fov/2))
+    }
+
+    val homeDistance: Double get() = legacyHomeDistance * halfAngleTangent(LEGACY_FOV) / halfAngleTangent(HOME_FOV)
+    val minDistance: Double get() = minimumFor(HOME_FOV)
+    private fun minimumFor(fov: Double): Double = (legacyMinDistance * halfAngleTangent(LEGACY_FOV) /
+        halfAngleTangent(fov.coerceIn(HOME_FOV,LEGACY_FOV)))
+    fun minimumFor(rig: CameraRig): Double = minimumFor(rig.verticalFovDegrees)
+    fun bound(rig: CameraRig): CameraRig = rig.copy(distanceMeters = rig.distanceMeters.coerceIn(minimumFor(rig),MAX_DISTANCE))
+    fun homeRig() = CameraRig(distanceMeters = homeDistance, verticalFovDegrees = HOME_FOV)
+
+    /** All model geometry fits this sphere. Pan may move the origin relative to orbit target. */
+    fun clipping(rig: CameraRig, gradient: Boolean): Pair<Double,Double> {
+        val depth = -rig.cameraSpace(Vec3(0.0,0.0,0.0)).z
+        val closest = depth - boundingRadius - .02
+        val near = (if (closest >= .02) closest else .001).let { if (gradient) minOf(it,7.9) else it }
+        val far = maxOf(near + .1, depth + boundingRadius + .02, if (gradient) 12.0 else 2.5)
+        return near to far
+    }
 }
 
 /** Linear RGB backdrop tint. Gradients interpolate from a dark lower edge to this upper tint. */
@@ -31,6 +55,6 @@ enum class StudioLighting(val x: Float, val y: Float, val z: Float,
 enum class StudioComposition(val yaw: Double, val pitch: Double, val distanceScale: Double) {
     FRONT(0.0,0.0,1.0), HERO(28.0,-12.0,1.05), SIDE(-48.0,8.0,1.1), DETAIL(18.0,-8.0,0.78);
     fun rig(device: StudioDevice): CameraRig = device.homeRig().orbit(yaw,pitch).let {
-        it.copy(distanceMeters = (it.distanceMeters * distanceScale).coerceIn(device.minDistance,2.0))
+        device.bound(it.dolly(distanceScale))
     }
 }

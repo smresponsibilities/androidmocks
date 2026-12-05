@@ -143,30 +143,32 @@ internal enum class ScreenFit { CONTAIN, COVER }
 internal data class ScreenPixels(val width: Int, val height: Int, val rgba: ByteBuffer)
 
 internal fun screenPixels(photo: Bitmap, device: com.androidmocks.model.StudioDevice, fit: ScreenFit): ScreenPixels {
-    val aspect = when (device) {
-        com.androidmocks.model.StudioDevice.PHONE -> .0684/.1484
-        com.androidmocks.model.StudioDevice.TABLET -> .166/.234
-        com.androidmocks.model.StudioDevice.SLAB -> .074/.138
-    }
-    val h = 1024
+    val aspect = device.screenAspect
+    val h = 1536
     val w = (h*aspect).roundToInt()
     val scale = if (fit == ScreenFit.CONTAIN) min(w.toFloat()/photo.width,h.toFloat()/photo.height)
         else max(w.toFloat()/photo.width,h.toFloat()/photo.height)
     val dw = photo.width*scale
     val dh = photo.height*scale
-    val fitted = createBitmap(w,h,Bitmap.Config.ARGB_8888)
+    val fitted = createBitmap(w,h,Bitmap.Config.ARGB_8888,false,ColorSpace.get(ColorSpace.Named.SRGB))
     try {
         Canvas(fitted).apply {
             drawColor(Color.BLACK)
             drawBitmap(photo,null,RectF((w-dw)/2,(h-dh)/2,(w+dw)/2,(h+dh)/2),Paint(Paint.FILTER_BITMAP_FLAG))
         }
-        val row = IntArray(w)
         val rgba = ByteBuffer.allocateDirect(w*h*4)
-        for (y in 0 until h) {
-            fitted.getPixels(row,0,w,0,y,w,1)
-            for (pixel in row) {
-                rgba.put(Color.red(pixel).toByte()); rgba.put(Color.green(pixel).toByte())
-                rgba.put(Color.blue(pixel).toByte()); rgba.put(255.toByte())
+        // Android ARGB_8888 native pixel packing is RGBA on little-endian targets.
+        // Keep explicit conversion for unexpected stride or byte order.
+        if (fitted.rowBytes == w*4 && java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN) {
+            fitted.copyPixelsToBuffer(rgba)
+        } else {
+            val row = IntArray(w)
+            for (y in 0 until h) {
+                fitted.getPixels(row,0,w,0,y,w,1)
+                for (pixel in row) {
+                    rgba.put(Color.red(pixel).toByte()); rgba.put(Color.green(pixel).toByte())
+                    rgba.put(Color.blue(pixel).toByte()); rgba.put(255.toByte())
+                }
             }
         }
         rgba.flip()

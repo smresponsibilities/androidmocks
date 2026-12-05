@@ -7,9 +7,9 @@ class StudioFocusTest {
     @Test fun targetDistanceTracksOrbitAndDollyWithoutChangingExposure() {
         val home = StudioDevice.PHONE.homeRig()
         for (mode in StudioFocus.entries) {
-            assertEquals(.4f,mode.distanceMeters(home,.029),1e-6f)
-            assertEquals(.4f,mode.distanceMeters(home.orbit(76.0,45.0).pan(.02,-.03),.029),1e-6f)
-            assertEquals(.2f,mode.distanceMeters(home.dolly(.5),.029),1e-6f)
+            assertEquals(home.distanceMeters.toFloat(),mode.distanceMeters(home,.029),1e-6f)
+            assertEquals(home.distanceMeters.toFloat(),mode.distanceMeters(home.orbit(76.0,45.0).pan(.02,-.03),.029),1e-6f)
+            assertEquals((home.distanceMeters*.5).toFloat(),mode.distanceMeters(home.dolly(.5),.029),1e-6f)
             assertTrue(mode.distanceMeters(home.dolly(.1),.2) > .2f)
         }
         assertTrue(StudioFocus.PORTRAIT.cocScale > StudioFocus.SUBTLE.cocScale)

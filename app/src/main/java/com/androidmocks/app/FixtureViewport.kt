@@ -55,21 +55,66 @@ internal class FixtureViewport(
     private var loadedDevice: StudioDevice? = null
     private var photo: Bitmap? = null
     private var fit = ScreenFit.CONTAIN
+    private val screenWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val screenGeneration = java.util.concurrent.atomic.AtomicLong()
+    private val screenHandler = Handler(Looper.getMainLooper())
+    private var preparedScreen: ScreenPixels? = null
+    internal var screenPreparationPending = false
+        private set
+    internal var screenPreparationFailed = false
+        private set
+    internal var modelReplacementCount = 0
+        private set
+    var screenStatusListener: ((Boolean) -> Unit)? = null
 
+    /** Transfers bitmap ownership; all CPU reads and recycling share one FIFO worker. */
     fun showPhoto(value: Bitmap?, mode: ScreenFit) {
-        if (disposed || (photo === value && fit == mode)) return
+        if (disposed) { value?.recycle(); return }
+        if (photo === value && fit == mode) return
+        val previous = photo
         photo = value
         fit = mode
-        try {
-            val current = session
-            val device = studioScene?.device
-            if (current != null && device != null) {
-                if (value == null) current.replaceModel(readModel(device))
-                else current.setScreen(screenPixels(value,device,mode))
-                requestRender()
+        prepareScreen(if (previous !== value) previous else null)
+    }
+
+    fun changeScreenFit(mode: ScreenFit) {
+        if (fit == mode) return
+        fit = mode
+        prepareScreen()
+    }
+
+    private fun prepareScreen(retired: Bitmap? = null) {
+        val generation = screenGeneration.incrementAndGet()
+        if (retired != null) screenWorker.execute { retired.recycle() }
+        preparedScreen = null
+        screenPreparationFailed = false
+        val source = photo
+        val device = studioScene?.device
+        val mode = fit
+        screenPreparationPending = source != null
+        if (source == null || device == null) {
+            if (source == null) {
+                try { session?.clearScreen(); requestRender() }
+                catch (failure: RuntimeException) { fail(failure) }
             }
-        } catch (e: RuntimeException) { fail(e) }
-        catch (e: java.io.IOException) { fail(e) }
+            return
+        }
+        screenWorker.execute {
+            if (screenGeneration.get() != generation) return@execute
+            val result = try { screenPixels(source,device,mode) }
+                catch (_: RuntimeException) { null }
+            screenHandler.post {
+                if (disposed || screenGeneration.get() != generation) return@post
+                screenPreparationPending = false
+                screenPreparationFailed = result == null
+                if (result != null) {
+                    preparedScreen = result
+                    try { session?.setScreen(result); requestRender() }
+                    catch (failure: RuntimeException) { fail(failure) }
+                }
+                screenStatusListener?.invoke(result != null)
+            }
+        }
     }
 
     fun showStudioScene(value: EditorScene) {
@@ -80,11 +125,13 @@ internal class FixtureViewport(
             val current = session
             if (current != null && loadedDevice != value.device) {
                 current.replaceModel(readModel(value.device))
+                current.studioDevice = value.device
+                modelReplacementCount++
                 loadedDevice = value.device
-                photo?.let { current.setScreen(screenPixels(it,value.device,fit)) }
                 ready = false
                 statusListener?.invoke(R.string.fixture_waiting)
             }
+            if (previous?.device != value.device && photo != null) prepareScreen()
             if (previous?.background != value.background) current?.background(value.background)
             if (previous?.lighting != value.lighting) current?.lighting(value.lighting)
             if (previous?.contactShadows != value.contactShadows) current?.contactShadows(value.contactShadows)
@@ -106,7 +153,8 @@ internal class FixtureViewport(
         callback: (StillSize, ByteBuffer) -> Unit): Boolean {
         val current = session ?: return false
         val editing = studioScene ?: return false
-        if (!active || disposed || !ready || !surfaceBound || stillPending || w <= 0 || h <= 0) return false
+        if (!active || disposed || !ready || !surfaceBound || stillPending || screenPreparationPending ||
+            screenPreparationFailed || w <= 0 || h <= 0) return false
         val size = exact ?: StillSize.fromViewport(w,h,longEdge)
         // A selection can precede SurfaceHolder resize; refuse mismatched framing rather than crop.
         if (exact != null && kotlin.math.abs(w.toDouble()/h - size.width.toDouble()/size.height) > 0.02) return false
@@ -224,11 +272,12 @@ internal class FixtureViewport(
                     session = it
                     loadedDevice = editing?.device
                     editing?.let { scene ->
+                        it.studioDevice = scene.device
                         it.background(scene.background)
                         it.lighting(scene.lighting)
                         it.contactShadows(scene.contactShadows)
                         it.focus(scene.focus)
-                        photo?.let { bitmap -> it.setScreen(screenPixels(bitmap,scene.device,fit)) }
+                        preparedScreen?.let(it::setScreen)
                     }
                     engineOpenCount++
                 }
@@ -334,6 +383,14 @@ internal class FixtureViewport(
         holder.removeCallback(this)
         statusListener = null
         studioTouch = null
+        screenStatusListener = null
+        screenGeneration.incrementAndGet()
+        screenHandler.removeCallbacksAndMessages(null)
+        preparedScreen = null
+        val retired = photo
+        photo = null
+        if (retired != null) screenWorker.execute { retired.recycle() }
+        screenWorker.shutdown() // do not interrupt an in-flight Bitmap read or discard recycling
         release()
     }
 
@@ -390,6 +447,10 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var resources: ResourceLoader? = null
     private var model: FilamentAsset? = null
     private var screenTexture: Texture? = null
+    private var screenOriginal: com.google.android.filament.MaterialInstance? = null
+    private var screenMaterial: com.google.android.filament.MaterialInstance? = null
+    var studioDevice: StudioDevice? = null
+    private var focusRig = CameraRig.Default
     private var backdrop: FilamentAsset? = null
     private var gradientActive = false
     private var studioSession = false
@@ -465,6 +526,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
             ResourceLoader::destroy).also { resources = it }
         lifetime.register(Slot.MODEL) {
             val owned = model
+            screenOriginal = null
             model = null
             if (owned != null) {
                 world.removeEntities(owned.entities)
@@ -530,13 +592,85 @@ internal class RenderSession private constructor(private val engine: Engine) {
     }
 
     private fun destroyScreenTexture() {
-        val old = screenTexture ?: return
-        screenTexture = null
-        engine.destroyTexture(old)
+        screenMaterial?.let { material ->
+            screenMaterial = null
+            engine.destroyMaterialInstance(material)
+        }
+        screenTexture?.let { texture ->
+            screenTexture = null
+            engine.destroyTexture(texture)
+        }
         engine.flushAndWait()
     }
 
+    private fun screenInstance(): Int {
+        val entity = requireNotNull(model).getEntitiesByName("screen").single()
+        val manager = engine.renderableManager
+        return manager.getInstance(entity).also { check(it != 0 && manager.getPrimitiveCount(it) == 1) }
+    }
+
+    fun clearScreen() {
+        lifetime.requireReady()
+        if (screenMaterial == null) return
+        try {
+            engine.renderableManager.setMaterialInstanceAt(screenInstance(),0,requireNotNull(screenOriginal))
+            engine.flushAndWait()
+            destroyScreenTexture()
+        } catch (failure: RuntimeException) {
+            throw NativeCleanupFailure(Slot.SCREEN_TEXTURE,failure)
+        }
+    }
+
     fun setScreen(pixels: ScreenPixels) {
+        lifetime.requireReady()
+        // Keep the diagnostic marker path unchanged; its exact decoded CRC is independent of Studio filtering.
+        if (!studioSession) { setDiagnosticScreen(pixels); return }
+        val instance = screenInstance()
+        val manager = engine.renderableManager
+        val original = requireNotNull(screenOriginal)
+        check(original.material.hasParameter("baseColorMap"))
+        require(pixels.width > 0 && pixels.height > 0 && pixels.rgba.remaining() == pixels.width*pixels.height*4)
+        val levels = 32 - Integer.numberOfLeadingZeros(maxOf(pixels.width,pixels.height))
+        val next = Texture.Builder().width(pixels.width).height(pixels.height).levels(levels)
+            .sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.SRGB8_A8).build(engine)
+        var staged: com.google.android.filament.MaterialInstance? = null
+        // Staging has not mutated the attached model. Retire only unbound staged resources.
+        try {
+            next.setImage(engine,0,Texture.PixelBufferDescriptor(pixels.rgba.duplicate(),Texture.Format.RGBA,Texture.Type.UBYTE))
+            next.generateMipmaps(engine)
+            staged = com.google.android.filament.MaterialInstance.duplicate(original)
+            staged.setParameter("baseColorMap",next,TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
+                TextureSampler.MagFilter.LINEAR,TextureSampler.WrapMode.CLAMP_TO_EDGE).apply { anisotropy = 4f })
+        } catch (failure: RuntimeException) {
+            try {
+                engine.flushAndWait()
+                staged?.let(engine::destroyMaterialInstance)
+                engine.destroyTexture(next)
+                engine.flushAndWait()
+            } catch (cleanup: RuntimeException) {
+                cleanup.addSuppressed(failure)
+                throw NativeCleanupFailure(Slot.SCREEN_TEXTURE,cleanup)
+            }
+            throw failure
+        }
+        val replacement = requireNotNull(staged)
+        val oldMaterial = screenMaterial
+        val oldTexture = screenTexture
+        screenMaterial = replacement
+        screenTexture = next
+        try {
+            manager.setMaterialInstanceAt(instance,0,replacement)
+            engine.flushAndWait()
+            oldMaterial?.let(engine::destroyMaterialInstance)
+            oldTexture?.let(engine::destroyTexture)
+            engine.flushAndWait()
+        } catch (failure: RuntimeException) {
+            // Binding may already have changed; cannot safely guess which handle is live.
+            throw NativeCleanupFailure(Slot.SCREEN_TEXTURE,failure)
+        }
+    }
+
+    private fun setDiagnosticScreen(pixels: ScreenPixels) {
         lifetime.requireReady()
         val entity = requireNotNull(model).getEntitiesByName("screen").single()
         val manager = engine.renderableManager
@@ -569,12 +703,17 @@ internal class RenderSession private constructor(private val engine: Engine) {
         resourceLoader.loadResources(asset)
         asset.releaseSourceData()
         world.addEntities(asset.entities)
-        if (studioSession) configureModelShadows(asset)
+        if (studioSession) {
+            screenOriginal = requireNotNull(engine.renderableManager.getMaterialInstanceAt(screenInstance(),0))
+            configureModelShadows(asset)
+        }
     }
 
     fun replaceModel(bytes: ByteBuffer) {
         lifetime.requireReady()
         val previous = requireNotNull(model)
+        if (studioSession) clearScreen()
+        screenOriginal = null
         model = null
         try {
             engine.flushAndWait()
@@ -692,7 +831,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private fun configureFocus(target: View, width: Int, height: Int, transparentStill: Boolean = false) {
         target.setDepthOfFieldOptions(View.DepthOfFieldOptions().apply {
             enabled = focusMode.enabledForStill(width,height,transparentStill)
-            cocScale = focusMode.cocScale
+            cocScale = focusMode.scaleFor(focusRig)
             foregroundRingCount = 3
             backgroundRingCount = 3
             fastGatherRingCount = 3
@@ -706,7 +845,12 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val lens = camera ?: return
         val eye = rig.position
         val up = rig.up
-        lens.setProjection(rig.verticalFovDegrees, width.toDouble() / height, 0.001, 100.0, Camera.Fov.VERTICAL)
+        val (near,far) = studioDevice?.clipping(rig,gradientActive) ?: (.001 to 100.0)
+        lens.setProjection(rig.verticalFovDegrees, width.toDouble() / height, near, far, Camera.Fov.VERTICAL)
+        if (focusRig.verticalFovDegrees != rig.verticalFovDegrees) {
+            focusRig = rig
+            if (focusMode != StudioFocus.OFF) view?.let { configureFocus(it,previewWidth,previewHeight) }
+        }
         lens.lookAt(eye.x, eye.y, eye.z, rig.target.x, rig.target.y, rig.target.z, up.x, up.y, up.z)
         if (focusMode != StudioFocus.OFF) lens.setFocusDistance(focusMode.distanceMeters(rig,lens.focalLength))
         if (gradientActive) backdrop?.let {
@@ -792,6 +936,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
             offscreen.renderTarget = target
             if (studioSession) {
                 configureViewShadows(offscreen)
+                focusRig = rig
                 configureFocus(offscreen,size.width,size.height,transparent)
             }
             offscreen.blendMode = if (transparent) View.BlendMode.TRANSLUCENT else View.BlendMode.OPAQUE

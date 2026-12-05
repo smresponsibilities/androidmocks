@@ -107,13 +107,13 @@ class MotionTimelineTest {
             val home=device.homeRig()
             val keys=preset.keyframes(home,device)
             assertEquals(home,keys.first().rig)
-            assertTrue(keys.all { it.rig.distanceMeters in device.minDistance..2.0 })
+            assertTrue(keys.all { it.rig.distanceMeters in device.minimumFor(it.rig)..StudioDevice.MAX_DISTANCE })
             assertTrue(MotionTimeline(keys).durationUs>0)
         }
     }
 
     @Test fun deviceSwitchPreservesTimingAndBoundsWithUndo() {
-        val close=StudioDevice.PHONE.homeRig().copy(distanceMeters=.18).orbit(30.0,10.0)
+        val close=CameraRig(distanceMeters=.18).orbit(30.0,10.0)
         val old=MotionTimeline(listOf(MotionKeyframe(close,500_000,1_000_000,MotionEase.EASE_OUT),
             MotionKeyframe(b,250_000,0)))
         val tablet=old.forDevice(StudioDevice.TABLET)

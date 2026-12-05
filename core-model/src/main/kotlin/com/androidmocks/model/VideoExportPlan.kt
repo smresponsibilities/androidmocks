@@ -31,7 +31,7 @@ data class VideoExportPlan(val scene: Scene,val output: VideoOutput,val screenSh
     init {
         require(durationUs>0)
         require(screenSha256==null || screenSha256.matches(Regex("[0-9a-f]{64}")))
-        require(motion.keyframes.all { it.rig.distanceMeters in scene.device.minDistance..2.0 })
+        require(motion.keyframes.all { it.rig.distanceMeters in scene.device.minimumFor(it.rig)..StudioDevice.MAX_DISTANCE })
     }
     fun timestampUs(index: Long)=output.rate.frameTimeUs(index,durationUs)
     fun rigAt(index: Long)=motion.evaluate(timestampUs(index))

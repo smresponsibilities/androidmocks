@@ -26,7 +26,8 @@ class StudioIntegrationTest {
             var count = 0L
             scenario.onActivity { activity ->
                 val view = activity.studioViewport
-                if (view == null || !view.holder.surface.isValid || view.submittedFrameCount <= after) {
+                if (view == null || view.screenPreparationPending || view.screenPreparationFailed ||
+                    !view.holder.surface.isValid || view.submittedFrameCount <= after) {
                     latch.countDown()
                 } else {
                     count = view.submittedFrameCount
@@ -78,9 +79,11 @@ class StudioIntegrationTest {
                 assertEquals(240,decoded.width)
                 assertEquals(480,decoded.height)
                 val fitted = screenPixels(decoded,StudioDevice.PHONE,ScreenFit.COVER)
+                assertEquals(1536,fitted.height)
                 assertEquals(fitted.width*fitted.height*4,fitted.rgba.remaining())
                 fun rgb(x:Int,y:Int):Int {
                     val offset=(y*fitted.width+x)*4
+                    assertEquals(255,fitted.rgba.get(offset+3).toInt() and 255)
                     return Color.rgb(fitted.rgba.get(offset).toInt() and 255,
                         fitted.rgba.get(offset+1).toInt() and 255,fitted.rgba.get(offset+2).toInt() and 255)
                 }
@@ -90,13 +93,26 @@ class StudioIntegrationTest {
                 assertEquals(Color.YELLOW,rgb(fitted.width*3/4,fitted.height*3/4))
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     var count = frame(scenario,0)
-                    scenario.onActivity { requireNotNull(it.studioViewport).showPhoto(decoded,ScreenFit.COVER) }
+                    scenario.onActivity {
+                        requireNotNull(it.studioViewport).showPhoto(requireNotNull(decoded.copy(Bitmap.Config.ARGB_8888,false)),ScreenFit.COVER)
+                    }
                     count = frame(scenario,count)
                     scenario.onActivity { it.selectDevice(StudioDevice.TABLET) }
                     count = frame(scenario,count)
-                    scenario.onActivity { requireNotNull(it.studioViewport).showPhoto(null,ScreenFit.CONTAIN) }
+                    scenario.onActivity {
+                        val viewport = requireNotNull(it.studioViewport)
+                        assertEquals(1,viewport.modelReplacementCount)
+                        viewport.changeScreenFit(ScreenFit.CONTAIN)
+                        viewport.changeScreenFit(ScreenFit.COVER)
+                        viewport.showPhoto(null,ScreenFit.CONTAIN)
+                    }
                     frame(scenario,count)
-                    scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
+                    scenario.onActivity {
+                        val viewport = requireNotNull(it.studioViewport)
+                        assertEquals(1,viewport.engineOpenCount)
+                        assertEquals(1,viewport.modelReplacementCount)
+                        assertFalse(viewport.screenPreparationPending)
+                    }
                 }
             } finally { decoded.recycle() }
             assertThrows(IllegalArgumentException::class.java) {
@@ -292,10 +308,44 @@ class StudioIntegrationTest {
         } finally { bitmap.recycle() }
     }
 
+    private fun captureTurntable(scenario: ActivityScenario<MainActivity>, name: String) {
+        val output=java.util.concurrent.atomic.AtomicReference<ByteArray>()
+        val latch=CountDownLatch(1)
+        scenario.onActivity { activity ->
+            assertTrue(requireNotNull(activity.studioViewport).captureStill(true,768) { size,rgba ->
+                try { output.set(StillPng.encode(size,rgba)) }
+                finally { latch.countDown() }
+            })
+        }
+        assertTrue("Turntable readback timed out",latch.await(20,TimeUnit.SECONDS))
+        val bytes=requireNotNull(output.get())
+        val image=requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+        try {
+            val pixels=IntArray(image.width*image.height)
+            image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+            assertTrue(pixels.count { Color.alpha(it)==255 }>100)
+            assertTrue(pixels.count { Color.alpha(it)==0 }>100)
+            assertTrue(pixels.toSet().size>30)
+        } finally { image.recycle() }
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        java.io.File(java.io.File(context.cacheDir,"studio-visual").apply { mkdirs() },name).writeBytes(bytes)
+    }
+
     @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var count = frame(scenario,0)
             captureStudioEvidence("phone-editor.png")
+            captureTurntable(scenario,"phone-front.png")
+            scenario.onActivity { it.selectComposition(com.androidmocks.model.StudioComposition.HERO) }
+            count=frame(scenario,count)
+            captureTurntable(scenario,"phone-hero.png")
+            scenario.onActivity {
+                val scene=com.androidmocks.model.Scene()
+                requireNotNull(it.studioViewport).showStudioScene(scene.copy(studioRig=StudioDevice.PHONE.homeRig().orbit(180.0,0.0)))
+            }
+            captureTurntable(scenario,"phone-rear.png")
+            scenario.onActivity { it.resetCamera() }
+            count=frame(scenario,count)
             lateinit var viewport: FixtureViewport
             scenario.onActivity { viewport = requireNotNull(it.studioViewport) }
             for (device in listOf(StudioDevice.TABLET, StudioDevice.SLAB, StudioDevice.PHONE)) {

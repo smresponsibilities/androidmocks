@@ -9,7 +9,37 @@ class StudioPresetsTest {
             val rigs = StudioComposition.entries.map { it.rig(device) }
             assertEquals(4,rigs.toSet().size)
             assertEquals(device.homeRig(),StudioComposition.FRONT.rig(device))
-            assertTrue(rigs.all { it.distanceMeters in device.minDistance..2.0 })
+            assertTrue(rigs.all { it.distanceMeters in device.minimumFor(it)..StudioDevice.MAX_DISTANCE })
+        }
+    }
+
+    @Test fun telephotoPreservesTargetPlaneScaleAndLegacyPoses() {
+        for (device in StudioDevice.entries) {
+            val legacy = CameraRig(distanceMeters=device.legacyHomeDistance)
+            val home = device.homeRig()
+            val p = Vec3(0.02,0.05,0.0)
+            val canvas = CanvasSize(1080,1920)
+            val a = requireNotNull(legacy.project(p,canvas))
+            val b = requireNotNull(home.project(p,canvas))
+            assertEquals(a.x,b.x,1e-12)
+            assertEquals(a.y,b.y,1e-12)
+            val oldClose = legacy.copy(distanceMeters=device.legacyMinDistance)
+            assertEquals(oldClose,device.bound(oldClose))
+            assertEquals(StudioDevice.MAX_DISTANCE,device.bound(home.dolly(100.0)).distanceMeters,0.0)
+            assertEquals(4f,StudioFocus.SUBTLE.scaleFor(legacy),1e-6f)
+            assertTrue(StudioFocus.SUBTLE.scaleFor(home)<4f)
+        }
+    }
+
+    @Test fun clippingContainsDeviceAndGradientForLegacyAndNewRigs() {
+        for (device in StudioDevice.entries) for (fov in listOf(28.0,45.0)) {
+            for (yaw in listOf(0.0,90.0,180.0)) {
+                val rig=device.bound(device.homeRig().copy(verticalFovDegrees=fov).orbit(yaw,-12.0).pan(.1,.08))
+                val depth=-rig.cameraSpace(Vec3(0.0,0.0,0.0)).z
+                val (near,far)=device.clipping(rig,true)
+                assertTrue(near>0.0 && near<depth-device.boundingRadius)
+                assertTrue(far>depth+device.boundingRadius && far>8.0)
+            }
         }
     }
 

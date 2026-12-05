@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.graphics.Bitmap
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import java.util.concurrent.Executors
@@ -58,7 +57,6 @@ class MainActivity : ComponentActivity() {
     private val photoWorker = Executors.newSingleThreadExecutor()
     private var photoTask: java.util.concurrent.Future<*>? = null
     private var photoGeneration = 0L
-    private var photo: Bitmap? = null
     private var hasPhoto by mutableStateOf(false)
     private var importing by mutableStateOf(false)
     private var photoError by mutableStateOf(false)
@@ -79,11 +77,8 @@ class MainActivity : ComponentActivity() {
                         importing = false
                         if (result == null) photoError = true
                         else {
-                            val previous = photo
-                            photo = result
                             hasPhoto = true
-                            studioViewport?.showPhoto(result,screenFit)
-                            previous?.recycle()
+                            viewport().showPhoto(result,screenFit)
                         }
                     }
                 }
@@ -163,18 +158,15 @@ class MainActivity : ComponentActivity() {
     private fun pickPhoto() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     private fun changeFit(mode: ScreenFit) {
         screenFit = mode
-        studioViewport?.showPhoto(photo,mode)
+        studioViewport?.changeScreenFit(mode)
     }
     private fun clearPhoto() {
         photoGeneration++
         photoTask?.cancel(true)
         importing = false
         photoError = false
-        val previous = photo
-        photo = null
         hasPhoto = false
         studioViewport?.showPhoto(null,screenFit)
-        previous?.recycle()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -198,7 +190,8 @@ class MainActivity : ComponentActivity() {
         statusListener = { status = it }
         studioTouch = { event -> touch.handle(event) }
         showStudioScene(displayScene())
-        showPhoto(photo,screenFit)
+        screenStatusListener = { ok -> photoError = !ok }
+        changeScreenFit(screenFit)
         setActive(started)
         studioViewport = this
     }
@@ -329,8 +322,7 @@ class MainActivity : ComponentActivity() {
         dispatch(EditorAction.Edit(editor.scene.withStudioRig(boundedRig(currentRig().dolly(factor)))))
     }
     private fun currentRig() = editor.scene.studioRig ?: editor.scene.device.homeRig()
-    private fun boundedRig(rig: CameraRig) = rig.copy(distanceMeters =
-        rig.distanceMeters.coerceIn(editor.scene.device.minDistance, 2.0))
+    private fun boundedRig(rig: CameraRig) = editor.scene.device.bound(rig)
 
     private fun restoreStudio(saved: Bundle?) {
         val data = saved?.getDoubleArray("studio.rig") ?: return
@@ -377,7 +369,6 @@ class MainActivity : ComponentActivity() {
         pendingPng = null
         exportWorker.shutdownNow()
         studioViewport?.dispose(); studioViewport = null
-        photo?.recycle(); photo = null
         super.onDestroy()
     }
 

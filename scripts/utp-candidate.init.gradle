@@ -42,6 +42,12 @@ gradle.projectsEvaluated {
                 def graph = cfg.incoming.resolutionResult
                 def unresolved = graph.allDependencies.findAll { it instanceof UnresolvedDependencyResult }
                 if (!unresolved.empty) throw new GradleException("Unresolved dependency: ${name}: ${unresolved}")
+                if (System.getProperty('androidmocks.utp.resolveArtifacts') == 'true' && name in names) {
+                    def resolved = cfg.incoming.artifacts.artifacts
+                    if (resolved.empty || resolved.any { !it.file.isFile() }) {
+                        throw new GradleException("Missing UTP artifact: ${name}")
+                    }
+                }
                 result[name] = graph.allComponents.collect { c ->
                     def id = c.id
                     id instanceof ModuleComponentIdentifier ? "${id.group}:${id.module}:${id.version}".toString() : null

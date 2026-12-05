@@ -1,7 +1,7 @@
-name: B01 UTP critical dependency preflight
+name: B01 UTP candidate provenance and locks
 on:
   push:
-    branches: [audit/b01-utp-critical-preflight]
+    branches: [audit/b01-utp-provenance]
 permissions:
   contents: read
   actions: read
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -47,18 +47,148 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           ./gradlew --version | tee evidence/gradle-version.txt
-          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle wrapper --gradle-version 9.9.3 --distribution-type bin --gradle-distribution-sha256-sum 4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true wrapper --gradle-version 9.9.3 --distribution-type bin --gradle-distribution-sha256-sum 4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b
           echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c - | tee evidence/wrapper-verification.txt
           cp gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties gradlew gradlew.bat evidence/
-      - name: Record actual host and application dependency graphs
+      - name: Record candidate dependency publication status
         run: |
           set -euo pipefail
           mkdir -p evidence
-          python3 -m unittest discover -s tests -p test_utp_candidate.py -v
-          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.output="$PWD/evidence/before.json" :app:writeUtpCandidateGraphs
-          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true -Dandroidmocks.utp.output="$PWD/evidence/after.json" :app:writeUtpCandidateGraphs
-          python3 -m scripts.check_utp_candidate evidence
-      - name: Hash evidence
+          for module in filament-android gltfio-android; do
+            for version in 1.81.0 1.81.1; do
+              for repo in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+                url="$repo/com/google/android/filament/$module/$version/$module-$version.pom"
+                code="$(curl -LsS --connect-timeout 10 --max-time 20 -o /dev/null -w '%{http_code}' "$url")" || code=transport_error
+                printf '%s %s\n' "$code" "$url" | tee -a evidence/maven-publication.txt
+              done
+            done
+          done
+      - name: Validate privacy resource policy
+        run: python3 scripts/check_backup_policy.py
+      - name: Generate unreviewed locks and verification metadata
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true --no-build-cache -Dandroidmocks.utp.resolveArtifacts=true -Dandroidmocks.utp.output="$PWD/evidence/utp-selected.json" --write-locks --write-verification-metadata sha256 :app:dependencies :core-model:dependencies :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug :app:writeUtpCandidateGraphs
+          test -s app/gradle.lockfile
+          test -s core-model/gradle.lockfile
+          test -s gradle/verification-metadata.xml
+          mkdir -p evidence/app evidence/core-model evidence/gradle
+          cp app/gradle.lockfile evidence/app/
+          cp core-model/gradle.lockfile evidence/core-model/
+          cp gradle/verification-metadata.xml evidence/gradle/
+          if test -f gradle.lockfile; then cp gradle.lockfile evidence/; fi
+      - name: Build and unit test
+        id: compile
+        run: ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true --no-build-cache --dependency-verification strict clean :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify resolved Filament AARs against canonical Central
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          for module in filament-android gltfio-android; do
+            version=1.81.1
+            url="https://repo.maven.apache.org/maven2/com/google/android/filament/$module/$version/$module-$version.aar"
+            temp="$(mktemp)"
+            curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 "$url" -o "$temp"
+            case "$module" in
+              filament-android) expected=74f727ea9afc1114c114886f17271f6ae1cc9b47311eb8705bd48357ce3ed3b8 ;;
+              gltfio-android) expected=09b076f36f0248f6471e04611a928550e8aef42c55d5f5ab0fb258e8cc522ac9 ;;
+              *) exit 1 ;;
+            esac
+            printf '%s  %s\n' "$expected" "$temp" | sha256sum -c -
+            printf '%s  %s-%s.aar (canonical Central)\n' "$expected" "$module" "$version" | tee -a evidence/filament-aar-sha256.txt
+            mapfile -t resolved < <(find "$GRADLE_USER_HOME/caches/modules-2/files-2.1/com.google.android.filament/$module/$version" -type f -name "$module-$version.aar")
+            test "${#resolved[@]}" -ge 1
+            for artifact in "${resolved[@]}"; do
+              printf '%s  %s\n' "$expected" "$artifact" | sha256sum -c - | tee -a evidence/filament-aar-sha256.txt
+            done
+            unzip -p "$temp" META-INF/com/android/build/gradle/aar-metadata.properties | tee "evidence/$module-aar-metadata.txt"
+            rm -f "$temp"
+          done
+      - name: Verify generated fixture in debug APK
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/debug/app-debug.apk | tee evidence/fixture-debug.txt
+      - name: Audit packaged permissions
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" | tee permissions.txt
+          if grep -E 'android.permission.(INTERNET|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|MANAGE_EXTERNAL_STORAGE)' permissions.txt; then
+            echo "::error::Unexpected network or broad media permission"
+            exit 1
+          fi
+      - name: Verify native library alignment in actual debug and release APKs
+        if: matrix.api == 36
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          command -v readelf
+          python3 -m unittest discover -s tests -p test_16kb_alignment.py -v
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:assembleRelease
+          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/release/app-release-unsigned.apk | tee evidence/fixture-release.txt
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
+          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-release.txt
+      - name: Selected runtime and test artifact inventories
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true --dependency-verification strict -I scripts/selected-artifacts.init.gradle -Dandroidmocks.inventory.dir="$PWD/evidence" :app:writeSelectedArtifactInventory
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true --dependency-verification strict buildEnvironment :app:buildEnvironment :core-model:buildEnvironment > evidence/build-environment.txt
+          python3 scripts/map_apk_inventory.py --inventory evidence/selected-artifacts.json --apk app/build/outputs/apk/debug/app-debug.apk --configuration debugRuntimeClasspath --output evidence/debug-apk-map.json
+          python3 scripts/map_apk_inventory.py --inventory evidence/selected-artifacts.json --apk app/build/outputs/apk/release/app-release-unsigned.apk --configuration releaseRuntimeClasspath --output evidence/release-apk-map.json
+      - name: Clean populated-cache offline verification
+        run: |
+          set -euo pipefail
+          ./gradlew --offline --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true -Dandroidmocks.utp.resolveArtifacts=true -Dandroidmocks.utp.output="$PWD/evidence/utp-selected.json" --no-build-cache --dependency-verification strict clean :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug :app:writeUtpCandidateGraphs 2>&1 | tee evidence/offline-build.txt
+      - name: Negative checksum control
+        run: |
+          set -euo pipefail
+          metadata=gradle/verification-metadata.xml
+          cp "$metadata" "$RUNNER_TEMP/androidmocks-verification-original.xml"
+          trap 'cp "$RUNNER_TEMP/androidmocks-verification-original.xml" "$metadata"' EXIT
+          python3 scripts/tamper_verification_candidate.py "$metadata"
+          rc=0
+          ./gradlew --offline --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true --dependency-verification strict -I scripts/selected-artifacts.init.gradle -Dandroidmocks.inventory.dir="$RUNNER_TEMP" :app:writeSelectedArtifactInventory > evidence/tamper-negative.txt 2>&1 || rc=$?
+          test "$rc" != 0
+          grep -Ei 'dependency verification failed|checksum.*(failed|different|does not match)|verification failed for' evidence/tamper-negative.txt
+          grep -F 'filament-android-1.81.1.aar' evidence/tamper-negative.txt
+          cp "$RUNNER_TEMP/androidmocks-verification-original.xml" "$metadata"
+          cmp "$metadata" evidence/gradle/verification-metadata.xml
+      - name: Query public-coordinate advisory inventory
+        run: |
+          python3 -m unittest discover -s tests -p 'test_audit_dependency_advisories.py' -v
+          python3 -m unittest discover -s tests -p 'test_map_apk_inventory.py' -v
+          python3 scripts/audit_dependency_advisories.py --root evidence --output evidence/advisories.json
+      - name: Verify fixed versions and frozen inventory delta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15936585899/zip" > "$RUNNER_TEMP/frozen-source.zip"
+          python3 -m unittest discover -s tests -p test_utp_provenance_delta.py -v
+          python3 scripts/check_build_classpath.py after evidence/build-environment.txt
+          python3 -m scripts.audit_utp_provenance_delta "$RUNNER_TEMP/frozen-source.zip" evidence
+      - name: Record selected Filament runtime dependencies
+        if: always() && steps.compile.outcome == 'success'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:dependencyInsight --configuration debugRuntimeClasspath --dependency com.google.android.filament | tee evidence/filament-dependencies.txt
+      # Diagnostic branch only: collect runtime evidence before the unchanged strict lint gate.
+      - name: Strict lint (mandatory)
+        if: always() && steps.compile.outcome == 'success'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:lintDebug 2>&1 | tee evidence/lint-build.txt
+      - name: Preserve complete lint report
+        if: always()
+        run: |
+          mkdir -p evidence
+          find app/build -type f -name 'lint-results-debug.txt' -print -exec cat {} \; -exec cp {} evidence/lint-results-debug.txt \; 2>/dev/null || true
+      - name: Hash evidence archive members
         if: always()
         run: |
           mkdir -p evidence
@@ -66,7 +196,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: b01-utp-critical-preflight
+          name: b01-utp-unreviewed-evidence
           path: evidence/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7

@@ -13,7 +13,7 @@ import java.util.concurrent.Future
  * Activity owns UI callbacks, not the executor; rotation cannot cancel a committed save.
  * One process and one private root, matching ProjectStorage's ownership contract.
  */
-internal class ProjectStore private constructor(private val context: Context) {
+internal class ProjectStore(private val context: Context) {
     private val io = ScheduledThreadPoolExecutor(1) { r -> Thread(r,"StudioProjectIO") }.apply {
         removeOnCancelPolicy = true
     }
@@ -21,10 +21,8 @@ internal class ProjectStore private constructor(private val context: Context) {
     private val saves = ProjectSaveQueue(io,ProjectDocument::projectId,ProjectDocument::revision, { storage.save(it) })
 
     companion object {
-        @Volatile private var instance: ProjectStore? = null
-        fun get(context: Context): ProjectStore = instance ?: synchronized(this) {
-            instance ?: ProjectStore(context.applicationContext).also { instance = it }
-        }
+        fun get(context: Context): ProjectStore =
+            (context.applicationContext as StudioApplication).projectStore
     }
 
     /** A preview bitmap belongs to the caller after takeBitmap; the media pin stays until close. */
@@ -50,14 +48,10 @@ internal class ProjectStore private constructor(private val context: Context) {
     internal class OpenProject(val document: ProjectDocument, val recovered: Boolean,
         val bitmap: Bitmap?, val missingMedia: Boolean)
 
-    private val selection by lazy { context.getSharedPreferences("studio_selection",Context.MODE_PRIVATE) }
-
-    fun selectedId(): Future<String> = io.submit(Callable {
-        selection.getString("active","default")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) } ?: "default"
-    })
+    fun selectedId(): Future<String> = io.submit(Callable { storage.selectedId() })
     fun listIds(): Future<List<String>> = io.submit(Callable { storage.listIds() })
 
-    /** Flush prior owner's pending writes before switching. The preference is only a UI pointer. */
+    /** Flush prior owner's pending writes before switching. The selection file is only a UI pointer. */
     fun open(id: String, previous: String? = null, remember: Boolean = false,
         createOnly: Boolean = false): Future<OpenProject> = io.submit(Callable {
         previous?.let { saves.drain(it).getOrThrow() }
@@ -70,7 +64,7 @@ internal class ProjectStore private constructor(private val context: Context) {
             is ProjectStorage.Loaded.Unsupported -> throw ProjectStorage.FutureSchema(loaded.version)
             is ProjectStorage.Loaded.Corrupt -> throw IOException(loaded.reason)
         }
-        if (remember && !selection.edit().putString("active",id).commit()) throw IOException("Cannot persist project selection")
+        if (remember) storage.rememberSelection(id)
         val bitmap = document.screenMedia?.let { media ->
             try { decodeVerified(media) } catch (_: Exception) { null }
         }

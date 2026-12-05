@@ -19,6 +19,25 @@ private object Codec:ProjectStorage.Codec<Doc> {
     }
 }
 class ProjectStorageTest {
+    @Test fun selectionIsAtomicValidatedAndSurvivesNewStore() {
+        val root = Files.createTempDirectory("selection-check").toFile()
+        try {
+            val storage = ProjectStorage(root,Codec)
+            check(storage.selectedId() == "default")
+            storage.save(Doc("one",1,emptySet()))
+            storage.save(Doc("two",1,emptySet()))
+            storage.rememberSelection("one")
+            check(ProjectStorage(root,Codec).selectedId() == "one")
+            check(runCatching { storage.rememberSelection("../escape") }.isFailure)
+            check(runCatching { storage.rememberSelection("missing") }.isFailure)
+            check(storage.selectedId() == "one")
+            storage.rememberSelection("two")
+            check(ProjectStorage(root,Codec).selectedId() == "two")
+            File(root,"active-project").writeText("invalid selection")
+            check(runCatching { storage.selectedId() }.isFailure)
+            check(storage.listIds() == listOf("one","two"))
+        } finally { root.deleteRecursively() }
+    }
     @Test fun atomicRecoveryMediaAndEnumeration(){
     var n=0
     fun checkThat(value:Boolean){check(value);n++}

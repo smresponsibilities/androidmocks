@@ -14,7 +14,6 @@
     <string name="fixture_zoom_in">Zoom in</string>
     <string name="fixture_zoom_out">Zoom out</string>
     <string name="fixture_viewport">Interactive synthetic 3D device</string>
-    <string name="studio_title">Mockup Studio</string>
     <string name="studio_device">Device</string>
     <string name="studio_camera">Camera</string>
     <string name="studio_background">Background</string>

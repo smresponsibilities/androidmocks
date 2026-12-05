@@ -105,6 +105,22 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
             Files.move(temp.toPath(),destination.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
         } finally { temp.delete() }
     }
+    /** Selection is a UI pointer, not an authoritative media reference. */
+    @Synchronized fun selectedId(): String {
+        val file = File(root,"active-project")
+        if (!present(file)) return "default"
+        if (!regular(file) || file.length() !in 1L..64L) throw IOException("Invalid project selection")
+        val id = file.readText(Charsets.US_ASCII)
+        if (!idPattern.matches(id)) throw IOException("Invalid project selection")
+        return id
+    }
+
+    @Synchronized fun rememberSelection(id: String) {
+        require(idPattern.matches(id))
+        if (load(id) !is Loaded.Found) throw IOException("Cannot select unreadable project")
+        atomicWrite(File(root,"active-project"),id.toByteArray(Charsets.US_ASCII))
+    }
+
     @Synchronized fun save(value: T) {
         val id=codec.id(value); validate(value,id)
         val dir=path(id)

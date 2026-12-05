@@ -37,7 +37,10 @@ class GenericDeviceTest(unittest.TestCase):
                 hashes.add(raw)
                 self.assertLess(len(raw),200000)
                 doc,binary=unpack(raw)
-                self.assertEqual(["enclosure","screen"],[x["name"] for x in doc["nodes"]])
+                names=[x["name"] for x in doc["nodes"]]
+                self.assertEqual(["enclosure","screen"],names[:2])
+                self.assertEqual(len(names),len(set(names)))
+                self.assertEqual(list(range(len(names))),doc["scenes"][0]["nodes"])
                 self.assertNotIn("uri",doc["buffers"][0])
                 self.assertNotIn("uri",doc["images"][0])
                 for v in doc["bufferViews"]:
@@ -89,6 +92,36 @@ class GenericDeviceTest(unittest.TestCase):
                 self.assertAlmostEqual(u,x/w+.5,places=6)
                 self.assertAlmostEqual(v,.5-y/h,places=6)
                 self.assertTrue(0<=u<=1 and 0<=v<=1)
+
+    def test_original_detail_geometry_and_materials(self):
+        for name,d in PRESETS.items():
+            doc,binary=unpack(make_glb(d,24))
+            meshes={m["name"]:m["primitives"][0] for m in doc["meshes"]}
+            lenses=1 if name=="tablet" else 2
+            self.assertEqual(5+2*lenses,len(meshes))
+            for key,p in meshes.items():
+                if key in ("enclosure","screen"):
+                    continue
+                pos=values(doc,binary,p["attributes"]["POSITION"])
+                norm=values(doc,binary,p["attributes"]["NORMAL"])
+                indices=[x[0] for x in values(doc,binary,p["indices"])]
+                self.assertTrue(all(math.isfinite(v) for xyz in pos for v in xyz))
+                self.assertTrue(all(0<=i<len(pos) for i in indices))
+                self.assertTrue(all(abs(sum(v*v for v in xyz)-1)<1e-6 for xyz in norm))
+                for a,b,c in zip(indices[::3],indices[1::3],indices[2::3]):
+                    u=[pos[b][i]-pos[a][i] for i in range(3)]
+                    v=[pos[c][i]-pos[a][i] for i in range(3)]
+                    cross=(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])
+                    self.assertGreater(sum(x*y for x,y in zip(cross,norm[a])),0)
+                self.assertIn(p["material"],(2,3,4))
+                if key.startswith("rear-"):
+                    self.assertLess(min(z for x,y,z in pos),-d.thickness/2)
+                    self.assertLess(max(abs(x) for x,y,z in pos),d.width/2)
+                    self.assertLess(max(abs(y) for x,y,z in pos),d.height/2)
+                else:
+                    self.assertGreater(max(x for x,y,z in pos),d.width/2)
+                    self.assertLess(max(abs(z) for x,y,z in pos),d.thickness/2)
+            self.assertEqual(1,meshes["screen"]["material"])
 
     def test_lod_monotonic(self):
         for d in PRESETS.values():

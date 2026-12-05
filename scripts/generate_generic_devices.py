@@ -97,6 +97,54 @@ def screen(device, segments):
     return pos,[(0,0,1)]*len(pos),indices,uv
 
 
+@dataclass(frozen=True)
+class Detail:
+    """Small original decorative solid; separate from the device-size policy."""
+    width: float
+    height: float
+    thickness: float
+    radius: float
+    bevel: float
+
+
+def detail_mesh(part, center, side, segments):
+    """Reuse the closed bevelled solid; proper rotations preserve triangle winding."""
+    positions, normals, indices = enclosure(part, segments)
+    def rotate(v):
+        x,y,z=v
+        if side == "rear":
+            return -x,y,-z
+        if side == "right":
+            return z,y,-x
+        raise ValueError("Unsupported detail orientation")
+    transformed=[tuple(a+b for a,b in zip(rotate(p),center)) for p in positions]
+    return transformed,[rotate(n) for n in normals],indices
+
+
+def device_details(d):
+    """Independent generic hardware accents, no manufacturer likeness or trademarks."""
+    rear=-d.thickness/2
+    tablet=d.width > .12
+    lens_radius=.0042 if tablet else .0038
+    gap=.002
+    lens_count=1 if tablet else 2
+    plate_width=2*lens_radius+.005
+    plate_height=lens_count*2*lens_radius+(lens_count-1)*gap+.005
+    cx=-d.width/2+max(d.radius,.010)+plate_width/2
+    cy=d.height/2-max(d.radius,.010)-plate_height/2
+    # Each rear piece is partially embedded in its support, not coplanar with it.
+    yield "rear-camera-plate", Detail(plate_width,plate_height,.0016,.003,.00035), (cx,cy,rear-.0006), "rear",2
+    for i in range(lens_count):
+        y=cy+(lens_count-1)*(.5)*(2*lens_radius+gap)-i*(2*lens_radius+gap)
+        yield f"rear-lens-rim-{i+1}", Detail(2*lens_radius,2*lens_radius,.0011,lens_radius*.95,.00025), (cx,y,rear-.00185),"rear",3
+        diameter=2*lens_radius-.0018
+        yield f"rear-lens-glass-{i+1}", Detail(diameter,diameter,.0008,diameter*.48,.00018), (cx,y,rear-.0025),"rear",4
+    for i,y in enumerate((d.height*.23,d.height*.06)):
+        width=d.thickness*.46
+        height=min(.014,d.height*.115)
+        yield f"side-button-{i+1}", Detail(width,height,.0012,width*.45,.0002), (d.width/2+.00035,y,0),"right",3
+
+
 def make_glb(device, segments=12):
     if type(segments) is not int or not 4 <= segments <= 32:
         raise ValueError("Unsupported corner resolution")
@@ -108,7 +156,10 @@ def make_glb(device, segments=12):
          "materials":[{"name":"enclosure","pbrMetallicRoughness":{"baseColorFactor":[.16,.19,.23,1],
                        "metallicFactor":.65,"roughnessFactor":.32}},
                       {"name":"screen","extensions":{"KHR_materials_unlit":{}},
-                       "pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0,"roughnessFactor":1}}],
+                       "pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0,"roughnessFactor":1}},
+                      {"name":"camera-plate","pbrMetallicRoughness":{"baseColorFactor":[.075,.085,.10,1],"metallicFactor":.25,"roughnessFactor":.42}},
+                      {"name":"machined-detail","pbrMetallicRoughness":{"baseColorFactor":[.30,.32,.36,1],"metallicFactor":.8,"roughnessFactor":.24}},
+                      {"name":"lens-glass","pbrMetallicRoughness":{"baseColorFactor":[.018,.033,.055,1],"metallicFactor":.12,"roughnessFactor":.16}}],
          "images":[],"textures":[{"source":0,"sampler":0}],
          "samplers":[{"magFilter":9729,"minFilter":9729,"wrapS":33071,"wrapT":33071}]}
     binary=bytearray()
@@ -145,6 +196,12 @@ def make_glb(device, segments=12):
     mesh("enclosure",*enclosure(device,segments),0)
     p,n,i,uv=screen(device,segments)
     mesh("screen",p,n,i,1,uv)
+    for name,part,center,side,material in device_details(device):
+        p,n,i=detail_mesh(part,center,side,min(segments,8))
+        index=len(doc["meshes"])
+        mesh(name,p,n,i,material)
+        doc["nodes"].append({"name":name,"mesh":index})
+        doc["scenes"][0]["nodes"].append(index)
     doc["images"].append({"bufferView":view(screen_png()),"mimeType":"image/png"})
     binary.extend(b"\0"*(-len(binary)%4))
     doc["buffers"].append({"byteLength":len(binary)})

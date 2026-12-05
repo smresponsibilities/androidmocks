@@ -632,6 +632,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         require(pixels.width > 0 && pixels.height > 0 && pixels.rgba.remaining() == pixels.width*pixels.height*4)
         val levels = 32 - Integer.numberOfLeadingZeros(maxOf(pixels.width,pixels.height))
         val next = Texture.Builder().width(pixels.width).height(pixels.height).levels(levels)
+            .usage(Texture.Usage.DEFAULT or Texture.Usage.GEN_MIPMAPPABLE)
             .sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.SRGB8_A8).build(engine)
         var staged: com.google.android.filament.MaterialInstance? = null
         // Staging has not mutated the attached model. Retire only unbound staged resources.

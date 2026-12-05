@@ -2,27 +2,203 @@ package com.androidmocks.app
 
 import android.os.Bundle
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.androidmocks.model.Scene
+import androidx.compose.ui.viewinterop.AndroidView
+import com.androidmocks.model.*
+import kotlin.math.hypot
 
 class MainActivity : ComponentActivity() {
+    private var editor by mutableStateOf(EditorState.create(Scene().withStudioRig(StudioDevice.PHONE.homeRig())))
+    private var status by mutableIntStateOf(R.string.fixture_waiting)
+    internal var studioViewport: FixtureViewport? = null
+        private set
+    private var started = false
+    private var gestureId = 0L
+    private val touch = StudioTouch()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { FoundationScreen(Scene()) { startActivity(Intent(this, FixtureActivity::class.java)) } } }
+        val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (debug && intent.getBooleanExtra("fixture_diagnostics", false)) {
+            setContent { MaterialTheme { FoundationScreen(Scene()) { startActivity(Intent(this, FixtureActivity::class.java)) } } }
+            return
+        }
+        restoreStudio(savedInstanceState)
+        setContent { MaterialTheme { StudioScreen(editor, status, ::viewport, ::selectDevice, ::selectBackground,
+            ::resetCamera, { zoom(0.85) }, { zoom(1.18) }, ::undo, ::redo) } }
+    }
+
+    private fun viewport(): FixtureViewport = studioViewport ?: FixtureViewport(this).apply {
+        statusListener = { status = it }
+        studioTouch = { event -> touch.handle(event) }
+        showStudioScene(editor.scene)
+        setActive(started)
+        studioViewport = this
+    }
+
+    private fun dispatch(action: EditorAction) {
+        editor = editor.reduce(action)
+        studioViewport?.showStudioScene(editor.scene)
+    }
+
+    internal fun selectDevice(device: StudioDevice) {
+        if (editor.scene.device == device) return
+        dispatch(EditorAction.Edit(editor.scene.copy(device = device).withStudioRig(device.homeRig())))
+    }
+    private fun selectBackground(background: StudioBackground) =
+        dispatch(EditorAction.Edit(editor.scene.copy(background = background)))
+    internal fun resetCamera() = dispatch(EditorAction.Edit(editor.scene.withStudioRig(editor.scene.device.homeRig())))
+    internal fun undo() = dispatch(EditorAction.Undo)
+    internal fun redo() = dispatch(EditorAction.Redo)
+    internal fun zoom(factor: Double) {
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(boundedRig(currentRig().dolly(factor)))))
+    }
+    private fun currentRig() = editor.scene.studioRig ?: editor.scene.device.homeRig()
+    private fun boundedRig(rig: CameraRig) = rig.copy(distanceMeters =
+        rig.distanceMeters.coerceIn(editor.scene.device.minDistance, 2.0))
+
+    private fun restoreStudio(saved: Bundle?) {
+        val data = saved?.getDoubleArray("studio.rig") ?: return
+        if (data.size != 9) return
+        try {
+            val device = StudioDevice.valueOf(saved.getString("studio.device") ?: return)
+            val background = StudioBackground.valueOf(saved.getString("studio.background") ?: return)
+            val rig = CameraRig(Vec3(data[0], data[1], data[2]), Rotation(data[3], data[4], data[5], data[6]),
+                data[7], data[8])
+            editor = EditorState.create(Scene(device = device, background = background).withStudioRig(rig))
+        } catch (_: IllegalArgumentException) { /* Invalid saved state retains defaults. */ }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        val rig = currentRig()
+        val q = rig.orientation
+        outState.putDoubleArray("studio.rig", doubleArrayOf(rig.target.x, rig.target.y, rig.target.z,
+            q.x, q.y, q.z, q.w, rig.distanceMeters, rig.verticalFovDegrees))
+        outState.putString("studio.device", editor.scene.device.name)
+        outState.putString("studio.background", editor.scene.background.name)
+        super.onSaveInstanceState(outState)
+    }
+    override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
+    override fun onStop() { touch.cancel(); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onDestroy() { studioViewport?.dispose(); studioViewport = null; super.onDestroy() }
+
+    private inner class StudioTouch {
+        private var id: Long? = null
+        private var points = emptyMap<Int, Pair<Float, Float>>()
+        fun cancel() { id?.let { dispatch(EditorAction.CancelGesture(it)) }; id = null; points = emptyMap() }
+        private fun sample(e: MotionEvent, excluded: Int = -1) =
+            (0 until e.pointerCount).filter { it != excluded }.associate { e.getPointerId(it) to (e.getX(it) to e.getY(it)) }
+        fun handle(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    cancel()
+                    gestureId++
+                    id = gestureId
+                    dispatch(EditorAction.BeginGesture(gestureId))
+                    points = sample(e)
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> points = sample(e)
+                MotionEvent.ACTION_POINTER_UP -> points = sample(e, e.actionIndex)
+                MotionEvent.ACTION_MOVE -> {
+                    val token = id ?: return true
+                    val next = sample(e)
+                    val common = points.keys.intersect(next.keys).sorted()
+                    var rig = currentRig()
+                    if (common.size == 1) {
+                        val a = points.getValue(common[0]); val b = next.getValue(common[0])
+                        rig = rig.orbit(-(b.first-a.first).toDouble()*0.45, -(b.second-a.second).toDouble()*0.45)
+                    } else if (common.size >= 2) {
+                        val a = points.getValue(common[0]); val b = points.getValue(common[1])
+                        val c = next.getValue(common[0]); val d = next.getValue(common[1])
+                        val old = hypot((a.first-b.first).toDouble(), (a.second-b.second).toDouble())
+                        val span = hypot((c.first-d.first).toDouble(), (c.second-d.second).toDouble())
+                        if (old > 2 && span > 2) rig = boundedRig(rig.dolly(old/span))
+                        val scale = rig.distanceMeters / (studioViewport?.height ?: 1).coerceAtLeast(1)
+                        rig = rig.pan(-((c.first+d.first-a.first-b.first)/2)*scale,
+                            ((c.second+d.second-a.second-b.second)/2)*scale)
+                    }
+                    points = next
+                    val nextScene = editor.scene.withStudioRig(rig)
+                    dispatch(EditorAction.PreviewCamera(token, nextScene.camera, rig))
+                }
+                MotionEvent.ACTION_UP -> {
+                    id?.let { dispatch(EditorAction.CommitGesture(it)) }
+                    id = null; points = emptyMap(); studioViewport?.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> cancel()
+            }
+            return true
+        }
+    }
+}
+
+@Composable
+private fun StudioScreen(state: EditorState, status: Int, viewport: () -> FixtureViewport,
+    chooseDevice: (StudioDevice) -> Unit, chooseBackground: (StudioBackground) -> Unit,
+    reset: () -> Unit, zoomIn: () -> Unit, zoomOut: () -> Unit, undo: () -> Unit, redo: () -> Unit) {
+    var tab by remember { mutableIntStateOf(0) }
+    val tabs = listOf(R.string.studio_device, R.string.studio_camera, R.string.studio_background, R.string.studio_export)
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.safeDrawingPadding().fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(R.string.studio_title), style = MaterialTheme.typography.titleLarge)
+                Row {
+                    TextButton(onClick = undo, enabled = state.canUndo) { Text(stringResource(R.string.studio_undo)) }
+                    TextButton(onClick = redo, enabled = state.canRedo) { Text(stringResource(R.string.studio_redo)) }
+                }
+            }
+            Text(stringResource(status), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
+            AndroidView(factory = { viewport() }, modifier = Modifier.fillMaxWidth().weight(1f))
+            TabRow(selectedTabIndex = tab) {
+                tabs.forEachIndexed { index, label ->
+                    Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(label), maxLines = 1) })
+                }
+            }
+            Column(Modifier.fillMaxWidth().height(156.dp).verticalScroll(rememberScrollState()).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                when (tab) {
+                    0 -> {
+                        val labels = listOf(R.string.studio_phone, R.string.studio_tablet, R.string.studio_slab)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StudioDevice.entries.forEachIndexed { i, device ->
+                                FilterChip(selected = state.scene.device == device, onClick = { chooseDevice(device) },
+                                    label = { Text(stringResource(labels[i])) })
+                            }
+                        }
+                        Text(stringResource(R.string.studio_device_help))
+                    }
+                    1 -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = zoomIn) { Text(stringResource(R.string.fixture_zoom_in)) }
+                            TextButton(onClick = zoomOut) { Text(stringResource(R.string.fixture_zoom_out)) }
+                            TextButton(onClick = reset) { Text(stringResource(R.string.fixture_reset)) }
+                        }
+                        Text(stringResource(R.string.studio_camera_help))
+                    }
+                    2 -> {
+                        val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StudioBackground.entries.forEachIndexed { i, bg ->
+                                FilterChip(selected = state.scene.background == bg, onClick = { chooseBackground(bg) },
+                                    label = { Text(stringResource(labels[i])) })
+                            }
+                        }
+                    }
+                    else -> Text(stringResource(R.string.studio_export_pending))
+                }
+            }
+        }
     }
 }
 

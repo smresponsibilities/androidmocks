@@ -3,7 +3,6 @@ package com.androidmocks.app
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Build
@@ -166,21 +165,14 @@ class EncoderSurfaceProbeTest {
     }
 
     private fun verifyMuxed(file: File,width: Int,height: Int,rate: VideoRate,duration: Long) {
-        val extractor=MediaExtractor()
-        try {
-            extractor.setDataSource(file.absolutePath)
-            assertEquals(1,extractor.trackCount)
-            val format=extractor.getTrackFormat(0)
-            assertEquals(MediaFormat.MIMETYPE_VIDEO_AVC,format.getString(MediaFormat.KEY_MIME))
-            assertEquals(width,format.getInteger(MediaFormat.KEY_WIDTH))
-            assertEquals(height,format.getInteger(MediaFormat.KEY_HEIGHT))
-            extractor.selectTrack(0)
-            val order=VideoSampleOrder(duration,rate)
-            while(extractor.sampleTrackIndex>=0) {
-                order.accept(extractor.sampleTime)
-                extractor.advance()
-            }
-            order.finish()
-        } finally { extractor.release() }
+        val report=StagedAvcVerifier.verify(file,width,height,rate,duration)
+        assertEquals(rate.frameCount(duration),report.frameCount)
+        assertEquals(file.length(),report.bytes)
+        assertTrue("Wrong dimensions must fail",
+            runCatching { StagedAvcVerifier.verify(file,width+1,height,rate,duration) }.isFailure)
+        assertTrue("Wrong frame count must fail",
+            runCatching { StagedAvcVerifier.verify(file,width,height,rate,duration+100_000) }.isFailure)
+        assertTrue("Cancelled verification must fail",
+            runCatching { StagedAvcVerifier.verify(file,width,height,rate,duration) { true } }.isFailure)
     }
 }

@@ -1,7 +1,7 @@
-name: Strict lint migration preflight
+name: B01 migrated dependency evidence
 on:
   push:
-    branches: [audit/b02-lint-migration]
+    branches: [audit/b01-migrated-lock-evidence]
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -37,10 +37,10 @@ jobs:
           done
       - name: SDK
         run: sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
-      - name: Restore Gradle dependency cache
-        uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
+      - name: Configure Gradle without restored cache
+        uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          cache-disabled: true
       - name: Verify candidate Gradle and regenerate wrapper in runner
         run: |
           set -euo pipefail
@@ -64,9 +64,23 @@ jobs:
           done
       - name: Validate privacy resource policy
         run: python3 scripts/check_backup_policy.py
+      - name: Generate unreviewed locks and verification metadata
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          ./gradlew --no-daemon --no-build-cache --write-locks --write-verification-metadata sha256 :app:dependencies :core-model:dependencies :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug
+          test -s app/gradle.lockfile
+          test -s core-model/gradle.lockfile
+          test -s gradle/verification-metadata.xml
+          mkdir -p evidence/app evidence/core-model evidence/gradle
+          cp app/gradle.lockfile evidence/app/
+          cp core-model/gradle.lockfile evidence/core-model/
+          cp gradle/verification-metadata.xml evidence/gradle/
+          if test -f gradle.lockfile; then cp gradle.lockfile evidence/; fi
       - name: Build and unit test
         id: compile
-        run: ./gradlew --no-daemon :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+        run: ./gradlew --no-daemon --no-build-cache --dependency-verification strict clean :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify resolved Filament AARs against canonical Central
         run: |
           set -euo pipefail
@@ -111,6 +125,36 @@ jobs:
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-release.txt
+      - name: Selected runtime and test artifact inventories
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --dependency-verification strict -I scripts/selected-artifacts.init.gradle -Dandroidmocks.inventory.dir="$PWD/evidence" :app:writeSelectedArtifactInventory
+          ./gradlew --no-daemon --dependency-verification strict buildEnvironment :app:buildEnvironment :core-model:buildEnvironment > evidence/build-environment.txt
+          python3 scripts/map_apk_inventory.py --inventory evidence/selected-artifacts.json --apk app/build/outputs/apk/debug/app-debug.apk --configuration debugRuntimeClasspath --output evidence/debug-apk-map.json
+          python3 scripts/map_apk_inventory.py --inventory evidence/selected-artifacts.json --apk app/build/outputs/apk/release/app-release-unsigned.apk --configuration releaseRuntimeClasspath --output evidence/release-apk-map.json
+      - name: Clean populated-cache offline verification
+        run: |
+          set -euo pipefail
+          ./gradlew --offline --no-daemon --no-build-cache --dependency-verification strict clean :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug 2>&1 | tee evidence/offline-build.txt
+      - name: Negative checksum control
+        run: |
+          set -euo pipefail
+          metadata=gradle/verification-metadata.xml
+          cp "$metadata" "$RUNNER_TEMP/androidmocks-verification-original.xml"
+          trap 'cp "$RUNNER_TEMP/androidmocks-verification-original.xml" "$metadata"' EXIT
+          python3 scripts/tamper_verification_candidate.py "$metadata"
+          rc=0
+          ./gradlew --offline --no-daemon --dependency-verification strict -I scripts/selected-artifacts.init.gradle -Dandroidmocks.inventory.dir="$RUNNER_TEMP" :app:writeSelectedArtifactInventory > evidence/tamper-negative.txt 2>&1 || rc=$?
+          test "$rc" != 0
+          grep -Ei 'dependency verification failed|checksum.*(failed|different|does not match)|verification failed for' evidence/tamper-negative.txt
+          grep -F 'filament-android-1.81.1.aar' evidence/tamper-negative.txt
+          cp "$RUNNER_TEMP/androidmocks-verification-original.xml" "$metadata"
+          cmp "$metadata" evidence/gradle/verification-metadata.xml
+      - name: Query public-coordinate advisory inventory
+        run: |
+          python3 -m unittest discover -s tests -p 'test_audit_dependency_advisories.py' -v
+          python3 -m unittest discover -s tests -p 'test_map_apk_inventory.py' -v
+          python3 scripts/audit_dependency_advisories.py --root evidence --output evidence/advisories.json
       - name: Record selected Filament runtime dependencies
         if: always() && steps.compile.outcome == 'success'
         run: |
@@ -129,10 +173,15 @@ jobs:
         run: |
           mkdir -p evidence
           find app/build -type f -name 'lint-results-debug.txt' -print -exec cat {} \; -exec cp {} evidence/lint-results-debug.txt \; 2>/dev/null || true
+      - name: Hash evidence archive members
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: emulator-api-${{ matrix.api }}-diagnostics
+          name: b01-migrated-unreviewed-evidence
           path: evidence/
           if-no-files-found: warn
           retention-days: 7

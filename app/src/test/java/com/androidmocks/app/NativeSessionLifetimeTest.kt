@@ -9,7 +9,7 @@ class NativeSessionLifetimeTest {
     private val creation = listOf(
         Slot.ENGINE, Slot.SYNCHRONIZE, Slot.RENDERER, Slot.SCENE, Slot.VIEW,
         Slot.CAMERA, Slot.SKYBOX, Slot.LIGHT, Slot.MATERIALS, Slot.ASSET_LOADER,
-        Slot.RESOURCES, Slot.MODEL, Slot.SWAP_CHAIN,
+        Slot.RESOURCES, Slot.MODEL, Slot.SCREEN_TEXTURE, Slot.SWAP_CHAIN,
     )
 
     @Test fun everyPartialAllocationPrefixUsesDependencyOrder() {

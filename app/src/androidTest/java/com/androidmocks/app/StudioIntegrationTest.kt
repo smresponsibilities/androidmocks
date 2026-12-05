@@ -59,6 +59,55 @@ class StudioIntegrationTest {
         throw AssertionError("Studio device did not render")
     }
 
+    @Test fun boundedPhotoDecodeFitAndLiveReplacement() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val file = java.io.File.createTempFile("synthetic-photo-", ".png", context.cacheDir)
+        val original = Bitmap.createBitmap(240,480,Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(original)
+        val paint = android.graphics.Paint()
+        for ((index,color) in listOf(Color.RED,Color.GREEN,Color.BLUE,Color.YELLOW).withIndex()) {
+            paint.color = color
+            val x = (index%2)*120f
+            val y = (index/2)*240f
+            canvas.drawRect(x,y,x+120f,y+240f,paint)
+        }
+        try {
+            file.outputStream().use { assertTrue(original.compress(Bitmap.CompressFormat.PNG,100,it)) }
+            val decoded = PhotoImport.decode(file)
+            try {
+                assertEquals(240,decoded.width)
+                assertEquals(480,decoded.height)
+                val fitted = screenPixels(decoded,StudioDevice.PHONE,ScreenFit.COVER)
+                assertEquals(fitted.width*fitted.height*4,fitted.rgba.remaining())
+                fun rgb(x:Int,y:Int):Int {
+                    val offset=(y*fitted.width+x)*4
+                    return Color.rgb(fitted.rgba.get(offset).toInt() and 255,
+                        fitted.rgba.get(offset+1).toInt() and 255,fitted.rgba.get(offset+2).toInt() and 255)
+                }
+                assertEquals(Color.RED,rgb(fitted.width/4,fitted.height/4))
+                assertEquals(Color.GREEN,rgb(fitted.width*3/4,fitted.height/4))
+                assertEquals(Color.BLUE,rgb(fitted.width/4,fitted.height*3/4))
+                assertEquals(Color.YELLOW,rgb(fitted.width*3/4,fitted.height*3/4))
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    var count = frame(scenario,0)
+                    scenario.onActivity { requireNotNull(it.studioViewport).showPhoto(decoded,ScreenFit.COVER) }
+                    count = frame(scenario,count)
+                    scenario.onActivity { it.selectDevice(StudioDevice.TABLET) }
+                    count = frame(scenario,count)
+                    scenario.onActivity { requireNotNull(it.studioViewport).showPhoto(null,ScreenFit.CONTAIN) }
+                    frame(scenario,count)
+                    scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
+                }
+            } finally { decoded.recycle() }
+            assertThrows(IllegalArgumentException::class.java) {
+                PhotoImport.stage(java.io.ByteArrayInputStream(ByteArray(9)),file,8)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                PhotoImport.decode(file)
+            }
+        } finally { original.recycle(); file.delete() }
+    }
+
     @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var count = frame(scenario,0)

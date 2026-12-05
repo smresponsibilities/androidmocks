@@ -296,7 +296,7 @@ adb_cmd shell am force-stop com.androidmocks.app
 timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.StudioIntegrationTest \
   com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/studio-instrumentation.txt"
-grep -Eq '^OK \(1 test\)' "$out/studio-instrumentation.txt"
+grep -Eq '^OK \(2 tests\)' "$out/studio-instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$out/studio-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/studio-crashes.txt"
 python3 scripts/fixture_smoke.py crashes "$out/studio-crashes.txt"

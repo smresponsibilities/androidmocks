@@ -82,8 +82,28 @@ for attempt in 1 2; do
   [[ "$found" == 1 ]]
   adb_cmd shell pidof com.androidmocks.app
 done
-# Test actual native rendering on the same installed APK, including teardown/re-entry.
-for attempt in 1 2; do
+# Preserve the original two observed control attempts. Four supplementary cold-launch
+# wait experiments follow, with separate evidence and strict first-capture verdicts.
+wait_failed=0
+for attempt in 1 2 3 4 5 6; do
+  if (( attempt > 2 )); then
+    adb_cmd shell am force-stop com.androidmocks.app
+    adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/wait-launch-$attempt.txt"
+    grep -q 'Status: ok' "$out/wait-launch-$attempt.txt"
+    found=0
+    for poll in 1 2 3 4 5; do
+      adb_cmd shell rm -f /sdcard/mocks-window.xml
+      if adb_cmd shell uiautomator dump /sdcard/mocks-window.xml &&
+         adb_cmd shell cat /sdcard/mocks-window.xml > "$out/wait-main-$attempt.xml" &&
+         python3 scripts/fixture_smoke.py tap "$out/wait-main-$attempt.xml" >/dev/null; then
+        found=1
+        break
+      fi
+      sleep 2
+    done
+    [[ "$found" == 1 ]]
+    python3 -m scripts.capture_presentation "$serial" "$out/wait-baseline-$attempt.json" --pre-entry
+  fi
   adb_cmd shell rm -f /sdcard/mocks-window.xml
   adb_cmd shell uiautomator dump /sdcard/mocks-window.xml
   adb_cmd shell cat /sdcard/mocks-window.xml > "$out/fixture-entry-$attempt.xml"
@@ -109,7 +129,11 @@ for attempt in 1 2; do
   for capture in 1 2 3; do
     kill -0 "$emu_pid" || { echo "::error::Emulator exited during fixture rendering"; exit 1; }
     adb_cmd shell rm -f /sdcard/mocks-fixture.png
-    if python3 -m scripts.capture_presentation "$serial" "$out/fixture-$attempt-capture-$capture-presentation.json" &&
+    capture_args=()
+    if (( attempt > 2 && capture == 1 )); then
+      capture_args=(--wait-baseline "$out/wait-baseline-$attempt.json")
+    fi
+    if python3 -m scripts.capture_presentation "$serial" "$out/fixture-$attempt-capture-$capture-presentation.json" "${capture_args[@]}" &&
        adb_cmd pull /sdcard/mocks-fixture.png "$out/fixture-$attempt-capture-$capture.png" &&
        /usr/bin/python3 scripts/fixture_smoke.py pixels "$out/fixture-$attempt-capture-$capture.png" "$out/fixture-window-$attempt.xml"; then
       echo "Verified fixture $attempt on capture $capture"
@@ -119,6 +143,12 @@ for attempt in 1 2; do
     sleep 2
   done
   [[ "$capture_ok" == 1 ]]
+  if (( attempt > 2 )); then
+    if (( capture != 1 )) || ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("wait_experiment",{}).get("status")=="observed" else 1)' "$out/fixture-$attempt-capture-1-presentation.json"; then
+      wait_failed=1
+      echo "::warning::Wait experiment $attempt did not prove valid timestamp and first-capture pixels"
+    fi
+  fi
   kill -0 "$emu_pid"
   adb_cmd shell pidof com.androidmocks.app
   adb_cmd shell input keyevent 4
@@ -180,3 +210,4 @@ python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
 kill -0 "$emu_pid"
 adb_cmd shell pidof com.androidmocks.app
 echo "PASS: API $api APK installed and launched twice with expected UI"
+[[ "$wait_failed" == 0 ]] || { echo "::error::Supplementary first-capture experiment failed"; exit 1; }

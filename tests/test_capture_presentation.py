@@ -1,5 +1,5 @@
 import unittest
-from scripts.capture_presentation import candidates, select_layer, latency, MAX_TIME
+from scripts.capture_presentation import candidates, select_layer, latency, MAX_TIME, wait_for_presentation
 
 
 class PresentationDiagnosticTest(unittest.TestCase):
@@ -45,3 +45,28 @@ class PresentationDiagnosticTest(unittest.TestCase):
         self.assertEqual(candidates("SurfaceView[com.androidmocks.app.fake/.FixtureActivity]#1"), [])
         self.assertIsNone(select_layer(["SurfaceView[com.androidmocks.app/.FixtureActivity]#12"]))
         self.assertIsNone(select_layer(["Background for - SurfaceView - com.androidmocks.app/.FixtureActivity#0"]))
+
+    def test_wait_requires_new_layer_evidence_and_valid_row(self):
+        ticks=[0.0]
+        def clock(): return ticks[0]
+        def pause(t): ticks[0]+=t
+        layer={"name":"fixture","kind":"legacy_surface"}
+        results=iter([{"status":"unavailable","selected_layer":layer},
+                      {"status":"observed","selected_layer":layer,"rows":[{"actual_ns":12,"ready_ns":11}]}])
+        wait=wait_for_presentation("emulator-5554",{"status":"absent","serial":"emulator-5554"},
+                                   lambda s,d: next(results),clock,pause)
+        self.assertEqual(wait["status"],"observed")
+        self.assertEqual(len(wait["observations"]),2)
+        self.assertEqual(wait_for_presentation("emulator-5554",{"status":"unavailable"})["reason"],"no_proven_pre_entry_absence")
+
+    def test_wait_rejects_layer_change_and_is_bounded(self):
+        ticks=[0.0]
+        def clock(): return ticks[0]
+        def pause(t): ticks[0]+=t
+        baseline={"status":"absent","serial":"emulator-5554"}
+        results=iter([{"status":"unavailable","selected_layer":{"name":"a"}},
+                      {"status":"observed","selected_layer":{"name":"b"},"rows":[{"actual_ns":12,"ready_ns":11}]}])
+        self.assertEqual(wait_for_presentation("emulator-5554",baseline,lambda s,d:next(results),clock,pause)["reason"],"layer_changed")
+        result=wait_for_presentation("emulator-5554",baseline,lambda s,d:{"status":"unavailable"},clock,pause)
+        self.assertEqual(result["status"],"unavailable")
+        self.assertLessEqual(len(result["observations"]),25)

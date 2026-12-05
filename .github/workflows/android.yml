@@ -1,7 +1,7 @@
-name: First frame presentation diagnostic
+name: First-frame bounded wait experiment
 on:
   push:
-    branches: [audit/b02-first-frame-presentation]
+    branches: [audit/b02-first-frame-wait]
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -115,7 +115,7 @@ jobs:
           emulator -list-avds | grep -Fx "mocks-ci-$API"
           emulator -accel-check | tee evidence/acceleration.txt
       - name: Install and launch twice
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_GPU: swangle

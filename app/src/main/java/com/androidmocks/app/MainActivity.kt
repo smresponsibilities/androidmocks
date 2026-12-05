@@ -309,7 +309,8 @@ class MainActivity : ComponentActivity() {
 
     internal fun selectDevice(device: StudioDevice) {
         if (editor.scene.device == device) return
-        dispatch(EditorAction.Edit(editor.scene.copy(device = device).withStudioRig(device.homeRig())))
+        dispatch(EditorAction.Edit(editor.scene.copy(device = device,
+            motion = editor.scene.motion?.forDevice(device)).withStudioRig(device.homeRig())))
     }
     internal fun selectBackground(background: StudioBackground) =
         dispatch(EditorAction.Edit(editor.scene.copy(background = background)))
@@ -444,7 +445,7 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
     addPose: () -> Unit, selectPose: (Int) -> Unit, replacePose: () -> Unit, removePose: () -> Unit,
     updateSegment: (Long, Long, MotionEase) -> Unit, appendPreset: (StudioMotionPreset) -> Unit,
     scrubMotion: (Long) -> Unit, toggleMotion: () -> Unit, exitPreview: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var transparent by rememberSaveable { mutableStateOf(true) }
     var aspectName by rememberSaveable { mutableStateOf(StillAspect.MATCH.name) }
     val aspect = StillAspect.valueOf(aspectName)
@@ -455,6 +456,7 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(R.string.studio_title), style = MaterialTheme.typography.titleLarge)
                 Row {
+                    TextButton(onClick = { tab = 4 },enabled = !exportBusy) { Text(stringResource(R.string.studio_export)) }
                     TextButton(onClick = undo, enabled = state.canUndo) { Text(stringResource(R.string.studio_undo)) }
                     TextButton(onClick = redo, enabled = state.canRedo) { Text(stringResource(R.string.studio_redo)) }
                 }
@@ -470,7 +472,8 @@ private fun StudioScreen(state: EditorState, status: Int, viewport: () -> Fixtur
                     Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(label), maxLines = 1) })
                 }
             }
-            Column(Modifier.fillMaxWidth().height(156.dp).verticalScroll(rememberScrollState()).padding(12.dp),
+            val panelScroll = key(tab) { rememberScrollState() }
+            Column(Modifier.fillMaxWidth().height(156.dp).verticalScroll(panelScroll).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 when (tab) {
                     0 -> {

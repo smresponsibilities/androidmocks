@@ -161,6 +161,7 @@ adb_cmd shell am force-stop com.androidmocks.app
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/studio-launch.txt"
 grep -q 'Status: ok' "$out/studio-launch.txt" || studio_failed=1
 adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell run-as com.androidmocks.app rm -rf cache/studio-visual
 studio_rc=0
 timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.StudioIntegrationTest \
@@ -169,6 +170,13 @@ if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(7 tests\)$' "$out/studio-instrum
    ! grep -q '^INSTRUMENTATION_CODE: -1' "$out/studio-instrumentation.txt"; then
   studio_failed=1
 fi
+mkdir -p "$out/studio-visual"
+for name in phone-editor.png tablet-editor.png; do
+  if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/$name" ||
+     ! test -s "$out/studio-visual/$name"; then
+    studio_failed=1
+  fi
+done
 adb_cmd logcat -b crash -d -v brief > "$out/studio-crashes.txt"
 python3 scripts/fixture_smoke.py crashes "$out/studio-crashes.txt" || studio_failed=1
 adb_cmd shell am force-stop com.androidmocks.app

@@ -112,6 +112,23 @@ class MotionTimelineTest {
         }
     }
 
+    @Test fun deviceSwitchPreservesTimingAndBoundsWithUndo() {
+        val close=StudioDevice.PHONE.homeRig().copy(distanceMeters=.18).orbit(30.0,10.0)
+        val old=MotionTimeline(listOf(MotionKeyframe(close,500_000,1_000_000,MotionEase.EASE_OUT),
+            MotionKeyframe(b,250_000,0)))
+        val tablet=old.forDevice(StudioDevice.TABLET)
+        assertEquals(old.durationUs,tablet.durationUs)
+        assertEquals(close.copy(distanceMeters=.30),tablet.keyframes.first().rig)
+        assertEquals(old.keyframes.first().ease,tablet.keyframes.first().ease)
+        assertEquals(old.keyframes.last(),tablet.keyframes.last())
+        assertEquals(.18,old.keyframes.first().rig.distanceMeters,0.0)
+        val original=Scene(device=StudioDevice.PHONE,motion=old)
+        val changed=original.copy(device=StudioDevice.TABLET,motion=tablet)
+        val state=EditorState.create(original).reduce(EditorAction.Edit(changed))
+        assertEquals(original,state.reduce(EditorAction.Undo).scene)
+        assertEquals(53L,VideoExportPlan(changed,VideoOutput(VideoQuality.HD,VideoFraming.SQUARE)).frameCount)
+    }
+
     @Test fun inputBoundsAndImmutableCopiesRejectMalformedEdits() {
         assertThrows(IllegalArgumentException::class.java) { MotionTimeline(emptyList()) }
         assertThrows(IllegalArgumentException::class.java) { MotionKeyframe(a,-1,0) }

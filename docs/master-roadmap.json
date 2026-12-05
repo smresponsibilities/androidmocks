@@ -365,7 +365,7 @@
         "B03-T01-S03"
       ],
       "implementation": "Photo picker/SAF fallback; bounded private staging copy, atomic content hash, no broad permissions; handle grant denial, cancellation.\n2026-12-06 parity refinement: Scoped picker works; add direct screen tap with stale-pick rejection, keep accessible import button; video picker only after B09.",
-      "verification": "Provider fixtures transient/persistable/corrupt/oversize and permission audit.\nAdditional acceptance: Provider cancel/error, no broad permissions, tap vs drag.",
+      "verification": "Provider fixtures transient/persistable/corrupt/oversize and permission audit.\nAdditional acceptance: Provider cancel/error, no broad permissions, tap vs drag.\nFresh blind source audit 2026-12-06: Image-only picker; video ingress remains B09; direct tap import requires gesture arbitration.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
@@ -457,7 +457,7 @@
         "B04-T03-S03"
       ],
       "implementation": "Check dimensions, overflow, peak memory; temp validation and MediaStore pending publication; SAF partial write limitations explicit.\n2026-12-06 parity refinement: Aspect and bounded PNG output implemented; add JPEG with explicit opaque background, share destination, exact dimensions and Play-oriented presets.",
-      "verification": "Aspect landmark tolerance, cancellation/ENOSPC, provider cleanup failure, no silent corruption.\nAdditional acceptance: Correct dimensions, cancel/failure cleanup, no silent format downgrade.",
+      "verification": "Aspect landmark tolerance, cancellation/ENOSPC, provider cleanup failure, no silent corruption.\nAdditional acceptance: Correct dimensions, cancel/failure cleanup, no silent format downgrade.\nFresh blind source audit 2026-12-06: Export shortcut candidate; JPEG/share and provider recovery pending.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
@@ -499,7 +499,7 @@
         "B05-T02-S03"
       ],
       "implementation": "Unit quaternion, target and projection, pan/dolly/orbit, dynamic clipping from scene bounds; validate extreme aspect and finite values.\n2026-12-06 parity refinement: Quaternion orbit implemented; add independent roll and numeric controls without Euler state.",
-      "verification": "T02, pole passage, reset and projection landmarks. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge. Camera rig240e489 run47536337448 job145724524569 SUCCESS; archive15939645958 independently SHA256 3e71f270750e91c7e1caced3b809c4cca03b0977a65ed52d1d3da0d1f890f7e5, actual JUnit XML CameraRigTest7/7, EditorStateTest6/6, SceneTest9/9; zero failures/errors/skips. Pure Kotlin preparation only, no native/UI integration, automatic framing or physical certification.\nAdditional acceptance: Singularities, rotation order, preset transition and orientation tests.",
+      "verification": "T02, pole passage, reset and projection landmarks. B05 camera prep 240e4891aeb6f759f2882a6656dfb84e4d910833 child of green reducer d47a48e, runs [{\"id\":47536337448,\"name\":\"B05 isolated JVM camera rig\",\"status\":\"in_progress\",\"conclusion\":null},{\"id\":47536337475,\"name\":\"Documentation\",\"status\":\"completed\",\"conclusion\":\"success\"}]. Pure Kotlin camera-to-world xyzw, local -Z forward, world-Y yaw/local-X pitch, normalized quaternion composition, local-plane pan, bounded dolly and exact reset; camera-space eight-corner near/far clipping and aspect-aware NDC projection, rejects eye crossing and invalid input. Seven new tests plus15 previous, including10k seeded rotations, full pole revolution, extreme aspect, projection landmarks, clipping, reset and invalid input. No auto-fit, renderer/gesture integration, native certification or new dependencies. B01-T02 still blocks integration, no status promotions. No main/PR6 change or merge. Camera rig240e489 run47536337448 job145724524569 SUCCESS; archive15939645958 independently SHA256 3e71f270750e91c7e1caced3b809c4cca03b0977a65ed52d1d3da0d1f890f7e5, actual JUnit XML CameraRigTest7/7, EditorStateTest6/6, SceneTest9/9; zero failures/errors/skips. Pure Kotlin preparation only, no native/UI integration, automatic framing or physical certification.\nAdditional acceptance: Singularities, rotation order, preset transition and orientation tests.\nFresh blind source audit 2026-12-06: Independent roll and accessible numeric controls still absent.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/240e4891aeb6f759f2882a6656dfb84e4d910833",
@@ -1903,7 +1903,7 @@
         "B05-T03-S01"
       ],
       "implementation": "Retain identity, insets, 48dp targets and numeric controls.\n2026-12-06 parity refinement: Stable viewport and basic controls; add bottom tool panel without changing canvas geometry, numeric controls, accessible save pose.",
-      "verification": "Font scale/rotation/TalkBack, no unwanted reallocation.\nAdditional acceptance: Panel switch viewport bounds invariant; engine count; TalkBack and landscape.",
+      "verification": "Font scale/rotation/TalkBack, no unwanted reallocation.\nAdditional acceptance: Panel switch viewport bounds invariant; engine count; TalkBack and landscape.\nFresh blind source audit 2026-12-06: Fresh audit: fixed 156dp panel, text-only controls and buried export; persistent export shortcut and per-tab scroll candidate; require real full-window captures and adaptive layout.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
@@ -2487,7 +2487,7 @@
         "B04-T03"
       ],
       "implementation": "Keyframe UI and accessible timecode steps.\n2026-12-06 parity refinement: One-thumb timeline authoring; live motion previews append without destroying existing keyframes; saved pose entry.",
-      "verification": "Editing and preset append.\nAdditional acceptance: Accessible timing, undo, replay, preset append, edit selected frame.\nSlice 5 candidate: pure evaluator 68bd2e8 plus motion authoring and playhead preview, not yet target CI certified. Exact native gate, still-pixel parity, lifecycle/persistence and physical timing remain pending.\nExact timeline f4be30aa native run 47566826430 passed 22/22 per API (44/44 total); native scrub/undo/retained engine passed. Actual playback performance, exported pixel parity and durable autosave remain open.",
+      "verification": "Editing and preset append.\nAdditional acceptance: Accessible timing, undo, replay, preset append, edit selected frame.\nSlice 5 candidate: pure evaluator 68bd2e8 plus motion authoring and playhead preview, not yet target CI certified. Exact native gate, still-pixel parity, lifecycle/persistence and physical timing remain pending.\nExact timeline f4be30aa native run 47566826430 passed 22/22 per API (44/44 total); native scrub/undo/retained engine passed. Actual playback performance, exported pixel parity and durable autosave remain open.\nFresh blind source audit 2026-12-06: Device switch must clamp invalid keyframe zoom distances in one undoable edit; preserve other pose properties and timing. Visual strip, numeric timing and reorder remain.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/commit/68bd2e857e6f8584694496b028aacbf35eb49c6d",
@@ -2557,7 +2557,7 @@
         "B11-T01"
       ],
       "implementation": "Verify API-specific service restrictions, storage and thermal, explicit cancellation.",
-      "verification": "Lifecycle and foreground permission tests.\nSlice 6C candidate: explicit output profiles, immutable plan and fail-closed pure job transitions, Android advertised AVC capability filter. Actual codec configuration/encode, snapshot media ownership, cancellation cleanup and transaction publication remain open.",
+      "verification": "Lifecycle and foreground permission tests.\nSlice 6C candidate: explicit output profiles, immutable plan and fail-closed pure job transitions, Android advertised AVC capability filter. Actual codec configuration/encode, snapshot media ownership, cancellation cleanup and transaction publication remain open.\nFresh blind source audit 2026-12-06: Scene switch may invalidate export plan; clamp on change and independently verify media snapshot ownership; production export not wired.",
       "owner": "agent + physical device owner",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2664,7 +2664,7 @@
         "B13-T01-S01"
       ],
       "implementation": "Checked serialization, backup and filesystem atomic move support; recover on failure.",
-      "verification": "Crash injection and roundtrip.",
+      "verification": "Crash injection and roundtrip.\nFresh blind source audit 2026-12-06: Activity restore omits imported photo and screen fit; private durable project media and process-death relink are release blockers.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
@@ -2759,7 +2759,7 @@
         "B13-T02"
       ],
       "implementation": "Synthetic skippable demo, errors and reduced motion.",
-      "verification": "TalkBack/font scale/keyboard and usability pilot.",
+      "verification": "TalkBack/font scale/keyboard and usability pilot.\nFresh blind source audit 2026-12-06: Require real Studio screenshots at small widths, landscape, large text and TalkBack; no diagnostic fixture as UI evidence.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."

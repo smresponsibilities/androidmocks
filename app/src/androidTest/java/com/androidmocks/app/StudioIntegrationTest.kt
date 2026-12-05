@@ -270,9 +270,22 @@ class StudioIntegrationTest {
         }
     }
 
+    private fun captureStudioEvidence(name: String) {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        val bitmap=requireNotNull(instrumentation.uiAutomation.takeScreenshot()) { "Studio screenshot unavailable" }
+        try {
+            val folder=java.io.File(instrumentation.targetContext.cacheDir,"studio-visual").apply { mkdirs() }
+            java.io.File(folder,name).outputStream().use {
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
+            }
+        } finally { bitmap.recycle() }
+    }
+
     @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var count = frame(scenario,0)
+            captureStudioEvidence("phone-editor.png")
             lateinit var viewport: FixtureViewport
             scenario.onActivity { viewport = requireNotNull(it.studioViewport) }
             for (device in listOf(StudioDevice.TABLET, StudioDevice.SLAB, StudioDevice.PHONE)) {
@@ -282,6 +295,7 @@ class StudioIntegrationTest {
                     assertSame(viewport,it.studioViewport)
                     assertEquals(1,viewport.engineOpenCount)
                 }
+                if (device==StudioDevice.TABLET) captureStudioEvidence("tablet-editor.png")
             }
             scenario.onActivity { it.zoom(0.85) }
             count = frame(scenario,count)

@@ -96,6 +96,14 @@ class MotionTimeline(keyframes: List<MotionKeyframe>) {
         return if (next.isEmpty()) null else MotionTimeline(next)
     }
 
+    /** Preserve authored timing, orientation and pan when switching device.
+     * Clamp distances only where the new model's safe zoom range requires it.
+     * Original timeline remains available through scene undo.
+     */
+    fun forDevice(device: StudioDevice): MotionTimeline = MotionTimeline(poses.map { key ->
+        key.copy(rig=key.rig.copy(distanceMeters=key.rig.distanceMeters.coerceIn(device.minDistance,2.0)))
+    })
+
     /** Append preserves existing endpoint and hold; no hidden duplicate removal. */
     fun append(next: List<MotionKeyframe>) = MotionTimeline(poses+next)
 

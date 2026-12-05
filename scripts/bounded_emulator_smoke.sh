@@ -109,7 +109,7 @@ for attempt in 1 2; do
   for capture in 1 2 3; do
     kill -0 "$emu_pid" || { echo "::error::Emulator exited during fixture rendering"; exit 1; }
     adb_cmd shell rm -f /sdcard/mocks-fixture.png
-    if adb_cmd shell screencap -p /sdcard/mocks-fixture.png &&
+    if python3 -m scripts.capture_presentation "$serial" "$out/fixture-$attempt-capture-$capture-presentation.json" &&
        adb_cmd pull /sdcard/mocks-fixture.png "$out/fixture-$attempt-capture-$capture.png" &&
        /usr/bin/python3 scripts/fixture_smoke.py pixels "$out/fixture-$attempt-capture-$capture.png" "$out/fixture-window-$attempt.xml"; then
       echo "Verified fixture $attempt on capture $capture"

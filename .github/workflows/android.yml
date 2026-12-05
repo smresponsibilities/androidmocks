@@ -1,9 +1,7 @@
-name: Android foundation
+name: First frame presentation diagnostic
 on:
   push:
-    branches: [main, audit/b02-agp91-sdk37, audit/b02-filament181, audit/b02-device-fd-attribution]
-  pull_request:
-  workflow_dispatch:
+    branches: [audit/b02-first-frame-presentation]
 permissions:
   contents: read
 concurrency:

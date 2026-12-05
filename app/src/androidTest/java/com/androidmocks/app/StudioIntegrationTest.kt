@@ -131,6 +131,9 @@ class StudioIntegrationTest {
                 bitmap.getPixels(pixels,0,size.width,0,0,size.width,size.height)
                 assertTrue("Transparent background",pixels.count { Color.alpha(it) == 0 } > pixels.size/10)
                 assertTrue("Opaque geometry",pixels.count { Color.alpha(it) == 255 } > 30)
+                for (x in listOf(2,bitmap.width-3)) for (y in listOf(2,bitmap.height-3)) {
+                    assertEquals("Clear corner ($x,$y)",0,Color.alpha(bitmap.getPixel(x,y)))
+                }
             } finally { bitmap.recycle() }
             frame(scenario,before)
             scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }

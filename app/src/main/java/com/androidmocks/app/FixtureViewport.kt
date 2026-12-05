@@ -721,6 +721,9 @@ private class RenderSession private constructor(private val engine: Engine) {
             offscreen.renderTarget = target
             if (studioSession) configureViewShadows(offscreen)
             offscreen.blendMode = if (transparent) View.BlendMode.TRANSLUCENT else View.BlendMode.OPAQUE
+            // Filament temporal dithering adds noise to RGBA, including alpha. For an
+            // exported matte retain exact zero and full coverage; do not clamp real edges.
+            if (transparent) offscreen.setDithering(View.Dithering.NONE)
             offscreen.setVisibleLayers(GradientBackdrop.LAYER,
                 if (gradientActive && !transparent) GradientBackdrop.LAYER else 0)
             if (transparent) world.skybox = null

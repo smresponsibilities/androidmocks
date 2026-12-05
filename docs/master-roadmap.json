@@ -438,10 +438,11 @@
         "B04-T02-S03"
       ],
       "implementation": "Bounded readback with callback ownership, empirical row order/alpha/color space; avoid double unpremultiply by Android Bitmap encoder.\n2026-12-06 parity refinement: PNG readback works; measure edge quality including shadows and DOF.",
-      "verification": "T05 zero-alpha corners, edges over black/white, asymmetric chart, 20 exports.\nAdditional acceptance: Black/white compositing, calibrated chart and physical GPU.",
+      "verification": "T05 zero-alpha corners, edges over black/white, asymmetric chart, 20 exports.\nAdditional acceptance: Black/white compositing, calibrated chart and physical GPU.\nNative gate 47563719766: API26 Studio 5/5 but hardcoded suite count failed; API36 two exact-alpha corner failures. Disable transparent offscreen temporal RGBA dithering and retain strict zero-alpha oracle; rerun both APIs before DOF integration.",
       "owner": "agent",
       "evidence": [
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -598,10 +599,11 @@
         "B07-T02-S02"
       ],
       "implementation": "Verify shadow catcher, SSAO and color pipeline; choose measured screen fidelity without assuming invertible tone map.\n2026-12-06 parity refinement: Opt-in native device self-shadowing implemented; real transparent ground catcher remains separate; exclude unlit content.",
-      "verification": "T04 calibrated chart, transparent shadow alpha and black/white composition.\nAdditional acceptance: Shadow-on/off pixel oracle, alpha composite, screen color and physical GPU.",
+      "verification": "T04 calibrated chart, transparent shadow alpha and black/white composition.\nAdditional acceptance: Shadow-on/off pixel oracle, alpha composite, screen color and physical GPU.\nNative gate 47563719766: API26 Studio 5/5 but hardcoded suite count failed; API36 two exact-alpha corner failures. Disable transparent offscreen temporal RGBA dithering and retain strict zero-alpha oracle; rerun both APIs before DOF integration.",
       "owner": "agent",
       "evidence": [
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -616,10 +618,11 @@
         "B07-T03-S03"
       ],
       "implementation": "Verify actual Filament DOF/AA support; local palette and gradient; quality tiers.\n2026-12-06 parity refinement: Gradient and DOF presets; add focus distance, strength, directional artistic control only if separately explained, bounded image palette, AA.",
-      "verification": "Focus chart, palette tests, GPU frame-time measurements.\nAdditional acceptance: Measured edge quality, focus target, alpha, performance and palette deterministic.",
+      "verification": "Focus chart, palette tests, GPU frame-time measurements.\nAdditional acceptance: Measured edge quality, focus target, alpha, performance and palette deterministic.\nNative gate 47563719766: API26 Studio 5/5 but hardcoded suite count failed; API36 two exact-alpha corner failures. Disable transparent offscreen temporal RGBA dithering and retain strict zero-alpha oracle; rerun both APIs before DOF integration.",
       "owner": "agent",
       "evidence": [
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -1703,14 +1706,16 @@
       "parent": "B04-T02",
       "title": "PNG golden and resource gate",
       "priority": "P0",
-      "status": "open",
+      "status": "partial",
       "dependencies": [
         "B04-T02-S02"
       ],
       "implementation": "Check alpha/fringes and measured resource trend.",
-      "verification": "T05 and repeat exports.",
+      "verification": "T05 and repeat exports.\nNative gate 47563719766: API26 Studio 5/5 but hardcoded suite count failed; API36 two exact-alpha corner failures. Disable transparent offscreen temporal RGBA dithering and retain strict zero-alpha oracle; rerun both APIs before DOF integration.",
       "owner": "agent",
-      "evidence": [],
+      "evidence": [
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766"
+      ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
     {
@@ -2053,10 +2058,11 @@
         "B04-T02"
       ],
       "implementation": "Verify actual material and shadow API; alpha composition.\n2026-12-06 parity refinement: Device self/contact shadow is not ground catcher. Investigate version-matched shadowMultiplier material or explicitly supported alpha path.",
-      "verification": "Transparent unshadowed pixels and grounded shadow.\nAdditional acceptance: Unshadowed alpha zero, shadow pixels nonzero and composite over black/white; no fake floor.",
+      "verification": "Transparent unshadowed pixels and grounded shadow.\nAdditional acceptance: Unshadowed alpha zero, shadow pixels nonzero and composite over black/white; no fake floor.\nNative gate 47563719766: API26 Studio 5/5 but hardcoded suite count failed; API36 two exact-alpha corner failures. Disable transparent offscreen temporal RGBA dithering and retain strict zero-alpha oracle; rerun both APIs before DOF integration.",
       "owner": "agent",
       "evidence": [
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },
@@ -2117,10 +2123,11 @@
         "B07-T03-S02"
       ],
       "implementation": "Deterministic bounded palette extraction and gradients/images.\n2026-12-06 parity refinement: Three gradient presets built; add local deterministic screenshot palette, swatches and importable background with bounds.",
-      "verification": "Synthetic palette and contrast tests.\nAdditional acceptance: Synthetic palette, alpha exclusion and matching preview/export.",
+      "verification": "Synthetic palette and contrast tests.\nAdditional acceptance: Synthetic palette, alpha exclusion and matching preview/export.\nNative gate 47563719766: API26 Studio 5/5 but hardcoded suite count failed; API36 two exact-alpha corner failures. Disable transparent offscreen temporal RGBA dithering and retain strict zero-alpha oracle; rerun both APIs before DOF integration.",
       "owner": "agent",
       "evidence": [
-        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228"
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228",
+        "https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766"
       ],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked."
     },

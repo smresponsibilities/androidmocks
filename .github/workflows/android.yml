@@ -1,7 +1,7 @@
-name: Strict lint migration runtime
+name: API37 migration boot retry
 on:
   push:
-    branches: [audit/b02-migration-runtime]
+    branches: [audit/b02-api37-boot]
 permissions:
   contents: read
 concurrency:
@@ -10,11 +10,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 36, 37]
+        api: [37]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

@@ -40,16 +40,44 @@ cleanup() {
 }
 trap cleanup EXIT
 echo "Waiting for emulator boot"
-deadline=$((SECONDS + 300))
+boot_budget=300
+if [[ "$api" == 37 ]]; then boot_budget=600; fi
+boot_start=$SECONDS
+deadline=$((boot_start + boot_budget))
+boot_ready=0
+printf 'elapsed_s,state,boot_completed,bootanim,system_server_present\n' > "$out/boot-progress.csv"
 while (( SECONDS < deadline )); do
   if ! kill -0 "$emu_pid" 2>/dev/null; then
+    echo "::error::Host emulator exited before guest boot"
     tail -100 "$out/emulator.log"
     exit 1
   fi
-  if [[ "$(timeout -k 2s 8s adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then break; fi
+  state="$(timeout -k 1s 3s adb -s "$serial" get-state 2>/dev/null | tr -d '\r\n' || true)"
+  case "$state" in device|offline|unauthorized) ;; *) state=unavailable ;; esac
+  completed=unknown
+  anim=unknown
+  server=unknown
+  if [[ "$state" == device ]]; then
+    if [[ ! -s "$out/early-fingerprint.txt" ]]; then
+      timeout -k 1s 3s adb -s "$serial" shell getprop ro.build.fingerprint > "$out/early-fingerprint.txt" 2>/dev/null || true
+    fi
+    values="$(timeout -k 1s 5s adb -s "$serial" shell 'getprop sys.boot_completed; getprop init.svc.bootanim; if pidof system_server >/dev/null; then echo yes; else echo no; fi' 2>/dev/null | tr -d '\r' || true)"
+    mapfile -t props <<< "$values"
+    case "${props[0]:-}" in 0|1) completed="${props[0]}" ;; esac
+    case "${props[1]:-}" in running|stopped|restarting) anim="${props[1]}" ;; esac
+    case "${props[2]:-}" in yes|no) server="${props[2]}" ;; esac
+    if [[ "$completed" == 1 ]]; then boot_ready=1; fi
+  fi
+  printf '%s,%s,%s,%s,%s\n' "$((SECONDS-boot_start))" "$state" "$completed" "$anim" "$server" >> "$out/boot-progress.csv"
+  if [[ "$boot_ready" == 1 ]]; then break; fi
   sleep 3
 done
+if [[ "$boot_ready" != 1 ]]; then
+  echo "::error::Guest did not report sys.boot_completed=1 within ${boot_budget}s; APK not installed"
+  exit 1
+fi
 [[ "$(adb_cmd shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+printf '%s\n' "$((SECONDS-boot_start))" > "$out/boot-completed-seconds.txt"
 [[ "$(adb_cmd shell getprop ro.build.version.sdk | tr -d '\r')" == "$api" ]]
 adb_cmd shell getprop ro.build.fingerprint > "$out/fingerprint.txt"
 # Capture guest diagnostics continuously in case host dies before cleanup.

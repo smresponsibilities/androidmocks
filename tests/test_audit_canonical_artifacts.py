@@ -13,7 +13,7 @@ class CanonicalArtifactTest(unittest.TestCase):
         self.assertEqual(verify(item,lambda u,n:b"xyz")["status"],"mismatch")
 
     def test_alias_module_metadata(self):
-        item=self.item("androidx.compose.animation:animation-android:1.8.2","animation-release.aar")
+        item=self.item("androidx.compose.animation:animation-android:1.8.2","custom-release.aar")
         meta={"component":{"group":"androidx.compose.animation","module":"animation-android","version":"1.8.2"},
               "variants":[{"files":[{"name":item["filename"],"url":"animation-android-1.8.2.aar","size":3,"sha256":item["sha256"]}]}]}
         def read(url,n):
@@ -52,3 +52,15 @@ class CanonicalArtifactTest(unittest.TestCase):
         inventory[SCOPES[0]]["artifacts"][1]=dict(raw,sha256="0"*64)
         with self.assertRaisesRegex(ValueError,"Conflicting selected artifact identity"):
             selected(inventory)
+
+    def test_observed_androidx_publication_alias_uses_coordinate_not_metadata(self):
+        item=self.item("androidx.compose.animation:animation-android:1.8.2","animation-release.aar")
+        urls=[]
+        def read(url,n):
+            urls.append(url)
+            return b"abc"
+        row=verify(item,read)
+        self.assertEqual(row["status"],"byte_match")
+        self.assertEqual(urls,["https://dl.google.com/dl/android/maven2/androidx/compose/animation/animation-android/1.8.2/animation-android-1.8.2.aar"])
+        self.assertEqual(verify(item,lambda u,n:b"xyz")["status"],"mismatch")
+        self.assertEqual(verify(item,lambda u,n:b"ab")["status"],"mismatch")

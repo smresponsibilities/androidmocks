@@ -85,6 +85,13 @@ def artifact_url(item, read=fetch):
         raise ValueError("Unexpected artifact filename")
     if name.startswith(module+"-"+version+".") or name.startswith(module+"-"+version+"-"):
         return base+name, None
+    # Exact observed AndroidX KMP publication convention: a local release AAR
+    # alias for the Android-target module. The URL is derived from the selected
+    # coordinate, not from untrusted metadata. verify() still requires both
+    # the archived SHA256 and size to match the canonical downloaded bytes.
+    if (base.startswith(GOOGLE) and module.endswith("-android")
+            and name == module.removesuffix("-android") + "-release.aar"):
+        return base + module + "-" + version + ".aar", None
     # Gradle module metadata can assign a local artifact name differing from its
     # published URL (e.g. Compose animation-release.aar).
     meta_url = base+module+"-"+version+".module"

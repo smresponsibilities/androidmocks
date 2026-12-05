@@ -199,6 +199,89 @@ class FirstFramePixelCopyTest {
         }
     }
 
+    // Explicitly called by a separate instrumentation class in a fresh process.
+    internal fun retainedSurfaceStress() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val dir = File(instrumentation.targetContext.cacheDir, "retained-surface-stress")
+        check(!dir.exists() || dir.deleteRecursively())
+        check(dir.mkdirs())
+        val csv = File(dir, "samples.csv")
+        csv.writeText("cycle,phase,pid,elapsed_ms,fd,pipe,entities,native_heap_bytes,pss_kib,engine_opens,attachments,frames\n")
+        val pid = Process.myPid()
+        val start = SystemClock.elapsedRealtime()
+        fun snapshot(cycle: Int, phase: String, opens: Int, attaches: Int, frames: Long): Int {
+            check(Process.myPid() == pid)
+            var fds = 0
+            var pipes = 0
+            for (fd in requireNotNull(File("/proc/self/fd").list())) {
+                val target = try { Os.readlink("/proc/self/fd/$fd") }
+                    catch (e: ErrnoException) { if (e.errno == OsConstants.ENOENT) continue else throw e }
+                fds++
+                if (target.startsWith("/dev/") && classifyDeviceTarget(target) == "emulator_pipe") pipes++
+            }
+            val info = Debug.MemoryInfo()
+            Debug.getMemoryInfo(info)
+            var entities = 0
+            instrumentation.runOnMainSync {
+                entities = EntityManager.get().entityCount
+            }
+            csv.appendText(listOf(cycle, phase, pid, SystemClock.elapsedRealtime() - start,
+                fds, pipes, entities, Debug.getNativeHeapAllocatedSize(), info.totalPss,
+                opens, attaches, frames).joinToString(",") + "\n")
+            if (cycle % 10 == 0 || phase != "cycle") {
+                val descriptor = instrumentation.uiAutomation.executeShellCommand("dumpsys meminfo -d $pid")
+                val raw = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.reader().readText() }
+                check(raw.isNotBlank())
+                File(dir, "meminfo-$phase-$cycle.txt").writeText(raw)
+            }
+            return fds
+        }
+        instrumentation.runOnMainSync { com.google.android.filament.Filament.init() }
+        val before = snapshot(-1, "before", 0, 0, 0)
+        var last = 0L
+        ActivityScenario.launch(FixtureActivity::class.java).use { scenario ->
+            val original = verifyBuffer(scenario, 1)
+            last = awaitIdle(scenario, 0)
+            val viewport = original.view as FixtureViewport
+            var baselineEntities = 0
+            scenario.onActivity {
+                check(viewport.engineOpenCount == 1 && viewport.surfaceAttachCount == 1)
+                baselineEntities = EntityManager.get().entityCount
+            }
+            val baseline = snapshot(0, "baseline", 1, 1, last)
+            for (cycle in 1..100) {
+                check(SystemClock.elapsedRealtime() - start < 300_000) { "Stress budget exceeded" }
+                scenario.onActivity { viewport.visibility = View.GONE }
+                val deadline = SystemClock.elapsedRealtime() + 15_000
+                var detached = false
+                while (!detached && SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity {
+                        detached = !viewport.surfaceBound && !viewport.holder.surface.isValid
+                        if (detached) {
+                            check(!viewport.redrawPending)
+                            check(viewport.submittedFrameCount == last)
+                        }
+                    }
+                    if (!detached) SystemClock.sleep(50)
+                }
+                check(detached) { "Surface destruction not observed at $cycle" }
+                scenario.onActivity { viewport.visibility = View.VISIBLE }
+                val next = verifyBuffer(scenario, cycle + 1) { it in original.span * 0.95..original.span * 1.05 }
+                check(next.view === viewport)
+                last = awaitIdle(scenario, last)
+                scenario.onActivity {
+                    check(viewport.engineOpenCount == 1 && viewport.surfaceAttachCount == cycle + 1)
+                    check(viewport.surfaceBound && EntityManager.get().entityCount == baselineEntities)
+                }
+                check(snapshot(cycle, "cycle", 1, cycle + 1, last) <= baseline + 40) { "FD ceiling exceeded" }
+            }
+        }
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(5_000)
+        check(snapshot(101, "tail", 1, 101, last) <= before + 40)
+        File(dir, "completed.txt").writeText("$pid,100\n")
+    }
+
     private fun awaitIdle(scenario: ActivityScenario<FixtureActivity>, after: Long): Long {
         val deadline = SystemClock.elapsedRealtime() + 15_000
         while (SystemClock.elapsedRealtime() < deadline) {

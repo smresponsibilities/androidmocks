@@ -1,7 +1,7 @@
-name: B02 persistent viewport surface lifecycle
+name: B02 retained engine 100-surface stress
 on:
   push:
-    branches: [audit/b02-persistent-viewport]
+    branches: [audit/b02-retained-surface-stress]
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -125,6 +125,7 @@ jobs:
           ldconfig -p | grep -F 'libpulse.so.0'
       - name: Test smoke verifier before emulator
         run: |
+          python3 -m unittest discover -s tests -p test_analyze_retained_surface_stress.py -v
           bash -n scripts/bounded_emulator_smoke.sh
           /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
       - name: Enable KVM
@@ -176,7 +177,7 @@ jobs:
           emulator -list-avds | grep -Fx "mocks-ci-$API"
           emulator -accel-check | tee evidence/acceleration.txt
       - name: Install and launch twice
-        timeout-minutes: 30
+        timeout-minutes: 40
         env:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_GPU: swangle

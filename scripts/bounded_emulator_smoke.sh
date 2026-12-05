@@ -231,6 +231,27 @@ for spec in engine:engine eglReused:egl_reused eglJoined:egl_joined eglRelease:e
   kill -0 "$emu_pid"
 done
 [[ "$probe_failed" == 0 ]]
+# Additional isolated 100-surface workload; original 14 methods remain unchanged.
+adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell run-as com.androidmocks.app rm -rf cache/retained-surface-stress
+stress_dir="$out/retained-surface-stress"
+mkdir -p "$stress_dir"
+stress_rc=0
+timeout -k 5s 420s adb -s "$serial" shell am instrument -w -r \
+  -e class com.androidmocks.app.RetainedSurfaceStressTest \
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$stress_dir/instrumentation.txt" || stress_rc=$?
+if [[ "$stress_rc" != 0 ]]; then adb_cmd shell am force-stop com.androidmocks.app; fi
+# Preserve available evidence before checking completion.
+adb_cmd exec-out run-as com.androidmocks.app cat cache/retained-surface-stress/samples.csv > "$stress_dir/samples.csv" || true
+adb_cmd exec-out run-as com.androidmocks.app cat cache/retained-surface-stress/completed.txt > "$stress_dir/completed.txt" || true
+for spec in before--1 baseline-0 cycle-{10..100..10} tail-101; do
+  name="meminfo-$spec.txt"
+  adb_cmd exec-out run-as com.androidmocks.app cat "cache/retained-surface-stress/$name" > "$stress_dir/$name" || true
+done
+[[ "$stress_rc" == 0 ]]
+grep -Eq '^OK \(1 test\)' "$stress_dir/instrumentation.txt"
+grep -q '^INSTRUMENTATION_CODE: -1' "$stress_dir/instrumentation.txt"
+python3 -m scripts.analyze_retained_surface_stress "$stress_dir" | tee "$stress_dir/report.txt"
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"

@@ -1,0 +1,246 @@
+package com.androidmocks.app
+
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Private storage only. All calls must run off the Android UI thread.
+ * One application-scoped instance serializes imports, saves, deletes and collection. */
+internal class ProjectStorage<T>(private val root: File, private val codec: Codec<T>) {
+    interface Codec<T> {
+        fun encode(value: T): ByteArray
+        fun decode(bytes: ByteArray): T
+        fun id(value: T): String
+        fun revision(value: T): Long
+        fun media(value: T): Set<String>
+    }
+    class FutureSchema(val version: Int): IOException("Unsupported project schema: $version")
+    sealed interface Loaded<out T> {
+        data class Found<T>(val value: T, val recovered: Boolean): Loaded<T>
+        data object Missing: Loaded<Nothing>
+        data class Unsupported(val version: Int): Loaded<Nothing>
+        data class Corrupt(val reason: String): Loaded<Nothing>
+    }
+    data class Imported(val hash: String, val bytes: Long, val lease: AutoCloseable): AutoCloseable {
+        override fun close() = lease.close()
+    }
+    data class Collection(val deleted: Int, val blocked: Boolean)
+    private val projects = File(root,"projects")
+    private val media = File(root,"media")
+    private val staging = File(media,".staging")
+    private val pins = mutableMapOf<String,Int>()
+    private val idPattern = Regex("[A-Za-z0-9_-]{1,64}")
+    private val hashPattern = Regex("[0-9a-f]{64}")
+    private val maxManifestBytes = 512 * 1024
+
+    init { directory(root); directory(projects); directory(media); directory(staging) }
+    private fun directory(dir: File) {
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("Cannot create private directory")
+        if (!Files.isDirectory(dir.toPath(),NOFOLLOW_LINKS)) throw IOException("Invalid private directory")
+    }
+    private fun path(id: String): File { require(idPattern.matches(id)); return File(projects,id) }
+    private fun blob(hash: String): File { require(hashPattern.matches(hash)); return File(media,"$hash.bin") }
+    private fun present(file: File) = Files.exists(file.toPath(),NOFOLLOW_LINKS)
+    private fun regular(file: File) = Files.isRegularFile(file.toPath(),NOFOLLOW_LINKS)
+    private fun digest(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
+    private fun hash(file: File): String {
+        require(regular(file))
+        val md=MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer=ByteArray(64*1024)
+            while(true) {
+                val n=input.read(buffer)
+                if(n<0) break
+                if(n==0) throw IOException("Empty stream read")
+                md.update(buffer,0,n)
+            }
+        }
+        return digest(md.digest())
+    }
+    private fun read(file: File,id: String): T {
+        if (!regular(file) || file.length() !in 1..maxManifestBytes.toLong()) throw IOException("Invalid manifest file")
+        val bytes=file.readBytes()
+        if(bytes.size !in 1..maxManifestBytes) throw IOException("Invalid manifest size")
+        val value=codec.decode(bytes)
+        validate(value,id)
+        return value
+    }
+    private fun validate(value: T,id: String) {
+        require(codec.id(value)==id && idPattern.matches(id))
+        require(codec.revision(value)>=0)
+        require(codec.media(value).all(hashPattern::matches))
+    }
+    /** Enumerate only validated IDs. Corrupt/future-schema projects remain visible for recovery. */
+    @Synchronized fun listIds(): List<String> {
+        val dirs=projects.listFiles() ?: throw IOException("Cannot enumerate projects")
+        require(dirs.all { Files.isDirectory(it.toPath(),NOFOLLOW_LINKS) && idPattern.matches(it.name) })
+        return dirs.map { it.name }.sorted()
+    }
+    @Synchronized fun load(id: String): Loaded<T> {
+        val dir=path(id)
+        if(!present(dir)) return Loaded.Missing
+        if(!Files.isDirectory(dir.toPath(),NOFOLLOW_LINKS)) return Loaded.Corrupt("Invalid project directory")
+        val primary=File(dir,"project.json")
+        val backup=File(dir,"project.json.bak")
+        // Never silently downgrade a future schema, including a future backup.
+        try { if(present(primary)) return Loaded.Found(read(primary,id),false) }
+        catch(e: FutureSchema){ return Loaded.Unsupported(e.version) }
+        catch(_: Exception) { /* recover only from a separately validated backup */ }
+        try { if(present(backup)) return Loaded.Found(read(backup,id),true) }
+        catch(e: FutureSchema){ return Loaded.Unsupported(e.version) }
+        catch(_: Exception) { }
+        return Loaded.Corrupt("No valid committed manifest")
+    }
+    private fun atomicWrite(destination: File,bytes: ByteArray) {
+        val temp=File.createTempFile("manifest-",".tmp",destination.parentFile)
+        try {
+            FileOutputStream(temp).use { out -> out.write(bytes); out.fd.sync() }
+            Files.move(temp.toPath(),destination.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
+        } finally { temp.delete() }
+    }
+    /** Selection is a UI pointer, not an authoritative media reference. */
+    @Synchronized fun selectedId(): String {
+        val file = File(root,"active-project")
+        if (!present(file)) return "default"
+        if (!regular(file) || file.length() !in 1L..64L) throw IOException("Invalid project selection")
+        val id = file.readText(Charsets.US_ASCII)
+        if (!idPattern.matches(id)) throw IOException("Invalid project selection")
+        return id
+    }
+
+    @Synchronized fun rememberSelection(id: String) {
+        require(idPattern.matches(id))
+        if (load(id) !is Loaded.Found) throw IOException("Cannot select unreadable project")
+        atomicWrite(File(root,"active-project"),id.toByteArray(Charsets.US_ASCII))
+    }
+
+    @Synchronized fun save(value: T) {
+        val id=codec.id(value); validate(value,id)
+        val dir=path(id)
+        val existing=load(id)
+        val primary=File(dir,"project.json")
+        val backup=File(dir,"project.json.bak")
+        val encoded=codec.encode(value)
+        require(encoded.size in 1..maxManifestBytes)
+        val roundtrip=codec.decode(encoded)
+        validate(roundtrip,id)
+        require(codec.revision(roundtrip)==codec.revision(value) && codec.media(roundtrip)==codec.media(value))
+        when(existing) {
+            is Loaded.Found -> {
+                if(codec.revision(value)<codec.revision(existing.value)) throw IOException("Stale project revision")
+                if(codec.revision(value)==codec.revision(existing.value)) {
+                    if(!encoded.contentEquals(codec.encode(existing.value))) throw IOException("Conflicting project revision")
+                    // Do not skip validation of media and the backup on an idempotent save.
+                }
+            }
+            Loaded.Missing -> Unit
+            else -> throw IOException("Refusing overwrite of unreadable or unsupported project")
+        }
+        // An unsupported backup must not be overwritten even if primary is readable.
+        if(present(backup)) try { read(backup,id) } catch(e: FutureSchema) { throw e } catch(_: Exception) { }
+        for(h in codec.media(value)) if(!regular(blob(h)) || hash(blob(h))!=h) throw IOException("Missing or corrupt media")
+        if(existing is Loaded.Missing) {
+            // Publish the first complete project atomically; a failed write must not create
+            // an empty authoritative directory that permanently blocks collection.
+            val newDir=Files.createTempDirectory(root.toPath(),"new-project-").toFile()
+            try {
+                atomicWrite(File(newDir,"project.json"),encoded)
+                Files.move(newDir.toPath(),dir.toPath(),ATOMIC_MOVE)
+            } finally {
+                if(newDir.exists()) {
+                    newDir.listFiles()?.forEach { if(regular(it)) it.delete() }
+                    newDir.delete()
+                }
+            }
+            return
+        }
+        if(existing is Loaded.Found && !existing.recovered && codec.revision(value)==codec.revision(existing.value)) return
+        directory(dir)
+        if(existing is Loaded.Found && !existing.recovered) atomicWrite(backup,codec.encode(existing.value))
+        atomicWrite(primary,encoded)
+    }
+    /** Validates the staged bytes before promotion. Returned pin protects uncommitted media from GC. */
+    @Synchronized fun ingest(input: InputStream,limit: Long,inspect: (File)->Unit): Imported {
+        require(limit in 1..500L*1024*1024)
+        val tmp=File.createTempFile("ingest-",".tmp",staging)
+        try {
+            val md=MessageDigest.getInstance("SHA-256")
+            var total=0L
+            FileOutputStream(tmp).use { out ->
+                val buf=ByteArray(64*1024)
+                while(true) {
+                    if(Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
+                    val n=input.read(buf)
+                    if(n<0) break
+                    if(n==0) throw IOException("Empty stream read")
+                    total+=n
+                    if(total>limit) throw IOException("Media exceeds byte limit")
+                    md.update(buf,0,n); out.write(buf,0,n)
+                }
+                if(total==0L) throw IOException("Empty media")
+                out.fd.sync()
+            }
+            inspect(tmp)
+            if(Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
+            val h=digest(md.digest()); val dest=blob(h)
+            if(tmp.length()!=total || hash(tmp)!=h) throw IOException("Staged media changed during inspection")
+            if(present(dest)) {
+                if(!regular(dest) || dest.length()!=total || hash(dest)!=h) throw IOException("Existing media hash mismatch")
+            } else Files.move(tmp.toPath(),dest.toPath(),ATOMIC_MOVE)
+            return Imported(h,total,lease(setOf(h)))
+        } finally { tmp.delete() }
+    }
+    @Synchronized fun resolve(key: String): File? = blob(key).takeIf { regular(it) && hash(it)==key }
+    @Synchronized fun lease(hashes: Set<String>): AutoCloseable {
+        val held=hashes.toSet()
+        for(h in held) if(resolve(h)==null) throw IOException("Cannot pin missing media")
+        for(h in held) pins[h]=(pins[h]?:0)+1
+        val closed=AtomicBoolean()
+        return AutoCloseable { if(closed.compareAndSet(false,true)) synchronized(this) {
+            for(h in held) { val n=requireNotNull(pins[h]); if(n==1) pins.remove(h) else pins[h]=n-1 }
+        } }
+    }
+    @Synchronized fun delete(id: String) {
+        val dir=path(id)
+        if(!present(dir)) return
+        if(load(id) !is Loaded.Found) throw IOException("Refusing deletion of unreadable project")
+        val backup=File(dir,"project.json.bak")
+        if(present(backup)) try { read(backup,id) } catch(e: FutureSchema) { throw e } catch(_: Exception) { }
+        // Atomically remove project from the authoritative namespace before cleaning its directory.
+        val tomb=Files.createTempDirectory(root.toPath(),"deleted-").toFile()
+        tomb.delete()
+        Files.move(dir.toPath(),tomb.toPath(),ATOMIC_MOVE)
+        // Delete known manifest files only; never traverse unexpected symlinks.
+        tomb.listFiles()?.forEach { if(regular(it)) it.delete() }
+        tomb.delete()
+    }
+    @Synchronized fun collect(now: Long=System.currentTimeMillis(),graceMs: Long=15*60*1000L): Collection {
+        require(now>=0 && graceMs>=0)
+        val live=pins.keys.toMutableSet()
+        val dirs=projects.listFiles()?:return Collection(0,true)
+        try {
+            for(dir in dirs) {
+                if(!Files.isDirectory(dir.toPath(),NOFOLLOW_LINKS) || !idPattern.matches(dir.name)) return Collection(0,true)
+                val primary=File(dir,"project.json"); val backup=File(dir,"project.json.bak")
+                // More conservative than load: unreadable authoritative generation blocks all deletion.
+                if(!present(primary)) return Collection(0,true)
+                live.addAll(codec.media(read(primary,dir.name)))
+                if(present(backup)) live.addAll(codec.media(read(backup,dir.name)))
+            }
+        } catch(_: Exception) { return Collection(0,true) }
+        val files=media.listFiles()?:return Collection(0,true)
+        val candidates=files.filter { it!=staging }
+        if(candidates.any { !regular(it) || !it.name.endsWith(".bin") || !hashPattern.matches(it.name.removeSuffix(".bin")) }) return Collection(0,true)
+        var deleted=0
+        val cutoff=now-graceMs.coerceAtMost(now)
+        for(file in candidates) if(file.name.removeSuffix(".bin") !in live && file.lastModified()<cutoff && file.delete()) deleted++
+        return Collection(deleted,false)
+    }
+}

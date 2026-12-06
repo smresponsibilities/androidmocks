@@ -1,0 +1,18 @@
+// Experimental, opt-in only. Do not apply to app or UTP configurations.
+gradle.beforeProject { project ->
+    project.buildscript.configurations.configureEach { configuration ->
+        if (configuration.name == 'classpath') {
+            configuration.resolutionStrategy.eachDependency { details ->
+                def requested = details.requested
+                if (requested.group == 'org.bitbucket.b_c' && requested.name == 'jose4j' && requested.version == '0.9.5') {
+                    details.useVersion('0.9.6')
+                    details.because('GHSA-3677-xxcr-wjqv candidate minimum fixed version')
+                }
+                if (requested.group == 'org.jdom' && requested.name == 'jdom2' && requested.version == '2.0.6') {
+                    details.useVersion('2.0.6.1')
+                    details.because('GHSA-2363-cqg2-863c candidate minimum fixed version')
+                }
+            }
+        }
+    }
+}

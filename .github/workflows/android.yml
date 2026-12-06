@@ -1,0 +1,184 @@
+name: Studio full emulator release gate
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      fast_artifact_id:
+        required: true
+        type: string
+      fast_artifact_digest:
+        required: true
+        type: string
+  pull_request:
+    types: [ready_for_review]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.event_name == 'push' && format('android-native-{0}', github.ref) || format('android-{0}', github.ref) }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feat/studio-integration' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/studio-s4-validation')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 36]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify wrapper and JDK
+        run: |
+          echo "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Locate Android SDK tools
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -x "$SDK/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/android-avds"
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/android-avds" >> "$GITHUB_ENV"
+          for dir in cmdline-tools/latest/bin platform-tools emulator; do
+            echo "$SDK/$dir" >> "$GITHUB_PATH"
+          done
+      - name: SDK
+        run: sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
+      - name: Fetch exact successful fast-build APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAST_ARTIFACT_ID: ${{ inputs.fast_artifact_id }}
+          FAST_ARTIFACT_DIGEST: ${{ inputs.fast_artifact_digest }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sha="$(git rev-parse HEAD)"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # The caller depends on the successful build job; use its uploaded
+            # artifact, not a completed workflow search (this run is still active).
+            [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/feat/studio-s4-validation ]]
+            [[ "$sha" == "$GITHUB_SHA" && "$FAST_ARTIFACT_ID" =~ ^[0-9]+$ ]]
+            run="$GITHUB_RUN_ID"
+            id="$FAST_ARTIFACT_ID"
+            digest="${FAST_ARTIFACT_DIGEST#sha256:}"
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > "$RUNNER_TEMP/fast-artifact.json"
+            jq -e --argjson id "$id" --argjson run "$run" --arg sha "$sha" --arg digest "sha256:$digest" \
+              '.id==$id and .name=="studio-fast-evidence" and .expired==false and .digest==$digest and .workflow_run.id==$run and .workflow_run.head_sha==$sha and .workflow_run.head_branch=="feat/studio-s4-validation"' "$RUNNER_TEMP/fast-artifact.json"
+          else
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs" -f head_sha="$sha" -f event=push -f status=success -f per_page=50 > "$RUNNER_TEMP/fast-runs.json"
+            run="$(jq -er --arg sha "$sha" '[.workflow_runs[] | select(.name=="Studio fast build" and .head_sha==$sha and .head_branch=="feat/studio-integration" and .conclusion=="success")] | first | .id' "$RUNNER_TEMP/fast-runs.json")"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" > "$RUNNER_TEMP/fast-artifacts.json"
+            id="$(jq -er '[.artifacts[] | select(.name=="studio-fast-evidence" and .expired==false)] | if length==1 then .[0].id else error("Missing unique build artifact") end' "$RUNNER_TEMP/fast-artifacts.json")"
+            digest="$(jq -er --argjson id "$id" '.artifacts[] | select(.id==$id) | .digest | select(test("^sha256:[0-9a-f]{64}$")) | sub("^sha256:";"")' "$RUNNER_TEMP/fast-artifacts.json")"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/studio-fast.zip"
+          printf '%s  %s\n' "$digest" "$RUNNER_TEMP/studio-fast.zip" | sha256sum -c -
+          python3 -m scripts.extract_studio_build "$RUNNER_TEMP/studio-fast.zip" "$sha"
+          printf 'run=%s\nartifact=%s\nsha256=%s\nsource=%s\n' "$run" "$id" "$digest" "$sha" | tee evidence/fast-build-origin.txt
+          sha256sum -c evidence/apk-SHA256SUMS
+          python3 scripts/check_backup_policy.py
+          python3 -m scripts.check_studio_assets app/build/outputs/apk/debug/app-debug.apk
+          python3 -m scripts.check_studio_assets app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions app/build/outputs/apk/release/app-release-unsigned.apk | tee evidence/permissions-release.txt
+          python3 scripts/check_release_permissions.py evidence/permissions-release.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree app/build/outputs/apk/release/app-release-unsigned.apk AndroidManifest.xml | tee evidence/manifest-release.txt
+          python3 scripts/check_release_manifest.py evidence/manifest-release.txt
+          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/debug/app-debug.apk
+          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee evidence/permissions.txt
+          if grep -E 'android.permission.(INTERNET|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|MANAGE_EXTERNAL_STORAGE)' evidence/permissions.txt; then
+            exit 1
+          fi
+          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ANDROID_HOME/build-tools/36.0.0/zipalign" | tee evidence/16kb-debug.txt
+          python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ANDROID_HOME/build-tools/36.0.0/zipalign" | tee evidence/16kb-release.txt
+      - name: Install emulator runtime and screenshot dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil libpulse0 ffmpeg
+          mkdir -p evidence
+          dpkg-query -W python3-pil libpulse0 ffmpeg | tee evidence/host-packages.txt
+          ffmpeg -version | tee evidence/ffmpeg-version.txt
+          ldconfig -p | grep -F 'libpulse.so.0'
+      - name: Test smoke verifier before emulator
+        run: |
+          python3 -m unittest discover -s tests -p test_analyze_retained_surface_stress.py -v
+          python3 -m unittest discover -s tests -p test_analyze_retained_asset_stress.py -v
+          python3 -m unittest discover -s tests -p test_video_surface_markers.py -v
+          bash -n scripts/bounded_emulator_smoke.sh
+          /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
+      - name: Enable KVM
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle --timeout=20
+            for attempt in {1..10}; do
+              if test -c /dev/kvm; then
+                sudo chmod 0666 /dev/kvm
+                if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+              fi
+              sleep 2
+            done
+            id
+            ls -l /dev/kvm || true
+            test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+          } 2>&1 | tee evidence/kvm.txt
+      - name: Emulator image and explicit AVD directory
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sdkmanager --list > evidence/sdkmanager-list.txt
+          image="system-images;android-$API;google_apis;x86_64"
+          if [[ "$API" == 37 ]]; then
+            # Select a real stable package listed by the SDK manager, not a preview codename.
+            if ! awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt; then
+              image="system-images;android-37.0;google_apis;x86_64"
+            fi
+            awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt
+          fi
+          printf '%s\n' "$image" | tee evidence/system-image-package.txt
+          sdkmanager "emulator" "$image"
+          echo no | avdmanager create avd --force --name "mocks-ci-$API" --path "$ANDROID_AVD_HOME/mocks-ci-$API.avd" --package "$image"
+          if [[ "$API" == 37 ]]; then
+            config="$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
+            sed -i '/^hw.ramSize[[:space:]]*=/d' "$config"
+            echo 'hw.ramSize=4096' >> "$config"
+          fi
+          ls -la "$ANDROID_AVD_HOME"
+          test -s "$ANDROID_AVD_HOME/mocks-ci-$API.ini"
+          test -s "$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
+          emulator -list-avds | grep -Fx "mocks-ci-$API"
+          emulator -accel-check | tee evidence/acceleration.txt
+      - name: Install and launch twice
+        timeout-minutes: 40
+        env:
+          API: ${{ matrix.api }}
+          MOCKS_EMULATOR_GPU: swangle
+        run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Report classified FD trends
+        run: |
+          set -euo pipefail
+          python3 -m scripts.analyze_fd_classes evidence/telemetry | tee evidence/telemetry/fd-class-analysis.txt
+      - name: Report device descriptor subtypes and surface control
+        run: |
+          set -euo pipefail
+          python3 -m scripts.analyze_device_fd evidence/telemetry | tee evidence/telemetry/device-fd-analysis.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: emulator-api-${{ matrix.api }}-diagnostics
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7

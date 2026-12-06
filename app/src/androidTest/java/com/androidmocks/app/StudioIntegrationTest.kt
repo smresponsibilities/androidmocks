@@ -1,0 +1,831 @@
+package com.androidmocks.app
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.PixelCopy
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.androidmocks.model.StudioDevice
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+@RunWith(AndroidJUnit4::class)
+class StudioIntegrationTest {
+    private fun launchProject(): ActivityScenario<MainActivity> {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val intent=android.content.Intent(context,MainActivity::class.java)
+            .putExtra("studio_test_project","test-"+java.util.UUID.randomUUID().toString())
+        return ActivityScenario.launch(intent)
+    }
+
+    private fun frame(scenario: ActivityScenario<MainActivity>, after: Long): Long {
+        val end = SystemClock.elapsedRealtime() + 15000
+        while (SystemClock.elapsedRealtime() < end) {
+            val latch = CountDownLatch(1)
+            val valid = AtomicBoolean(false)
+            var count = 0L
+            scenario.onActivity { activity ->
+                val view = activity.studioViewport
+                if (view == null || view.screenPreparationPending || view.screenPreparationFailed ||
+                    !view.holder.surface.isValid || view.submittedFrameCount <= after) {
+                    latch.countDown()
+                } else {
+                    count = view.submittedFrameCount
+                    val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+                    PixelCopy.request(view, bitmap, { code ->
+                        try {
+                            if (code == PixelCopy.SUCCESS) {
+                                val groups = IntArray(4)
+                                val pixels = IntArray(256*256)
+                                bitmap.getPixels(pixels,0,256,0,0,256,256)
+                                for (p in pixels) {
+                                    val r=Color.red(p); val g=Color.green(p); val b=Color.blue(p)
+                                    when {
+                                        r>60 && 100*r>135*g && 100*r>135*b -> groups[0]++
+                                        g>60 && 100*g>135*r && 100*g>135*b -> groups[1]++
+                                        b>60 && 100*b>135*r && 100*b>135*g -> groups[2]++
+                                        minOf(r,g)>80 && 100*minOf(r,g)>145*b && 100*maxOf(r,g)<145*minOf(r,g) -> groups[3]++
+                                    }
+                                }
+                                valid.set(groups.all { it > 30 })
+                            }
+                        } finally { bitmap.recycle(); latch.countDown() }
+                    }, Handler(Looper.getMainLooper()))
+                }
+            }
+            assertTrue(latch.await(3, TimeUnit.SECONDS))
+            if (valid.get()) return count
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("Studio device did not render")
+    }
+
+    @Test fun boundedPhotoDecodeFitAndLiveReplacement() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val jsonRoot=java.io.File(context.cacheDir,"project-json-"+java.util.UUID.randomUUID())
+        try { checkProjectJson(jsonRoot) } finally { jsonRoot.deleteRecursively() }
+        val file = java.io.File.createTempFile("synthetic-photo-", ".png", context.cacheDir)
+        val original = Bitmap.createBitmap(240,480,Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(original)
+        val paint = android.graphics.Paint()
+        for ((index,color) in listOf(Color.RED,Color.GREEN,Color.BLUE,Color.YELLOW).withIndex()) {
+            paint.color = color
+            val x = (index%2)*120f
+            val y = (index/2)*240f
+            canvas.drawRect(x,y,x+120f,y+240f,paint)
+        }
+        try {
+            file.outputStream().use { assertTrue(original.compress(Bitmap.CompressFormat.PNG,100,it)) }
+            val decoded = PhotoImport.decode(file)
+            try {
+                assertEquals(240,decoded.width)
+                assertEquals(480,decoded.height)
+                val fitted = screenPixels(decoded,StudioDevice.PHONE,ScreenFit.COVER)
+                assertEquals(1536,fitted.height)
+                assertEquals(fitted.width*fitted.height*4,fitted.rgba.remaining())
+                fun rgb(x:Int,y:Int):Int {
+                    val offset=(y*fitted.width+x)*4
+                    assertEquals(255,fitted.rgba.get(offset+3).toInt() and 255)
+                    return Color.rgb(fitted.rgba.get(offset).toInt() and 255,
+                        fitted.rgba.get(offset+1).toInt() and 255,fitted.rgba.get(offset+2).toInt() and 255)
+                }
+                assertEquals(Color.RED,rgb(fitted.width/4,fitted.height/4))
+                assertEquals(Color.GREEN,rgb(fitted.width*3/4,fitted.height/4))
+                assertEquals(Color.BLUE,rgb(fitted.width/4,fitted.height*3/4))
+                assertEquals(Color.YELLOW,rgb(fitted.width*3/4,fitted.height*3/4))
+                launchProject().use { scenario ->
+                    var count = frame(scenario,0)
+                    scenario.onActivity {
+                        requireNotNull(it.studioViewport).showPhoto(requireNotNull(decoded.copy(Bitmap.Config.ARGB_8888,false)),ScreenFit.COVER)
+                    }
+                    count = frame(scenario,count)
+                    // Import the actual synthetic PNG through the durable store, not a fake media reference.
+                    val store=ProjectStore.get(context)
+                    val imported=store.importPhotoStream { file.inputStream() }.get(15,TimeUnit.SECONDS)
+                    lateinit var saved: ProjectDocument
+                    scenario.onActivity { activity ->
+                        activity.changeFit(ScreenFit.COVER)
+                        activity.acceptImported(imported)
+                        assertEquals(setOf(0xff0000,0x00ff00,0x0000ff,0xffff00),imported.palette.toSet())
+                        activity.selectPaletteBackground(0xff0000)
+                        assertEquals(0xff0000,activity.activeDocument?.scene?.customBackgroundRgb)
+                        activity.undo()
+                        assertNull(activity.activeDocument?.scene?.customBackgroundRgb)
+                        activity.redo()
+                        saved=requireNotNull(activity.activeDocument)
+                        assertEquals(0xff0000,saved.scene.customBackgroundRgb)
+                        assertEquals("COVER",saved.screenFit)
+                    }
+                    store.flush(saved.projectId).get(15,TimeUnit.SECONDS).getOrThrow()
+                    scenario.recreate()
+                    count=frame(scenario,0)
+                    scenario.onActivity { assertEquals(saved,it.activeDocument) }
+                    val restored=store.decodePhoto(requireNotNull(saved.screenMedia)).get(15,TimeUnit.SECONDS)
+                    try {
+                        assertEquals(decoded.width,restored.width)
+                        assertEquals(decoded.height,restored.height)
+                        assertEquals(Color.RED,restored.getPixel(60,120))
+                        assertEquals(Color.GREEN,restored.getPixel(180,120))
+                        assertEquals(Color.BLUE,restored.getPixel(60,360))
+                        assertEquals(Color.YELLOW,restored.getPixel(180,360))
+                    } finally { restored.recycle() }
+                    scenario.onActivity { it.selectDevice(StudioDevice.TABLET) }
+                    count = frame(scenario,count)
+                    scenario.onActivity {
+                        val viewport = requireNotNull(it.studioViewport)
+                        assertEquals(1,viewport.modelReplacementCount)
+                        viewport.changeScreenFit(ScreenFit.CONTAIN)
+                        viewport.changeScreenFit(ScreenFit.COVER)
+                        viewport.showPhoto(null,ScreenFit.CONTAIN)
+                    }
+                    frame(scenario,count)
+                    scenario.onActivity {
+                        val viewport = requireNotNull(it.studioViewport)
+                        assertEquals(1,viewport.engineOpenCount)
+                        assertEquals(1,viewport.modelReplacementCount)
+                        assertFalse(viewport.screenPreparationPending)
+                    }
+                }
+            } finally { decoded.recycle() }
+            assertThrows(IllegalArgumentException::class.java) {
+                PhotoImport.stage(java.io.ByteArrayInputStream(ByteArray(9)),file,8)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                PhotoImport.decode(file)
+            }
+        } finally { original.recycle(); file.delete() }
+    }
+
+
+    // Isolate the CPU conversion and Android PNG codec from GPU edge sampling.
+    private fun verifyPngAlphaRamp() {
+        val size = com.androidmocks.model.StillSize(256,2)
+        val rgba = java.nio.ByteBuffer.allocate(size.byteCount)
+        for (y in 0 until size.height) for (x in 0 until size.width) {
+            val a = if (y == 0) x else 255-x
+            rgba.put(a.toByte()); rgba.put((a/2).toByte()); rgba.put(0); rgba.put(a.toByte())
+        }
+        rgba.flip()
+        val png = StillPng.encode(size,rgba)
+        val decoded = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(png,0,png.size))
+        try {
+            assertEquals(size.width,decoded.width)
+            assertEquals(size.height,decoded.height)
+            for (y in 0 until size.height) for (x in 0 until size.width) {
+                val a = if (y == 0) x else 255-x
+                val color = decoded.getPixel(x,y)
+                assertEquals("PNG alpha ($x,$y)",a,Color.alpha(color))
+                assertEquals("PNG premultiplied red ($x,$y)",a,(Color.red(color)*a+127)/255)
+                assertTrue("PNG premultiplied green ($x,$y)",
+                    kotlin.math.abs((Color.green(color)*a+127)/255-a/2)<=1)
+                assertEquals("PNG blue ($x,$y)",0,Color.blue(color))
+                if (a==0) assertEquals("PNG clear pixel",0,color)
+            }
+        } finally { decoded.recycle() }
+    }
+
+
+    private fun verifyOpaqueJpegCodec() {
+        val size = com.androidmocks.model.StillSize(64,32)
+        val rgba = java.nio.ByteBuffer.allocate(size.byteCount)
+        for (y in 0 until size.height) for (x in 0 until size.width) {
+            rgba.put(if (x < 32) 220.toByte() else 30.toByte())
+            rgba.put(if (y < 16) 200.toByte() else 40.toByte())
+            rgba.put(70.toByte()); rgba.put(255.toByte())
+        }
+        rgba.flip()
+        val jpeg = StillPng.encode(size,rgba,StillFormat.JPEG)
+        assertTrue(jpeg.size>4)
+        assertEquals(255,jpeg[0].toInt() and 255)
+        assertEquals(216,jpeg[1].toInt() and 255)
+        assertEquals(255,jpeg[jpeg.lastIndex-1].toInt() and 255)
+        assertEquals(217,jpeg.last().toInt() and 255)
+        val image = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(jpeg,0,jpeg.size))
+        try {
+            assertEquals(size.width,image.width); assertEquals(size.height,image.height)
+            for (x in listOf(8,56)) for (y in listOf(4,28)) {
+                val pixel = image.getPixel(x,y)
+                assertEquals(255,Color.alpha(pixel))
+                assertTrue(kotlin.math.abs(Color.red(pixel)-(if(x<32)220 else 30))<=12)
+                assertTrue(kotlin.math.abs(Color.green(pixel)-(if(y<16)200 else 40))<=12)
+                assertTrue(kotlin.math.abs(Color.blue(pixel)-70)<=12)
+            }
+        } finally { image.recycle() }
+        // A single nonopaque pixel must fail rather than silently flatten.
+        rgba.put(3,254.toByte())
+        assertThrows(IllegalArgumentException::class.java) { StillPng.encode(size,rgba,StillFormat.JPEG) }
+        assertEquals("image/jpeg",StillFormat.JPEG.mimeType)
+        assertEquals("jpg",StillFormat.JPEG.extension)
+    }
+
+    @Test fun transparentStillHasAlphaAndPreservesViewport() {
+        verifyOpaqueJpegCodec()
+        verifyPngAlphaRamp()
+        launchProject().use { scenario ->
+            val before = frame(scenario,0)
+            val latch = CountDownLatch(1)
+            val output = java.util.concurrent.atomic.AtomicReference<Pair<com.androidmocks.model.StillSize,ByteArray>>()
+            scenario.onActivity { activity ->
+                val viewport = requireNotNull(activity.studioViewport)
+                assertTrue(viewport.captureStill(true,256) { size, rgba ->
+                    try { output.set(size to StillPng.encode(size,rgba)) }
+                    finally { latch.countDown() }
+                })
+            }
+            assertTrue("Offscreen readback timed out",latch.await(20,TimeUnit.SECONDS))
+            val (size,bytes) = requireNotNull(output.get())
+            assertEquals(256,maxOf(size.width,size.height))
+            val bitmap = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            try {
+                assertEquals(size.width,bitmap.width)
+                assertEquals(size.height,bitmap.height)
+                val pixels = IntArray(size.width*size.height)
+                bitmap.getPixels(pixels,0,size.width,0,0,size.width,size.height)
+                assertTrue("Transparent background",pixels.count { Color.alpha(it) == 0 } > pixels.size/10)
+                assertTrue("Opaque geometry",pixels.count { Color.alpha(it) == 255 } > 30)
+                for (x in listOf(2,bitmap.width-3)) for (y in listOf(2,bitmap.height-3)) {
+                    assertEquals("Clear corner ($x,$y)",0,Color.alpha(bitmap.getPixel(x,y)))
+                }
+            } finally { bitmap.recycle() }
+            fun alphaBounds(data:ByteArray): DoubleArray {
+                val image=requireNotNull(android.graphics.BitmapFactory.decodeByteArray(data,0,data.size))
+                try {
+                    val pixels=IntArray(image.width*image.height)
+                    image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+                    var x0=image.width;var y0=image.height;var x1=0;var y1=0
+                    for(y in 0 until image.height) for(x in 0 until image.width) if(Color.alpha(pixels[y*image.width+x])>128) {
+                        x0=minOf(x0,x);y0=minOf(y0,y);x1=maxOf(x1,x+1);y1=maxOf(y1,y+1)
+                    }
+                    assertTrue(x1>x0 && y1>y0)
+                    return doubleArrayOf(x0.toDouble()/image.width,y0.toDouble()/image.height,x1.toDouble()/image.width,y1.toDouble()/image.height)
+                } finally { image.recycle() }
+            }
+            val baselineBounds=alphaBounds(bytes)
+            frame(scenario,before)
+            lateinit var viewport: FixtureViewport
+            var w=0;var h=0
+            scenario.onActivity { viewport=requireNotNull(it.studioViewport); w=viewport.width;h=viewport.height }
+            for(aspect in listOf(com.androidmocks.model.StillAspect.STORY,com.androidmocks.model.StillAspect.CLASSIC,
+                com.androidmocks.model.StillAspect.SQUARE,com.androidmocks.model.StillAspect.LANDSCAPE)) {
+                val exact=requireNotNull(aspect.size(256))
+                val done=CountDownLatch(1)
+                val result=java.util.concurrent.atomic.AtomicReference<ByteArray>()
+                scenario.onActivity {
+                    assertSame(viewport,it.studioViewport)
+                    assertTrue("Capture $aspect",viewport.captureStill(true,256,exact) { actual,rgba ->
+                        try { assertEquals(exact,actual); result.set(StillPng.encode(actual,rgba)) }
+                        finally { done.countDown() }
+                    })
+                }
+                assertTrue("Readback $aspect",done.await(20,TimeUnit.SECONDS))
+                val data=requireNotNull(result.get())
+                val image=requireNotNull(android.graphics.BitmapFactory.decodeByteArray(data,0,data.size))
+                try {
+                    assertEquals(exact.width,image.width);assertEquals(exact.height,image.height)
+                    val pixels=IntArray(image.width*image.height)
+                    image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+                    assertTrue("Visible device $aspect",pixels.count{Color.alpha(it)>128}>30)
+                    assertTrue("Clear background $aspect",pixels.count{Color.alpha(it)==0}>30)
+                } finally { image.recycle() }
+                val baseCrop=com.androidmocks.model.StillCrop.fit(w,h,size)
+                val targetCrop=com.androidmocks.model.StillCrop.fit(w,h,exact)
+                val expected=doubleArrayOf(
+                    (baseCrop.left+baselineBounds[0]*baseCrop.width-targetCrop.left)/targetCrop.width,
+                    (baseCrop.top+baselineBounds[1]*baseCrop.height-targetCrop.top)/targetCrop.height,
+                    (baseCrop.left+baselineBounds[2]*baseCrop.width-targetCrop.left)/targetCrop.width,
+                    (baseCrop.top+baselineBounds[3]*baseCrop.height-targetCrop.top)/targetCrop.height)
+                val actual=alphaBounds(data)
+                for(i in 0..3) assertEquals("Crop alpha edge $aspect/$i",expected[i].coerceIn(0.0,1.0),actual[i],.04)
+                scenario.onActivity { assertSame(viewport,it.studioViewport);assertEquals(w,viewport.width);assertEquals(h,viewport.height) }
+            }
+            scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
+        }
+    }
+
+    @Test fun gradientExportHasColorVariationAndTransparentModeExcludesIt() {
+        launchProject().use { scenario ->
+            val before = frame(scenario,0)
+            scenario.onActivity { it.selectBackground(com.androidmocks.model.StudioBackground.GRADIENT_AMBER) }
+            frame(scenario,before)
+            fun capture(transparent: Boolean): Bitmap {
+                val latch = CountDownLatch(1)
+                val output = java.util.concurrent.atomic.AtomicReference<ByteArray>()
+                scenario.onActivity { activity ->
+                    assertTrue(requireNotNull(activity.studioViewport).captureStill(transparent,256) { size,rgba ->
+                        try { output.set(StillPng.encode(size,rgba)) }
+                        finally { latch.countDown() }
+                    })
+                }
+                assertTrue(latch.await(20,TimeUnit.SECONDS))
+                val bytes = requireNotNull(output.get())
+                return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            }
+            val opaque = capture(false)
+            try {
+                val top = opaque.getPixel(2,2)
+                val bottom = opaque.getPixel(2,opaque.height-3)
+                assertEquals(255,Color.alpha(top))
+                assertEquals(255,Color.alpha(bottom))
+                assertTrue("Gradient should brighten toward the top",Color.red(top)>Color.red(bottom)+15)
+            } finally { opaque.recycle() }
+            val clear = capture(true)
+            try {
+                assertEquals(0,Color.alpha(clear.getPixel(2,2)))
+                assertEquals(0,Color.alpha(clear.getPixel(2,clear.height-3)))
+            } finally { clear.recycle() }
+            scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
+        }
+    }
+
+    @Test fun contactShadowsKeepScreenAndTransparentExportAcrossDeviceReplacement() {
+        launchProject().use { scenario ->
+            var count = frame(scenario,0)
+            scenario.onActivity { it.setContactShadows(true) }
+            count = frame(scenario,count)
+            scenario.onActivity { it.selectDevice(StudioDevice.TABLET) }
+            count = frame(scenario,count)
+            val latch = CountDownLatch(1)
+            val result = java.util.concurrent.atomic.AtomicReference<ByteArray>()
+            scenario.onActivity { activity ->
+                assertTrue(requireNotNull(activity.studioViewport).captureStill(true,256) { size,rgba ->
+                    try { result.set(StillPng.encode(size,rgba)) }
+                    finally { latch.countDown() }
+                })
+            }
+            assertTrue("Shadow-enabled PNG readback timed out",latch.await(20,TimeUnit.SECONDS))
+            val bytes = requireNotNull(result.get())
+            val bitmap = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            try {
+                assertEquals(0,Color.alpha(bitmap.getPixel(2,2)))
+                val pixels = IntArray(bitmap.width*bitmap.height)
+                bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+                assertTrue(pixels.count { Color.alpha(it) == 255 } > 30)
+            } finally { bitmap.recycle() }
+            count = frame(scenario,count)
+            scenario.onActivity { it.setContactShadows(false) }
+            count = frame(scenario,count)
+            scenario.onActivity { it.undo() }
+            frame(scenario,count)
+            scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
+        }
+    }
+
+    @Test fun timelineScrubUsesDisplayedPoseAndDoesNotPolluteUndo() {
+        launchProject().use { scenario ->
+            var count = frame(scenario,0)
+            val home = StudioDevice.PHONE.homeRig()
+            val hero = com.androidmocks.model.StudioComposition.HERO.rig(StudioDevice.PHONE)
+            scenario.onActivity {
+                it.addMotionPose()
+                it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
+                it.addMotionPose()
+                it.scrubMotion(0)
+                assertEquals(home,requireNotNull(it.studioViewport).displayedStudioRig)
+            }
+            count = frame(scenario,count)
+            scenario.onActivity {
+                it.scrubMotion(2_000_000)
+                assertEquals(hero,requireNotNull(it.studioViewport).displayedStudioRig)
+                it.undo()
+                it.scrubMotion(0)
+                assertEquals(home,requireNotNull(it.studioViewport).displayedStudioRig)
+                it.exitMotionPreview()
+                assertEquals(hero,requireNotNull(it.studioViewport).displayedStudioRig)
+                assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount)
+            }
+            frame(scenario,count)
+        }
+    }
+
+    @Test fun opticalFocusKeepsTransparentReadbackAndRetainedEngine() {
+        launchProject().use { scenario ->
+            val before = frame(scenario,0)
+            scenario.onActivity {
+                it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
+                it.selectFocus(com.androidmocks.model.StudioFocus.PORTRAIT)
+            }
+            fun capture(transparent: Boolean, format: StillFormat = StillFormat.PNG): Bitmap {
+                val latch = CountDownLatch(1)
+                val result = java.util.concurrent.atomic.AtomicReference<ByteArray>()
+                scenario.onActivity { activity ->
+                    assertTrue(requireNotNull(activity.studioViewport).captureStill(transparent,256) { size,rgba ->
+                        try { result.set(StillPng.encode(size,rgba,format)) }
+                        finally { latch.countDown() }
+                    })
+                }
+                assertTrue("Optical $format readback timed out",latch.await(20,TimeUnit.SECONDS))
+                val bytes=requireNotNull(result.get())
+                if(format==StillFormat.JPEG) {
+                    assertTrue(bytes.size>4)
+                    assertEquals(255,bytes[0].toInt() and 255)
+                    assertEquals(216,bytes[1].toInt() and 255)
+                    val folder=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"studio-visual").apply { mkdirs() }
+                    java.io.File(folder,"phone-opaque-focus.jpg").writeBytes(bytes)
+                }
+                return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            }
+            val sharp=capture(true)
+            try {
+                for(x in listOf(2,sharp.width-3)) for(y in listOf(2,sharp.height-3))
+                    assertEquals("Transparent corner",0,Color.alpha(sharp.getPixel(x,y)))
+                val pixels=IntArray(sharp.width*sharp.height)
+                sharp.getPixels(pixels,0,sharp.width,0,0,sharp.width,sharp.height)
+                assertTrue(pixels.count { Color.alpha(it)>128 } > 30)
+            } finally { sharp.recycle() }
+            val opaque=capture(false)
+            val opaqueWidth=opaque.width
+            val opaqueHeight=opaque.height
+            try {
+                for(x in listOf(2,opaque.width-3)) for(y in listOf(2,opaque.height-3))
+                    assertEquals("Opaque corner",255,Color.alpha(opaque.getPixel(x,y)))
+                val pixels=IntArray(opaque.width*opaque.height)
+                opaque.getPixels(pixels,0,opaque.width,0,0,opaque.width,opaque.height)
+                assertTrue("Opaque output must contain visible variation",pixels.toSet().size>30)
+            } finally { opaque.recycle() }
+            val jpeg=capture(false,StillFormat.JPEG)
+            try {
+                assertEquals(opaqueWidth,jpeg.width)
+                assertEquals(opaqueHeight,jpeg.height)
+                val pixels=IntArray(jpeg.width*jpeg.height)
+                jpeg.getPixels(pixels,0,jpeg.width,0,0,jpeg.width,jpeg.height)
+                assertTrue("JPEG must be opaque",pixels.all { Color.alpha(it)==255 })
+                assertTrue("JPEG must retain visible geometry",pixels.toSet().size>30)
+            } finally { jpeg.recycle() }
+            scenario.onActivity {
+                it.selectFocus(com.androidmocks.model.StudioFocus.OFF)
+                it.resetCamera()
+            }
+            frame(scenario,before)
+            scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
+        }
+    }
+
+    private fun captureStudioEvidence(name: String) {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        val bitmap=requireNotNull(instrumentation.uiAutomation.takeScreenshot()) { "Studio screenshot unavailable" }
+        try {
+            val folder=java.io.File(instrumentation.targetContext.cacheDir,"studio-visual").apply { mkdirs() }
+            java.io.File(folder,name).outputStream().use {
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
+            }
+        } finally { bitmap.recycle() }
+    }
+
+    /** PixelCopy proves a producer frame, not that SurfaceFlinger has presented it
+     * in the rotated window. Retain the first compositor screenshot, then require
+     * two consecutive visible marker frames inside the actual viewport bounds.
+     */
+    private fun captureLandscapeEvidence(scenario: ActivityScenario<MainActivity>) {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val folder=java.io.File(instrumentation.targetContext.cacheDir,"studio-visual").apply { mkdirs() }
+        val start=SystemClock.elapsedRealtime()
+        val deadline=start+8_000L
+        var attempt=0
+        var consecutive=0
+        val trace=java.io.File(folder,"landscape-presentation.txt")
+        while(SystemClock.elapsedRealtime()<deadline) {
+            instrumentation.waitForIdleSync()
+            val bounds=studioBounds(scenario)
+            val bitmap=instrumentation.uiAutomation.takeScreenshot()
+            attempt++
+            if(bitmap==null) {
+                trace.appendText("elapsed=${SystemClock.elapsedRealtime()-start} attempt=$attempt screenshot=null\n")
+                consecutive=0
+                SystemClock.sleep(150)
+                continue
+            }
+            try {
+                fun save(name: String) {
+                    java.io.File(folder,name).outputStream().use {
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
+                    }
+                }
+                if(!java.io.File(folder,"landscape-first.png").exists()) save("landscape-first.png")
+                val x=bounds[0]; val y=bounds[1]; val width=bounds[2]; val height=bounds[3]
+                val groups=IntArray(4)
+                val inside=bitmap.width>bitmap.height && x>=0 && y>=0 && width>0 && height>0 &&
+                    x.toLong()+width<=bitmap.width && y.toLong()+height<=bitmap.height
+                if(inside) {
+                    val sample=Bitmap.createBitmap(bitmap,x,y,width,height)
+                    try {
+                        val scaled=Bitmap.createScaledBitmap(sample,256,256,false)
+                        try {
+                            val pixels=IntArray(256*256)
+                            scaled.getPixels(pixels,0,256,0,0,256,256)
+                            for(p in pixels) {
+                                val r=Color.red(p); val g=Color.green(p); val b=Color.blue(p)
+                                when {
+                                    r>60 && 100*r>135*g && 100*r>135*b -> groups[0]++
+                                    g>60 && 100*g>135*r && 100*g>135*b -> groups[1]++
+                                    b>60 && 100*b>135*r && 100*b>135*g -> groups[2]++
+                                    minOf(r,g)>80 && 100*minOf(r,g)>145*b && 100*maxOf(r,g)<145*minOf(r,g) -> groups[3]++
+                                }
+                            }
+                        } finally { if(scaled!==sample) scaled.recycle() }
+                    } finally { if(sample!==bitmap) sample.recycle() }
+                }
+                val visible=inside && groups.all { it>30 }
+                consecutive=if(visible) consecutive+1 else 0
+                trace.appendText("elapsed=${SystemClock.elapsedRealtime()-start} attempt=$attempt bounds=$bounds groups=${groups.toList()} consecutive=$consecutive\n")
+                if(consecutive>=2) {
+                    save("tablet-landscape.png")
+                    return
+                }
+                if(!visible && !java.io.File(folder,"landscape-first-invalid.png").exists())
+                    save("landscape-first-invalid.png")
+            } finally { bitmap.recycle() }
+            SystemClock.sleep(150)
+        }
+        throw AssertionError("Landscape compositor did not present two visible fixture frames within 8s: ${trace.readText()}")
+    }
+
+    private fun captureTurntable(scenario: ActivityScenario<MainActivity>, name: String) {
+        val output=java.util.concurrent.atomic.AtomicReference<ByteArray>()
+        val latch=CountDownLatch(1)
+        scenario.onActivity { activity ->
+            assertTrue(requireNotNull(activity.studioViewport).captureStill(true,768) { size,rgba ->
+                try { output.set(StillPng.encode(size,rgba)) }
+                finally { latch.countDown() }
+            })
+        }
+        assertTrue("Turntable readback timed out",latch.await(20,TimeUnit.SECONDS))
+        val bytes=requireNotNull(output.get())
+        val image=requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+        try {
+            val pixels=IntArray(image.width*image.height)
+            image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+            assertTrue(pixels.count { Color.alpha(it)==255 }>100)
+            assertTrue(pixels.count { Color.alpha(it)==0 }>100)
+            assertTrue(pixels.toSet().size>30)
+        } finally { image.recycle() }
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        java.io.File(java.io.File(context.cacheDir,"studio-visual").apply { mkdirs() },name).writeBytes(bytes)
+    }
+
+    /** Real accessibility actions against Compose virtual nodes, not direct calls to editor state.
+     * Android's provider text-search shortcut need not enumerate all virtual descendants.
+     * Walk the current application window explicitly, keeping touch size and action assertions.
+     */
+    private fun clickStudioText(labelId: Int, performClick: Boolean=true) {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val automation=instrumentation.uiAutomation
+        val label=instrumentation.targetContext.getString(labelId)
+        val packageName=instrumentation.targetContext.packageName
+        val service=requireNotNull(automation.serviceInfo)
+        val previousFlags=service.flags
+        service.flags=previousFlags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo=service
+        val seen=linkedSetOf<String>()
+        try {
+            val deadline=SystemClock.elapsedRealtime()+8_000L
+            while(SystemClock.elapsedRealtime()<deadline) {
+                val active=automation.rootInActiveWindow
+                val root=active?.takeIf { it.packageName?.toString()==packageName }
+                    ?: automation.windows.sortedByDescending { it.isActive || it.isFocused }
+                        .asSequence().mapNotNull { it.root }
+                        .firstOrNull { it.packageName?.toString()==packageName }
+                val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+                root?.let(queue::add)
+                var visited=0
+                while(queue.isNotEmpty() && visited++<512) {
+                    val node=queue.removeFirst()
+                    val name=node.text?.toString()
+                    val description=node.contentDescription?.toString()
+                    if(seen.size<40 && (name!=null || description!=null)) {
+                        seen.add("${name ?: ""}/${description ?: ""} visible=${node.isVisibleToUser} clickable=${node.isClickable}")
+                    }
+                    if(name==label || description==label) {
+                        var item:android.view.accessibility.AccessibilityNodeInfo?=node
+                        repeat(4) {
+                            val candidate=item ?: return@repeat
+                            if(candidate.isClickable && candidate.isEnabled && candidate.isVisibleToUser) {
+                                val bounds=android.graphics.Rect()
+                                candidate.getBoundsInScreen(bounds)
+                                val density=instrumentation.targetContext.resources.displayMetrics.density
+                                // Modal and scroll transitions can expose only a few pixels
+                                // of an otherwise valid target. Never click or pass a clipped
+                                // target: re-query after requesting that it be fully visible.
+                                val minimum=(48*density).toInt()-1
+                                if(bounds.height()<minimum || bounds.width()<minimum) {
+                                    if(seen.size<40) seen.add("$label clipped: ${bounds.width()}x${bounds.height()} px; required $minimum")
+                                    if(performClick) candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                                    return@repeat
+                                }
+                                assertTrue("$label touch target: ${bounds.width()}x${bounds.height()} px",bounds.height()>=minimum && bounds.width()>=minimum)
+                                if(!performClick) return
+                                if(candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                                    instrumentation.waitForIdleSync()
+                                    return
+                                }
+                            } else if(performClick) candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                            item=candidate.parent
+                        }
+                    }
+                    for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+                }
+                SystemClock.sleep(100)
+            }
+            throw AssertionError("Accessible editor action unavailable: $label; nodes=$seen")
+        } finally {
+            service.flags=previousFlags
+            automation.serviceInfo=service
+        }
+    }
+
+    /** Observe the real Back transition through interactive windows, not only the
+     * active accessibility root (API 26 loses that root after the dialog closes).
+     * Require a focused editor and no sheet across visible application windows.
+     */
+    private fun dismissStudioExport(scenario: ActivityScenario<MainActivity>, attempt: String) {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val automation=instrumentation.uiAutomation
+        val sheetLabel=instrumentation.targetContext.getString(R.string.still_aspect)
+        val poseLabel=instrumentation.targetContext.getString(R.string.studio_camera)
+        val packageName=instrumentation.targetContext.packageName
+        val service=requireNotNull(automation.serviceInfo)
+        val previousFlags=service.flags
+        val trace=StringBuilder()
+        service.flags=previousFlags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo=service
+        try {
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            val started=SystemClock.elapsedRealtime()
+            val deadline=started+8_000L
+            var stableSince=0L
+            while(SystemClock.elapsedRealtime()<deadline) {
+                instrumentation.waitForIdleSync()
+                val active=automation.rootInActiveWindow
+                val windows=automation.windows
+                val roots=linkedMapOf<Int,Pair<android.view.accessibility.AccessibilityNodeInfo,Boolean>>()
+                for(window in windows) {
+                    val root=window.root ?: continue
+                    if(root.packageName?.toString()==packageName)
+                        roots[root.windowId]=root to (window.isActive || window.isFocused)
+                }
+                if(active!=null && active.packageName?.toString()==packageName && !roots.containsKey(active.windowId))
+                    roots[active.windowId]=active to true
+                var sheet=false
+                var pose=false
+                var complete=true
+                for((root,foreground) in roots.values) {
+                    val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+                    queue.add(root)
+                    var visited=0
+                    while(queue.isNotEmpty() && visited++<512) {
+                        val node=queue.removeFirst()
+                        val text=node.text?.toString()
+                        val desc=node.contentDescription?.toString()
+                        if(text==sheetLabel || desc==sheetLabel) sheet=true
+                        if(foreground && (text==poseLabel || desc==poseLabel) && node.isVisibleToUser) pose=true
+                        for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+                    }
+                    if(queue.isNotEmpty()) complete=false
+                }
+                var activityFocused=false
+                scenario.onActivity { activity -> activityFocused=activity.hasWindowFocus() && !activity.isFinishing && !activity.isDestroyed }
+                val now=SystemClock.elapsedRealtime()
+                trace.appendLine("elapsed=${now-started} active=${active?.packageName}/${active?.windowId} windows=${windows.map { "${it.id}:${it.isActive}:${it.isFocused}" }} roots=${roots.keys} sheet=$sheet pose=$pose complete=$complete focus=$activityFocused")
+                if(pose && !sheet && complete && activityFocused) {
+                    if(stableSince==0L) stableSince=now
+                    if(now-stableSince>=250L) return
+                } else stableSince=0L
+                SystemClock.sleep(100)
+            }
+            runCatching {
+                val folder=java.io.File(instrumentation.targetContext.cacheDir,"studio-visual").apply { mkdirs() }
+                java.io.File(folder,"dismiss-$attempt.txt").writeText(trace.toString())
+                captureStudioEvidence("dismiss-$attempt.png")
+            }.onFailure { android.util.Log.w("StudioIntegrationTest","Dismissal evidence unavailable",it) }
+            throw AssertionError("Export sheet did not finish dismissing to the editor: $attempt\n$trace")
+        } finally {
+            service.flags=previousFlags
+            automation.serviceInfo=service
+        }
+    }
+
+    private fun studioBounds(scenario:ActivityScenario<MainActivity>): List<Int> {
+        var result=emptyList<Int>()
+        scenario.onActivity { activity ->
+            val view=requireNotNull(activity.studioViewport)
+            val location=IntArray(2);view.getLocationOnScreen(location)
+            result=listOf(location[0],location[1],view.width,view.height)
+        }
+        return result
+    }
+
+    @Test fun launchSwitchZoomUndoWithoutRecreatingEngine() {
+        launchProject().use { scenario ->
+            var count = frame(scenario,0)
+            val arguments=androidx.test.platform.app.InstrumentationRegistry.getArguments()
+            if(arguments.getString("studio_font200")=="true") scenario.onActivity {
+                assertTrue("Expected 200% font scale",it.resources.configuration.fontScale>=1.99f)
+            }
+            val font200=arguments.getString("studio_font200")=="true"
+            if(font200) {
+                // Initial large-text controls must be available without scrolling or opening a picker.
+                clickStudioText(R.string.photo_import,performClick=false)
+                clickStudioText(R.string.studio_actions,performClick=false)
+                clickStudioText(R.string.studio_export,performClick=false)
+            }
+            captureStudioEvidence("phone-editor.png")
+            val initialBounds=studioBounds(scenario)
+            clickStudioText(R.string.studio_camera)
+            assertEquals("Tab must not resize canvas",initialBounds,studioBounds(scenario))
+            if(font200) {
+                clickStudioText(R.string.studio_actions)
+                clickStudioText(R.string.still_match)
+            } else clickStudioText(R.string.studio_export)
+            clickStudioText(R.string.ratio_square)
+            dismissStudioExport(scenario,"square")
+            assertEquals("Aspect must not resize canvas",initialBounds,studioBounds(scenario))
+            captureStudioEvidence("crop-square.png")
+            clickStudioText(R.string.studio_export)
+            clickStudioText(R.string.still_match)
+            dismissStudioExport(scenario,"match")
+            clickStudioText(R.string.studio_device)
+            assertEquals("Returning to device must not resize canvas",initialBounds,studioBounds(scenario))
+            captureTurntable(scenario,"phone-front.png")
+            scenario.onActivity { it.selectComposition(com.androidmocks.model.StudioComposition.HERO) }
+            count=frame(scenario,count)
+            captureTurntable(scenario,"phone-hero.png")
+            scenario.onActivity { it.selectGlare(com.androidmocks.model.StudioGlare.SUBTLE) }
+            captureTurntable(scenario,"phone-glare-subtle.png")
+            scenario.onActivity { it.selectGlare(com.androidmocks.model.StudioGlare.CRISP) }
+            captureTurntable(scenario,"phone-glare-crisp.png")
+            scenario.onActivity {
+                assertEquals(com.androidmocks.model.StudioGlare.CRISP,it.activeDocument?.scene?.glare)
+                it.undo()
+                assertEquals(com.androidmocks.model.StudioGlare.SUBTLE,it.activeDocument?.scene?.glare)
+                it.redo()
+                assertEquals(com.androidmocks.model.StudioGlare.CRISP,it.activeDocument?.scene?.glare)
+                it.selectGlare(com.androidmocks.model.StudioGlare.OFF)
+            }
+            scenario.onActivity {
+                val scene=com.androidmocks.model.Scene()
+                requireNotNull(it.studioViewport).showStudioScene(scene.copy(studioRig=StudioDevice.PHONE.homeRig().orbit(180.0,0.0)))
+            }
+            captureTurntable(scenario,"phone-rear.png")
+            scenario.onActivity {
+                val scene=com.androidmocks.model.Scene(lighting=com.androidmocks.model.StudioLighting.REAR)
+                requireNotNull(it.studioViewport).showStudioScene(scene.copy(studioRig=StudioDevice.PHONE.homeRig().orbit(180.0,0.0)))
+            }
+            captureTurntable(scenario,"phone-rear-studio.png")
+            scenario.onActivity { it.resetCamera() }
+            count=frame(scenario,count)
+            lateinit var viewport: FixtureViewport
+            scenario.onActivity { viewport = requireNotNull(it.studioViewport) }
+            var replacements=0
+            scenario.onActivity { replacements=viewport.modelReplacementCount }
+            for(finish in com.androidmocks.model.StudioFinish.entries.drop(1)) {
+                scenario.onActivity { it.selectFinish(finish) }
+                count=frame(scenario,count)
+                scenario.onActivity {
+                    assertEquals(finish,it.activeDocument?.scene?.finish)
+                    assertSame(viewport,it.studioViewport)
+                    assertEquals(replacements,viewport.modelReplacementCount)
+                    assertEquals(1,viewport.engineOpenCount)
+                }
+            }
+            scenario.onActivity { it.selectFinish(com.androidmocks.model.StudioFinish.TITANIUM) }
+            count=frame(scenario,count)
+            for (device in listOf(StudioDevice.TABLET, StudioDevice.SLAB, StudioDevice.PHONE)) {
+                scenario.onActivity { it.selectDevice(device) }
+                count = frame(scenario,count)
+                scenario.onActivity {
+                    assertSame(viewport,it.studioViewport)
+                    assertEquals(1,viewport.engineOpenCount)
+                }
+                if (device==StudioDevice.TABLET) captureStudioEvidence("tablet-editor.png")
+            }
+            scenario.onActivity { it.zoom(0.85) }
+            count = frame(scenario,count)
+            scenario.onActivity { it.undo() }
+            count = frame(scenario,count)
+            scenario.onActivity { it.redo() }
+            frame(scenario,count)
+            scenario.onActivity { assertEquals(1,viewport.engineOpenCount) }
+            scenario.onActivity { it.selectDevice(StudioDevice.TABLET) }
+            scenario.onActivity { it.requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            val deadline=SystemClock.elapsedRealtime()+20_000L
+            var landscape=false
+            while(!landscape && SystemClock.elapsedRealtime()<deadline) {
+                runCatching { scenario.onActivity { activity ->
+                    landscape=activity.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+                        activity.resources.configuration.screenWidthDp>=600 && activity.studioViewport?.holder?.surface?.isValid==true
+                } }
+                if(!landscape) SystemClock.sleep(150)
+            }
+            assertTrue("Adaptive landscape inspector unavailable",landscape)
+            frame(scenario,0)
+            captureLandscapeEvidence(scenario)
+        }
+    }
+}

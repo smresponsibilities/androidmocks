@@ -1,0 +1,776 @@
+package com.androidmocks.app
+
+import android.os.Bundle
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import java.util.concurrent.Executors
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.view.MotionEvent
+import android.view.HapticFeedbackConstants
+import android.view.Choreographer
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.androidmocks.model.*
+import kotlin.math.hypot
+
+class MainActivity : ComponentActivity() {
+    private var editor by mutableStateOf(EditorState.create(Scene().withStudioRig(StudioDevice.PHONE.homeRig())))
+    private var status by mutableIntStateOf(R.string.fixture_waiting)
+    internal var studioViewport: FixtureViewport? = null
+        private set
+    private var started = false
+    private var motionPreviewUs by mutableStateOf<Long?>(null)
+    private var motionPlaying by mutableStateOf(false)
+    private var motionIndex by mutableIntStateOf(0)
+    private var motionError by mutableStateOf(false)
+    private var motionStartNs = 0L
+    private var motionStartUs = 0L
+    private val motionClock = Choreographer.getInstance()
+    private val motionFrame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            val timeline = editor.scene.motion
+            if (!started || !motionPlaying || timeline == null) { pauseMotion(); return }
+            if (motionStartNs == 0L) motionStartNs = frameTimeNanos
+            val elapsed = ((frameTimeNanos-motionStartNs)/1_000L).coerceAtLeast(0L)
+            val time = (motionStartUs+elapsed).coerceAtMost(timeline.durationUs)
+            showMotionTime(time)
+            if (time == timeline.durationUs) pauseMotion()
+            else motionClock.postFrameCallback(this)
+        }
+    }
+    private var gestureId = 0L
+    private val touch = StudioTouch()
+    private val photoWorker = Executors.newSingleThreadExecutor()
+    private var photoGeneration = 0L
+    private val projectStore by lazy { ProjectStore.get(applicationContext) }
+    private var document: ProjectDocument? = null
+    private var projectId = "default"
+    private var testProject = false
+    private var projectsOpen by mutableStateOf(false)
+    private var projectsLoading by mutableStateOf(false)
+    private var projectIds by mutableStateOf<List<String>>(emptyList())
+    private var projectActionFailed by mutableStateOf(false)
+    private var projectDelete by mutableStateOf<String?>(null)
+    private var projectName by mutableStateOf("")
+    private var projectLoading by mutableStateOf(true)
+    private var projectOpenFailed by mutableStateOf(false)
+    private var projectSaveFailed by mutableStateOf(false)
+    private var projectRecovered by mutableStateOf(false)
+    private var missingMedia by mutableStateOf(false)
+    internal val activeDocument: ProjectDocument? get() = document
+    private var pendingPreview: Bitmap? = null
+    private var hasPhoto by mutableStateOf(false)
+    private var photoPalette by mutableStateOf<List<Int>>(emptyList())
+    private var importing by mutableStateOf(false)
+    private var photoError by mutableStateOf(false)
+    private var screenFit by mutableStateOf(ScreenFit.CONTAIN)
+    private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && document != null && !projectLoading) {
+            val generation = ++photoGeneration
+            importing = true
+            photoError = false
+            // Do not cancel a Future that may already own a bitmap and a media pin.
+            val future = projectStore.importPhoto(uri)
+            photoWorker.execute {
+                val result = runCatching { future.get() }.getOrNull()
+                runOnUiThread {
+                    if (isDestroyed || generation != photoGeneration) result?.let(projectStore::release)
+                    else {
+                        importing = false
+                        if (result == null) photoError = true
+                        else acceptImported(result)
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun acceptImported(result: ProjectStore.ImportedPhoto) {
+        val current = document
+        if (current == null || isDestroyed) { projectStore.release(result); return }
+        val bitmap = result.takeBitmap()
+        photoPalette = result.palette
+        val next = current.edit(screenMedia=result.media)
+        document = next
+        hasPhoto = true
+        missingMedia = false
+        photoError = false
+        // Transfer the pin to the serialized save queue before transferring the bitmap.
+        enqueueProject(next,result,immediate=true)
+        viewport().showPhoto(bitmap,screenFit)
+    }
+
+    private fun enqueueProject(value: ProjectDocument, pin: AutoCloseable? = null, immediate: Boolean = false) {
+        projectStore.enqueueSave(value,pin) { result ->
+            runOnUiThread {
+                if (!isDestroyed && document?.revision == value.revision && document?.projectId == value.projectId) {
+                    projectSaveFailed = result.isFailure
+                    if (result.isSuccess) projectRecovered = false
+                }
+            }
+        }
+        if (immediate) projectStore.flush(value.projectId)
+    }
+
+    private fun saveEditor(immediate: Boolean = false) {
+        val current = document ?: return
+        if (editor.activeGestureId != null || projectLoading) return
+        val next = current.edit(scene=editor.scene,screenFit=screenFit.name,
+            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0))
+        if (next != current) { document = next; enqueueProject(next,immediate=immediate) }
+        else if (immediate) enqueueProject(current,immediate=true)
+    }
+
+    private fun openProject(target: String = projectId, createOnly: Boolean = false) {
+        if (document != null && exportingOrImporting()) return
+        val prior = document
+        if (prior != null) { pauseMotion(); touch.cancel(); saveEditor(immediate=true) }
+        photoGeneration++
+        projectLoading = true
+        projectOpenFailed = false
+        projectActionFailed = false
+        projectsOpen = false
+        val future = projectStore.open(target,prior?.projectId,remember=!testProject,createOnly=createOnly)
+        photoWorker.execute {
+            val result = runCatching { future.get() }.getOrNull()
+            runOnUiThread {
+                if (isDestroyed) { result?.bitmap?.recycle(); return@runOnUiThread }
+                if (result == null) {
+                    projectLoading = false
+                    if (prior == null) projectOpenFailed = true else projectActionFailed = true
+                    return@runOnUiThread
+                }
+                val value = result.document
+                studioViewport?.dispose(); studioViewport = null
+                pendingPreview?.recycle(); pendingPreview = null
+                projectId = value.projectId
+                document = value
+                editor = EditorState.create(value.scene)
+                motionIndex = value.motionIndex
+                motionPreviewUs = null
+                screenFit = ScreenFit.valueOf(value.screenFit)
+                hasPhoto = value.screenMedia != null
+                photoPalette = result.palette
+                missingMedia = result.missingMedia
+                photoError = result.missingMedia
+                projectRecovered = result.recovered
+                projectSaveFailed = false
+                status = R.string.fixture_waiting
+                pendingPreview = result.bitmap
+                projectLoading = false
+            }
+        }
+    }
+
+    private fun listProjects() {
+        if (projectLoading || exportingOrImporting()) return
+        projectsOpen = true
+        projectsLoading = true
+        projectActionFailed = false
+        projectName = ""
+        val future = projectStore.listIds()
+        photoWorker.execute {
+            val ids = runCatching { future.get() }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                projectsLoading = false
+                projectActionFailed = ids.isFailure
+                projectIds = ids.getOrDefault(emptyList())
+            }
+        }
+    }
+    private fun exportingOrImporting() = exportBusy || importing
+    private fun deleteProject(id: String) {
+        if (id == projectId || exportingOrImporting() || projectLoading) return
+        projectDelete = null
+        projectsLoading = true
+        val future = projectStore.delete(id)
+        photoWorker.execute {
+            val ok = runCatching { future.get() }.isSuccess
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                projectsLoading = false
+                if(ok) projectIds=projectIds.filterNot { it == id } else projectActionFailed=true
+            }
+        }
+    }
+
+    @Composable private fun ProjectDialogs() {
+        if (projectsOpen) AlertDialog(onDismissRequest={ projectsOpen=false; projectDelete=null },
+            title={ Text(stringResource(R.string.project_list)) },
+            text={ Column(Modifier.heightIn(max=350.dp).verticalScroll(rememberScrollState())) {
+                if (projectsLoading) CircularProgressIndicator()
+                if (projectActionFailed) Text(stringResource(R.string.project_action_failed))
+                for (id in projectIds) Row(verticalAlignment=Alignment.CenterVertically) {
+                    TextButton(onClick={ openProject(id) },enabled=!projectsLoading && id!=projectId,modifier=Modifier.weight(1f)) { Text(id) }
+                    if(id!=projectId) TextButton(onClick={ projectDelete=id },enabled=!projectsLoading) { Text(stringResource(R.string.project_delete)) }
+                }
+                OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
+                    singleLine=true,label={ Text(stringResource(R.string.project_name)) })
+                Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
+            } },confirmButton={ TextButton(onClick={ openProject(projectName,createOnly=true) },
+                enabled=!projectsLoading && projectName.matches(Regex("[A-Za-z0-9_-]{1,64}")) && projectName !in projectIds) {
+                Text(stringResource(R.string.project_create)) } },
+            dismissButton={ TextButton(onClick={projectsOpen=false}) { Text(stringResource(android.R.string.cancel)) } })
+        projectDelete?.let { id -> AlertDialog(onDismissRequest={projectDelete=null},
+            title={Text(stringResource(R.string.project_delete))},text={Text(id)},
+            confirmButton={TextButton(onClick={deleteProject(id)}){Text(stringResource(R.string.project_delete))}},
+            dismissButton={TextButton(onClick={projectDelete=null}){Text(stringResource(android.R.string.cancel))}}) }
+    }
+
+    private var exportHolder = StillExportRetainer()
+    private val exportHandler = Handler(Looper.getMainLooper())
+    private var resumed = false
+    private val exportBusy: Boolean get() { exportHolder.revision; return exportHolder.session.stage != StillExportSession.Stage.IDLE }
+    private val exportMessage: Int get() = exportHolder.message
+    private val savePngDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.PNG.mimeType)) { uri ->
+        onStillDocument(StillFormat.PNG,uri)
+    }
+    private val saveJpegDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.JPEG.mimeType)) { uri ->
+        onStillDocument(StillFormat.JPEG,uri)
+    }
+    private fun onStillDocument(format: StillFormat, uri: android.net.Uri?) {
+        val holder = exportHolder
+        if (holder.session.stage != StillExportSession.Stage.PICKER || holder.session.format != format) {
+            // No matching retained bytes after process death or an unrelated result.
+            if (uri != null && holder.session.stage == StillExportSession.Stage.IDLE) {
+                holder.message=R.string.still_error
+            }
+            return
+        }
+        val token = holder.session.generation
+        val bytes = holder.session.documentBytes(format)
+        if (uri == null || bytes == null) {
+            holder.finish(token,if(uri==null) 0 else R.string.still_error)
+            if(bytes==null && uri!=null) holder.message=R.string.still_error
+        } else {
+            holder.changed()
+            val context = applicationContext
+            val handler = exportHandler
+            holder.worker.execute {
+                val ok=runCatching { StillPng.writeDocument(context,uri,bytes) }.isSuccess
+                handler.post { holder.finish(token,if(ok) R.string.still_saved else R.string.still_error) }
+            }
+        }
+    }
+    private fun launchReadyExport() {
+        val holder=exportHolder
+        if(!resumed || isDestroyed || !holder.session.launchPicker()) return
+        holder.changed()
+        try {
+            when(holder.session.format) {
+                StillFormat.PNG -> savePngDocument.launch(holder.session.name)
+                StillFormat.JPEG -> saveJpegDocument.launch(holder.session.name)
+            }
+        }
+        catch (_: RuntimeException) { holder.finish(holder.session.generation,R.string.still_error) }
+    }
+    private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int, format: StillFormat) {
+        if (document == null || missingMedia || importing || projectLoading || exportBusy || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
+        pauseMotion()
+        val holder = exportHolder
+        val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
+        val token = holder.session.begin(name,format)
+        holder.message = R.string.still_working
+        holder.changed()
+        val handler=exportHandler
+        val context=applicationContext
+        val accepted = studioViewport?.captureStill(format.allowsTransparency(transparent),longEdge,aspect.size(longEdge),
+            onFailure = { holder.finish(token,R.string.still_error) }) { size, rgba ->
+            if(holder.session.captured(token)) {
+                holder.changed()
+                holder.worker.execute {
+                    val bytes=runCatching { StillPng.encode(size,rgba,format) }.getOrNull()
+                    val gallerySaved=if(bytes!=null && gallery && Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q)
+                        runCatching { StillPng.writeGallery(context,name,bytes,format) }.isSuccess else false
+                    handler.post {
+                        if(bytes==null || gallery) holder.finish(token,if(gallerySaved) R.string.still_saved else R.string.still_error)
+                        else if(holder.session.ready(token,bytes)) holder.changed()
+                    }
+                }
+            }
+        } == true
+        if(!accepted) holder.finish(token,R.string.still_error)
+    }
+
+    private fun pickPhoto() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    internal fun changeFit(mode: ScreenFit) {
+        screenFit = mode
+        studioViewport?.changeScreenFit(mode)
+        saveEditor()
+    }
+    private fun clearPhoto() {
+        photoGeneration++
+        importing = false
+        photoError = false
+        hasPhoto = false
+        photoPalette = emptyList()
+        missingMedia = false
+        document?.let { current ->
+            val next = current.edit(screenMedia=null)
+            document = next
+            enqueueProject(next,immediate=true)
+        }
+        studioViewport?.showPhoto(null,screenFit)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (debug && intent.getBooleanExtra("fixture_diagnostics", false)) {
+            setContent { MaterialTheme { FoundationScreen(Scene()) { startActivity(Intent(this, FixtureActivity::class.java)) } } }
+            return
+        }
+        enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(0xFF0D0F12.toInt()),
+            navigationBarStyle=SystemBarStyle.dark(0xFF0D0F12.toInt()))
+        // Test-only project namespace prevents persisted edits from polluting unrelated native tests.
+        val explicit = if(debug) intent.getStringExtra("studio_test_project") else null
+        testProject = explicit != null
+        @Suppress("DEPRECATION")
+        val retained = lastCustomNonConfigurationInstance as? StillExportRetainer
+        if(retained!=null) { exportHolder.dispose(); exportHolder=retained }
+        // The persisted selection is authoritative for real projects, including a rotation during a switch.
+        val restored = if(testProject) savedInstanceState?.getString("studio.projectId") ?: explicit else null
+        if(restored!=null) { projectId=restored; openProject() }
+        else {
+            val selected=projectStore.selectedId()
+            photoWorker.execute {
+                val id=runCatching { selected.get() }.getOrNull()
+                runOnUiThread {
+                    if(!isDestroyed) {
+                        if(id==null) { projectLoading=false; projectOpenFailed=true }
+                        else { projectId=id; openProject() }
+                    }
+                }
+            }
+        }
+        setContent { StudioTheme {
+            LaunchedEffect(exportHolder.revision) { launchReadyExport() }
+            ProjectDialogs()
+            if (projectLoading || projectOpenFailed) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
+                        if (projectLoading) { CircularProgressIndicator(); Text(stringResource(R.string.project_loading)) }
+                        else {
+                            Text(stringResource(R.string.project_open_failed))
+                            TextButton(onClick={ openProject() }) { Text(stringResource(R.string.project_retry)) }
+                        }
+                    }
+                }
+            } else StudioScreen(editor,status,::viewport,
+                DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
+                PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose),
+                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare),
+                MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
+                    ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
+                OutputTools(exportBusy,exportMessage,::exportStill),
+                ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } }
+    }
+
+    private fun viewport(): FixtureViewport = studioViewport ?: FixtureViewport(this).apply {
+        statusListener = { status = it }
+        studioTouch = { event -> touch.handle(event) }
+        showStudioScene(displayScene())
+        screenStatusListener = { ok -> photoError = !ok }
+        changeScreenFit(screenFit)
+        pendingPreview?.let { showPhoto(it,screenFit); pendingPreview = null }
+        setActive(started)
+        studioViewport = this
+    }
+
+    private fun displayScene(): Scene {
+        val scene = editor.scene
+        val timeline = scene.motion
+        val time = motionPreviewUs
+        return if (timeline != null && time != null) scene.withStudioRig(timeline.evaluate(time.coerceIn(0,timeline.durationUs))) else scene
+    }
+
+    private fun dispatch(action: EditorAction) {
+        pauseMotion()
+        motionPreviewUs = null
+        val previous = editor.scene
+        editor = editor.reduce(action)
+        if (previous.motion != editor.scene.motion) {
+            motionIndex = motionIndex.coerceIn(0,(editor.scene.motion?.keyframes?.lastIndex ?: 0))
+        }
+        studioViewport?.showStudioScene(editor.scene)
+        if (editor.activeGestureId == null) saveEditor()
+    }
+
+    internal fun addMotionPose() = editMotion {
+        val pose = MotionKeyframe(currentRig(),holdUs=500_000)
+        val next = it?.append(listOf(pose)) ?: MotionTimeline(listOf(pose))
+        motionIndex = next.keyframes.lastIndex
+        next
+    }
+
+    internal fun selectMotionPose(index: Int) {
+        val key = editor.scene.motion?.keyframes?.getOrNull(index) ?: return
+        motionIndex = index
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(key.rig)))
+    }
+
+    internal fun replaceMotionPose() = editMotion { timeline ->
+        timeline?.let { it.replace(motionIndex,it.keyframes[motionIndex].copy(rig=currentRig())) }
+    }
+
+    internal fun removeMotionPose() = editMotion { it?.remove(motionIndex) }
+    internal fun moveMotionPose(index:Int,timeUs:Long) = editMotion { it?.let { timeline ->
+        TimelineLayout.move(timeline,index,timeUs).also { motionIndex=index }
+    } }
+
+    internal fun updateMotionSegment(holdUs: Long, transitionUs: Long, ease: MotionEase) = editMotion { timeline ->
+        timeline?.let { it.replace(motionIndex,it.keyframes[motionIndex].copy(
+            holdUs=holdUs,transitionUs=transitionUs,ease=ease)) }
+    }
+
+    internal fun appendMotionPreset(preset: StudioMotionPreset) = editMotion { timeline ->
+        val start = timeline?.keyframes?.last()?.rig ?: currentRig()
+        val added = preset.keyframes(start,editor.scene.device)
+        val next = if (timeline == null) MotionTimeline(added) else {
+            // The terminal transition was previously ignored. Configure the newly active
+            // segment from the preset while preserving the user's existing terminal hold.
+            val last = timeline.keyframes.last()
+            timeline.replace(timeline.keyframes.lastIndex,last.copy(
+                transitionUs=added.first().transitionUs,ease=added.first().ease)).append(added.drop(1))
+        }
+        motionIndex = next.keyframes.lastIndex
+        next
+    }
+
+    private fun editMotion(change: (MotionTimeline?) -> MotionTimeline?) {
+        if (exportBusy || editor.activeGestureId != null) return
+        val oldIndex = motionIndex
+        try {
+            val next = change(editor.scene.motion)
+            dispatch(EditorAction.Edit(editor.scene.copy(motion=next)))
+            motionIndex = motionIndex.coerceIn(0,next?.keyframes?.lastIndex ?: 0)
+            motionError = false
+        } catch (_: IllegalArgumentException) {
+            motionIndex = oldIndex
+            motionError = true
+        }
+    }
+
+    private fun showMotionTime(timeUs: Long) {
+        val motion = editor.scene.motion ?: return
+        motionPreviewUs = timeUs.coerceIn(0,motion.durationUs)
+        studioViewport?.showStudioScene(displayScene())
+    }
+
+    internal fun scrubMotion(timeUs: Long) {
+        if (exportBusy || editor.activeGestureId != null) return
+        pauseMotion()
+        showMotionTime(timeUs)
+    }
+
+    internal fun toggleMotion() {
+        if (motionPlaying) { pauseMotion(); return }
+        val motion = editor.scene.motion ?: return
+        if (!started || exportBusy || editor.activeGestureId != null || motion.durationUs == 0L) return
+        motionStartUs = (motionPreviewUs ?: 0L).let { if (it >= motion.durationUs) 0L else it }
+        motionStartNs = 0L // anchor to the first Choreographer callback
+        motionPlaying = true
+        showMotionTime(motionStartUs)
+        motionClock.postFrameCallback(motionFrame)
+    }
+
+    private fun pauseMotion() {
+        motionClock.removeFrameCallback(motionFrame)
+        motionPlaying = false
+    }
+
+    internal fun exitMotionPreview() {
+        pauseMotion()
+        motionPreviewUs = null
+        studioViewport?.showStudioScene(editor.scene)
+    }
+
+    internal fun selectDevice(device: StudioDevice) {
+        if (editor.scene.device == device) return
+        dispatch(EditorAction.Edit(editor.scene.copy(device = device,
+            motion = editor.scene.motion?.forDevice(device)).withStudioRig(device.homeRig())))
+    }
+    internal fun selectFinish(finish: StudioFinish) =
+        dispatch(EditorAction.Edit(editor.scene.copy(finish = finish)))
+    internal fun selectBackground(background: StudioBackground) =
+        dispatch(EditorAction.Edit(editor.scene.copy(background = background,customBackgroundRgb=null)))
+    internal fun selectPaletteBackground(rgb: Int) {
+        if(rgb !in photoPalette || importing || projectLoading || exportBusy) return
+        dispatch(EditorAction.Edit(editor.scene.copy(background=StudioBackground.CHARCOAL,customBackgroundRgb=rgb)))
+    }
+    internal fun selectLighting(lighting: StudioLighting) =
+        dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting)))
+    internal fun setContactShadows(enabled: Boolean) =
+        dispatch(EditorAction.Edit(editor.scene.copy(contactShadows = enabled)))
+    internal fun selectGlare(glare: StudioGlare) =
+        dispatch(EditorAction.Edit(editor.scene.copy(glare=glare)))
+    internal fun selectFocus(focus: StudioFocus) =
+        dispatch(EditorAction.Edit(editor.scene.copy(focus = focus)))
+    internal fun selectComposition(preset: StudioComposition) =
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(preset.rig(editor.scene.device))))
+    internal fun resetCamera() = dispatch(EditorAction.Edit(editor.scene.withStudioRig(editor.scene.device.homeRig())))
+    internal fun undo() = dispatch(EditorAction.Undo)
+    internal fun redo() = dispatch(EditorAction.Redo)
+    internal fun zoom(factor: Double) {
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(boundedRig(currentRig().dolly(factor)))))
+    }
+    private fun adjustPose(axis: PoseAxis, value: Double) {
+        if (exportBusy || !value.isFinite()) return
+        val rig = axis.adjust(currentRig(), value,editor.scene.device)
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(rig)))
+    }
+    private fun currentRig() = editor.scene.studioRig ?: editor.scene.device.homeRig()
+    private fun boundedRig(rig: CameraRig) = editor.scene.device.bound(rig)
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        touch.cancel()
+        saveEditor(immediate=true)
+        outState.putString("studio.projectId",projectId)
+        super.onSaveInstanceState(outState)
+    }
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onRetainCustomNonConfigurationInstance(): Any = exportHolder
+    override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
+    override fun onPause() { resumed=false; super.onPause() }
+    override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
+    override fun onStop() { pauseMotion(); touch.cancel(); saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onDestroy() {
+        pauseMotion()
+        photoGeneration++
+        // Pending imports/restores still own results; let their stale callbacks dispose safely.
+        photoWorker.shutdown()
+        pendingPreview?.recycle(); pendingPreview = null
+        // Native readback belongs to the old viewport; encoded data and publication do not.
+        if(exportHolder.session.cancelCapture()) { exportHolder.message=R.string.still_error; exportHolder.changed() }
+        // Do not remove holder-owned completion callbacks; they target only the retained state.
+        if(!isChangingConfigurations) exportHolder.dispose()
+        studioViewport?.dispose(); studioViewport = null
+        super.onDestroy()
+    }
+
+    private inner class StudioTouch {
+        private var id: Long? = null
+        private var points = emptyMap<Int, Pair<Float, Float>>()
+        private val twist = StudioTwist()
+        fun cancel() { id?.let { dispatch(EditorAction.CancelGesture(it)) }; id = null; points = emptyMap(); twist.reset() }
+        private fun sample(e: MotionEvent, excluded: Int = -1) =
+            (0 until e.pointerCount).filter { it != excluded }.associate { e.getPointerId(it) to (e.getX(it) to e.getY(it)) }
+        fun handle(e: MotionEvent): Boolean {
+            if (exportBusy) return true
+            if (motionPreviewUs != null) {
+                if(e.actionMasked != MotionEvent.ACTION_DOWN) return true
+                exitMotionPreview()
+            }
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    cancel()
+                    gestureId++
+                    id = gestureId
+                    dispatch(EditorAction.BeginGesture(gestureId))
+                    points = sample(e)
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> { points = sample(e); twist.reset() }
+                MotionEvent.ACTION_POINTER_UP -> { points = sample(e, e.actionIndex); twist.reset() }
+                MotionEvent.ACTION_MOVE -> {
+                    val token = id ?: return true
+                    val next = sample(e)
+                    val common = points.keys.intersect(next.keys).sorted()
+                    var rig = currentRig()
+                    if (common.size == 1) {
+                        val a = points.getValue(common[0]); val b = next.getValue(common[0])
+                        val sensitivity = .28 / resources.displayMetrics.density.coerceAtLeast(.1f)
+                        rig = rig.orbit(-(b.first-a.first).toDouble()*sensitivity, -(b.second-a.second).toDouble()*sensitivity)
+                    } else if (common.size >= 2) {
+                        val a = points.getValue(common[0]); val b = points.getValue(common[1])
+                        val c = next.getValue(common[0]); val d = next.getValue(common[1])
+                        val old = hypot((a.first-b.first).toDouble(), (a.second-b.second).toDouble())
+                        val span = hypot((c.first-d.first).toDouble(), (c.second-d.second).toDouble())
+                        val minimumSpan = 8 * resources.displayMetrics.density
+                        if (old > minimumSpan && span > minimumSpan) {
+                            rig = boundedRig(rig.dolly(old/span))
+                            val turn = twist.step(-StudioTwist.delta(b.first-a.first,b.second-a.second,d.first-c.first,d.second-c.second),StudioTwist.bank(rig))
+                            rig = rig.roll(turn.roll)
+                            if(turn.snapped) studioViewport?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                        val scale = 2 * rig.distanceMeters * kotlin.math.tan(Math.toRadians(rig.verticalFovDegrees/2)) /
+                            (studioViewport?.height ?: 1).coerceAtLeast(1)
+                        rig = rig.pan(-((c.first+d.first-a.first-b.first)/2)*scale,
+                            ((c.second+d.second-a.second-b.second)/2)*scale)
+                    }
+                    points = next
+                    val nextScene = editor.scene.withStudioRig(rig)
+                    dispatch(EditorAction.PreviewCamera(token, nextScene.camera, rig))
+                }
+                MotionEvent.ACTION_UP -> {
+                    id?.let { dispatch(EditorAction.CommitGesture(it)) }
+                    id = null; points = emptyMap(); twist.reset(); studioViewport?.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> cancel()
+            }
+            return true
+        }
+    }
+}
+
+// UI state and actions are grouped by inspector domain rather than passed as a flat screen signature.
+private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseFinish:(StudioFinish)->Unit,
+    val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val fit:ScreenFit,
+    val pickPhoto:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit)
+private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
+    val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit)
+private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val chooseLighting:(StudioLighting)->Unit,
+    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,val chooseGlare:(StudioGlare)->Unit)
+private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
+    val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
+    val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
+    val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit)
+private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,
+    val exportStill:(Boolean,Boolean,StillAspect,Int,StillFormat)->Unit)
+private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
+    val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
+
+@Composable
+private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewport,device:DeviceTools,
+    pose:PoseTools,look:LookTools,motion:MotionTools,output:OutputTools,project:ProjectTools) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var transparent by rememberSaveable { mutableStateOf(true) }
+    var formatName by rememberSaveable { mutableStateOf(StillFormat.PNG.name) }
+    val format = StillFormat.valueOf(formatName)
+    var aspectName by rememberSaveable { mutableStateOf(StillAspect.MATCH.name) }
+    val aspect = StillAspect.valueOf(aspectName)
+    var longEdge by rememberSaveable { mutableIntStateOf(1440) }
+    var showExport by rememberSaveable { mutableStateOf(false) }
+    StudioChrome(tab, { tab=it }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
+        project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,{showExport=true},viewport,longEdge,
+        project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave) {
+            when (tab) {
+                    0 -> {
+                        val labels = listOf(R.string.studio_phone, R.string.studio_tablet, R.string.studio_slab)
+                        val largeText=androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f
+                        val photoActions: @Composable ()->Unit = {
+                            if(largeText) Column(Modifier.fillMaxWidth()) {
+                                Button(onClick=device.pickPhoto,enabled=!device.importing,
+                                    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                                    Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
+                                }
+                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,modifier=Modifier.heightIn(min=48.dp)) {
+                                    Text(stringResource(R.string.photo_clear))
+                                }
+                            } else Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                Button(onClick=device.pickPhoto,enabled=!device.importing) {
+                                    Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
+                                }
+                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto) { Text(stringResource(R.string.photo_clear)) }
+                            }
+                        }
+                        if(largeText) photoActions()
+                        DeviceCards(state.scene.device,labels,device.chooseDevice)
+                        FinishSwatches(state.scene.finish,device.chooseFinish)
+                        if(!largeText) photoActions()
+                        if (device.importing) Text(stringResource(R.string.photo_loading))
+                        if (device.photoError) Text(stringResource(R.string.photo_error))
+                        if (device.hasPhoto) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = device.fit == ScreenFit.CONTAIN, onClick = { device.changeFit(ScreenFit.CONTAIN) },
+                                label = { Text(stringResource(R.string.photo_contain)) })
+                            FilterChip(selected = device.fit == ScreenFit.COVER, onClick = { device.changeFit(ScreenFit.COVER) },
+                                label = { Text(stringResource(R.string.photo_cover)) })
+                        }
+                    }
+                    1 -> {
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = pose.zoomIn) { Text(stringResource(R.string.fixture_zoom_in)) }
+                            TextButton(onClick = pose.zoomOut) { Text(stringResource(R.string.fixture_zoom_out)) }
+                            TextButton(onClick = pose.reset) { Text(stringResource(R.string.fixture_reset)) }
+                        }
+                        val compositions = listOf(R.string.pose_front,R.string.pose_hero,R.string.pose_side,R.string.pose_detail)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StudioComposition.entries.forEachIndexed { index, preset ->
+                                OutlinedButton(onClick = { pose.chooseComposition(preset) }) { Text(stringResource(compositions[index])) }
+                            }
+                        }
+                        TextButton(onClick=motion.addPose,enabled=!output.exportBusy && motion.motionTime==null && (state.scene.motion?.keyframes?.size ?: 0)<MotionTimeline.MAX_KEYFRAMES) { Text(stringResource(R.string.save_pose)) }
+                        PoseRulers(state.scene.studioRig ?: state.scene.device.homeRig(),state.scene.device,pose.adjustPose)
+                        Text(stringResource(R.string.studio_camera_help))
+                    }
+                    2 -> {
+                        val lights = listOf(R.string.light_neutral,R.string.light_warm,R.string.light_edge,R.string.light_rear)
+                        LightCards(state.scene.lighting,lights,look.chooseLighting)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.studio_contact_shadows), Modifier.weight(1f))
+                            Switch(checked = state.scene.contactShadows, onCheckedChange = look.setContactShadows)
+                        }
+                        Text(stringResource(R.string.studio_contact_shadows_help),style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.studio_focus),style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.screen_glare),style=MaterialTheme.typography.labelMedium)
+                        val glareLabels=listOf(R.string.focus_off,R.string.focus_subtle,R.string.glare_crisp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            StudioGlare.entries.forEachIndexed { i,mode ->
+                                FilterChip(selected=state.scene.glare==mode,onClick={look.chooseGlare(mode)},
+                                    enabled=!output.exportBusy,modifier=Modifier.heightIn(min=48.dp),
+                                    label={Text(stringResource(glareLabels[i]))})
+                            }
+                        }
+                        Text(stringResource(R.string.glare_note),style=MaterialTheme.typography.bodySmall)
+                        val focusLabels = listOf(R.string.focus_off,R.string.focus_subtle,R.string.focus_portrait)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StudioFocus.entries.forEachIndexed { i, mode ->
+                                FilterChip(selected = state.scene.focus == mode,onClick = { look.chooseFocus(mode) },
+                                    label = { Text(stringResource(focusLabels[i])) })
+                            }
+                        }
+                    }
+                    3 -> {
+                        val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue,
+                            R.string.studio_black,R.string.studio_sage,R.string.studio_sand,
+                            R.string.gradient_slate,R.string.gradient_amber,R.string.gradient_mint)
+                        BackdropCards(state.scene.background,transparent,labels,{transparent=true; formatName=StillFormat.PNG.name},{transparent=false; look.chooseBackground(it)},state.scene.customBackgroundRgb)
+                        PaletteCards(look.palette,state.scene.customBackgroundRgb,transparent,!device.importing && !output.exportBusy) {
+                            transparent=false; look.choosePalette(it)
+                        }
+                    }
+                    else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
+                        !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
+                        motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose)
+            }
+    }
+    if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,
+        {aspectName=it.name},{longEdge=it},{transparent=it},
+        {selected -> formatName=selected.name; if(selected==StillFormat.JPEG) transparent=false },
+        {showExport=false},
+        {gallery -> output.exportStill(transparent,gallery,aspect,longEdge,format)})
+}
+
+@Composable
+private fun FoundationScreen(scene: Scene, openFixture: () -> Unit) {
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.safeDrawingPadding().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.foundation_title), style = MaterialTheme.typography.headlineLarge)
+            Text(stringResource(R.string.foundation_status), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.foundation_description))
+            Text(stringResource(R.string.canvas_dimensions, scene.canvas.width, scene.canvas.height))
+            Button(onClick = openFixture) { Text(stringResource(R.string.open_fixture)) }
+        }
+    }
+}

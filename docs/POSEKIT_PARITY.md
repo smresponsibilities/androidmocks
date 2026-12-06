@@ -1,0 +1,42 @@
+# PoseKit competitive parity — 2026-12-06
+## Evidence and scope
+Public official [App Store listing and version history](https://apps.apple.com/in/app/posekit-quick-3d-mockup/id6809371445) (1.4.3 observed) and independent [October 20 editor walkthrough](https://dailydesignchallenge.com/breakdowns/posekit/). The listing's feature paragraph lags its version history; 4K, batch, keyframes, dual-device and more recent import changes are release-note claims. No installed PoseKit benchmark, source inspection, bundle extraction, or proprietary asset reuse. AndroidMocks status is exact-source engineering evidence, not subjective visual equivalence. Platform differences matter.
+## Product benchmark and work map
+| Capability | AndroidMocks status / gap | Existing ticket | Shipping priority |
+|---|---|---|---|
+| Quick import and direct screen tap | Native image picker verified; tap picking, cancel and landscape UX incomplete | B03-T01/02, B05-T03 | v1 |
+| Stable live canvas | Retained engine; fixed-height tabs rather than adaptive compact panels | B05-T03 | v1 |
+| Numeric rotate X/Y/Z, pan and zoom | Orbit/pan/zoom and four presets; roll, numeric editing, saved poses absent | B05-T02/03, B13-T01 | v1 |
+| Device finish and realistic glass | Three original meshes; optional screen reflection and finish variants absent | B06-T01, B07-T01 | polish |
+| Background presets and image palette | Six solids, three gradients; local palette and background import absent | B07-T03-S03 | v1 basic; palette follow-up |
+| Lens blur | Off/Subtle/Portrait candidate aa04028; arbitrary focus range/direction and per-keyframe variation absent | B07-T03-S01, B10-T01 | v1 basic |
+| Shadow and color | Native PCSS self-shadow candidate; transparent ground catcher distinct | B07-T02 | nonblocking polish, alpha safety mandatory |
+| Keyframe animation | Not shipped; per-segment easing, transition/hold, cuts and motion library in competitor | B10-T01/02 | critical next |
+| Still at current frame | PNG works; exact playhead integration and JPEG absent | B04-T03, B10-T02-S02 | v1 |
+| Video export | No product codec path yet; H264 1080p30 first | B08, B11 | critical |
+| Screen recording input | Pending VFR, crop/rotation/trim | B09 | v1 after encoder |
+| Share/batch | Gallery/SAF; share sheet and bounded sequential batch absent | B04-T03, B11-T02, B13 | share v1; batch later |
+| 60fps/2K/4K, HEVC alpha | Capability contingent; no portable alpha promise | B11-T01 | later |
+| Motion sensors, multi-device | Not shipped; no iOS-specific recording indicator replication | B12, B14 | later |
+| Offline and accessibility | Scoped media, no INTERNET; physical GPU and accessibility gates open | B15, SEC, QA | release gate |
+## Priorities and measurable acceptance
+- Slice 5 first: immutable integer-time keyframes, per-segment duration and hold, deterministic cut semantics (zero transition chooses destination at boundary), shortest-arc quaternion interpolation, bounded easing, play/pause/scrub, saved motion append and still at exact playhead. Golden tests on endpoints, duplicate timestamps, overflow, frame sampling and repeatability. Do not block timeline on optional shadow catcher.
+- Slice 6: actual hardware H264 1080p30 via existing ADR, one clock and verified PTS/visual markers; show dimensions, progress, cancellation, private staging and publish only after validation. Query size/rate and actually encode before enabling higher modes. No silent fallback.
+- Slice 7: local video ingress with VFR timestamps, bounded trim and orientation; use same scene clock. No general indicator-removal claim.
+- Slice 8: process-death-safe local project, share sheet, saved poses, usability and signed physical matrix. Defer multi-device, sensor recording, batch and high-end codecs until baseline reliable.
+- Proposed benchmark (not measured): synthetic screenshot, open picker to first preview and first PNG; target <=5 deliberate taps after launch, median task <=20s excluding picker/provider waits on a named device; report p50/p95 and cold/warm separately. Test 10 repeated panel transitions, stable viewport bounds and one engine; measure frame timing with Macrobenchmark/Perfetto where supported. Use physical Adreno/Mali, record device/OS/thermal state and input/scene. Record actual metrics rather than invented comparison to PoseKit.
+- Visual corpus: same original chart and scene for solid/gradient, orbit presets, landscape and portrait, HDR, shadows, DOF and transparent export. Verify unlit color, alpha on black/white, silhouette and orientation; compare preview and decoded output. Capture actual screenshots; no AI mockup as evidence.
+## Evidence at intake
+- Geometry https://github.com/smresponsibilities/androidmocks/actions/runs/47550219837, HDR https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874: API26/36 each 19 tests passed. First capture retry is not first-frame certification.
+- Combined gradients and device shadow build https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228: strict lint/build/asset/alignment gates green; native https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766: in progress at audit; no success claim.
+- DOF candidate aa0402824bb117ac89597aa548184ab7ea3af619: commit exists, not branch head; no CI claim.
+- Locks review #5, physical GPU, signing and release approval remain open. Preserve existing 142-ticket graph, no mass issue creation or blanket closures.
+## Android reference contracts
+- [Photo picker](https://developer.android.com/reference/androidx/activity/result/contract/ActivityResultContracts.PickVisualMedia): scoped image/video selection, feature availability; do not promise screenshot-only filtering where provider does not expose it.
+- [Codec capabilities](https://developer.android.com/reference/android/media/MediaCodecInfo.VideoCapabilities), [MediaCodec](https://developer.android.com/reference/android/media/MediaCodec), [MediaMuxer](https://developer.android.com/reference/android/media/MediaMuxer.html): size/rate support is not successful encode, verify actual output.
+- [Frame timing](https://developer.android.com/topic/performance/benchmarking/macrobenchmark-metrics), [Compose performance](https://developer.android.com/develop/ui/compose/performance): measure UI and native rendering separately.
+- [Play screenshots](https://developer.android.com/google/play/requirements/screenshots-android-cli): store-oriented framing must not be marketed as automatic compliance.
+
+## Native gate correction — 2026-12-06
+
+Run [47563719766](https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766) at b9206fd failed both jobs. API26: Studio 5/5, fixtures 7/7, native/stress 9/9, but smoke script required exactly 3 Studio tests. API36: Studio 3/5; gradient and contact-shadow transparent corner tests expected alpha 0 and received 1 (lines 169, 194); fixtures 7/7 and native/stress 9/9. Pinned Filament [inline_dithering.fs](https://github.com/google/filament/blob/v1.81.1/shaders/src/inline_dithering.fs) explicitly dithers alpha with triangle noise /255 and [colorGrading.mat](https://github.com/google/filament/blob/v1.81.1/filament/src/materials/colorGrading/colorGrading.mat) applies it. This explains the one-LSB symptom; disable dithering only for transparent offscreen export, not preview/opaque, retain exact alpha assertions, add all four corners to baseline transparent PNG test. Fix expected suite count to 5, retain runner exit and crash checks. No pixel threshold/clamp, no waived failures. Actual corrected native result pending. Hold DOF until this gate passes.

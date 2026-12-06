@@ -444,5 +444,30 @@ adb_cmd uninstall com.androidmocks.app
 rm -rf -- "$release_tmp"
 release_tmp=''
 python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
+# S5 production-path gate: actual full-resolution encode, in-flight cancellation,
+# and Gallery round trip on API29+. Preserve independent decoder evidence.
+adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell run-as com.androidmocks.app rm -rf cache/production-video-evidence
+production_dir="$out/production-video"
+mkdir -p "$production_dir"
+production_rc=0
+timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
+  -e class com.androidmocks.app.RouteAVideoEncoderTest \
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$production_dir/instrumentation.txt" || production_rc=$?
+expected_production=4
+if [[ "$api" -ge 29 ]]; then expected_production=5; fi
+for name in hd-portrait.mp4 fhd-landscape.mp4; do
+  adb_cmd exec-out run-as com.androidmocks.app cat "cache/production-video-evidence/$name" > "$production_dir/$name" || true
+done
+adb_cmd logcat -b crash -d -v brief > "$production_dir/crashes.txt"
+[[ "$production_rc" == 0 ]]
+grep -Eq "^OK \\($expected_production tests\\)$" "$production_dir/instrumentation.txt"
+grep -q '^INSTRUMENTATION_CODE: -1' "$production_dir/instrumentation.txt"
+python3 scripts/fixture_smoke.py crashes "$production_dir/crashes.txt"
+for name in hd-portrait.mp4 fhd-landscape.mp4; do
+  test -s "$production_dir/$name"
+  ffprobe -v error -show_streams -show_format -of json "$production_dir/$name" > "$production_dir/$name.json"
+  ffmpeg -v error -xerror -i "$production_dir/$name" -f null -
+done
 [[ "$studio_failed" == 0 ]]
 echo "PASS: API $api debug journeys and test-signed R8 release launched twice with verified viewport pixels"

@@ -15,6 +15,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.InterruptedIOException
+import java.io.File
+import android.os.Build
+import androidx.test.filters.SdkSuppress
 
 /** Production path, not the 320x320 diagnostic. Unsupported requested output
  * fails explicitly; do not silently substitute dimensions or skip the test.
@@ -46,9 +49,52 @@ class RouteAVideoEncoderTest {
             assertEquals(it.report.identity, VerifiedVideoBytes.identify(file))
             assertEquals(VideoStage.PREPARING, stages.first())
             assertEquals(VideoStage.READY_TO_PUBLISH, stages.last())
+            val evidence=File(context.cacheDir,"production-video-evidence").apply { mkdirs() }
+            val name=if(quality==VideoQuality.HD) "hd-portrait.mp4" else "fhd-landscape.mp4"
+            file.copyTo(File(evidence,name),overwrite=true)
+            assertEquals(it.report.identity,VerifiedVideoBytes.identify(File(evidence,name)))
         }
         assertFalse(file.exists())
         assertFalse(file.parentFile!!.exists())
+    }
+
+    @Test fun cancelledAfterFirstFrameRemovesStage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun stages() = context.cacheDir.listFiles()!!.filter { it.name.startsWith("video-export-") }.map { it.name }.toSet()
+        val before = stages()
+        var cancel = false
+        val failure = runCatching {
+            RouteAVideoEncoder.encode(context,plan(VideoQuality.HD,VideoFraming.PORTRAIT),null,
+                cancelled={cancel},progress={if(it.submitted==1L) cancel=true})
+        }.exceptionOrNull()
+        assertTrue("Expected clean cancellation, got $failure",failure is InterruptedIOException)
+        assertTrue(requireNotNull(failure).suppressed.isEmpty())
+        assertEquals(before,stages())
+    }
+
+    @SdkSuppress(minSdkVersion=29)
+    @Test fun verifiedGalleryPublicationRoundTrip() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver=context.contentResolver
+        val plan=plan(VideoQuality.HD,VideoFraming.PORTRAIT)
+        RouteAVideoEncoder.encode(context,plan,null).use { stage ->
+            val uri=GalleryVideoPublication.publish(resolver,stage.file,stage.report.identity,
+                "AndroidMocks-test-${java.util.UUID.randomUUID()}.mp4")
+            try {
+                val pending=android.provider.MediaStore.MediaColumns.IS_PENDING
+                resolver.query(uri,arrayOf(pending),null,null,null).use { cursor ->
+                    assertTrue(requireNotNull(cursor).moveToFirst())
+                    assertEquals(0,cursor!!.getInt(0))
+                }
+                val copy=File.createTempFile("gallery-video-",".mp4",context.cacheDir)
+                try {
+                    requireNotNull(resolver.openInputStream(uri)).use { input ->
+                        copy.outputStream().use { output -> input.copyTo(output,64*1024) }
+                    }
+                    assertEquals(stage.report.identity,VerifiedVideoBytes.identify(copy))
+                } finally { assertTrue(copy.delete()) }
+            } finally { assertEquals(1,resolver.delete(uri,null,null)) }
+        }
     }
 
     @Test fun cancelledBeforeStartCreatesNoStage() {

@@ -46,7 +46,7 @@ internal class VideoExportRetainer {
         message = 0
         state = VideoJobState.create(output.rate.frameCount(requireNotNull(scene.motion).durationUs))
         worker.execute {
-            var current = requireNotNull(stateFor(scene,output))
+            var current = stateFor(scene,output)
             var resultMessage = R.string.video_failed
             var published = false
             var cleanupWarning = false
@@ -59,6 +59,7 @@ internal class VideoExportRetainer {
                 val plan = VideoExportPlan(scene,output,snapshot?.sha256)
                 val staged = RouteAVideoEncoder.encode(app,plan,snapshot,
                     cancelled = job::isCancelled, progress = ::update)
+                var stageFailure: Throwable? = null
                 try {
                     if (!job.beginPublication()) throw InterruptedIOException("Video export cancelled")
                     update(staged.state.publish())
@@ -67,17 +68,26 @@ internal class VideoExportRetainer {
                     published = true
                     update(current.published())
                     resultMessage = R.string.video_saved
+                } catch (failure: Throwable) {
+                    stageFailure = failure
+                    throw failure
                 } finally {
                     try { staged.close() } catch (cleanup: Exception) {
-                        if (!published) throw cleanup
-                        cleanupWarning = true
-                        android.util.Log.e("VideoExport","Published; private stage cleanup failed",cleanup)
+                        if (!published) {
+                            val original = stageFailure
+                            if (original == null) throw cleanup
+                            if (original !== cleanup) original.addSuppressed(cleanup)
+                        } else {
+                            cleanupWarning = true
+                            android.util.Log.e("VideoExport","Published; private stage cleanup failed",cleanup)
+                        }
                     }
                 }
             } catch (failure: Exception) {
                 if (failure is NativeCleanupFailure || failure is VideoNativeOwnershipFailure) throw failure
                 if (!published) {
-                    val cleanCancel = job.isCancelled() && current.canCancel && failure.suppressed.isEmpty()
+                    val cleanCancel = job.isCancelled() && current.canCancel &&
+                        failure is InterruptedIOException && failure.suppressed.isEmpty()
                     update(if (cleanCancel) current.cancel() else current.fail())
                     resultMessage = if (cleanCancel) R.string.video_cancelled else R.string.video_failed
                     if (!cleanCancel) android.util.Log.e("VideoExport","Video export failed",failure)

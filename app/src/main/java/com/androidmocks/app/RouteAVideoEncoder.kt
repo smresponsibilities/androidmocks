@@ -88,7 +88,7 @@ internal object RouteAVideoEncoder {
                 for (index in 0 until plan.frameCount) {
                     checkActive(cancelled)
                     if (drain.isDone) {
-                        drain.get() // Propagate early consumer failure instead of submitting again.
+                        awaitDrainResult(drain) // Propagate early consumer failure instead of submitting again.
                         error("AVC drain ended before producer EOS")
                     }
                     render.renderFrame(index)
@@ -103,7 +103,7 @@ internal object RouteAVideoEncoder {
                 }
                 checkActive(cancelled)
                 codec.signalEndOfInputStream()
-                check(drain.get(JOIN_TIMEOUT_MS, TimeUnit.MILLISECONDS) == plan.frameCount)
+                check(awaitDrainResult(drain) == plan.frameCount)
                 checkActive(cancelled)
             } catch (failure: Throwable) {
                 encodingFailure = failure
@@ -177,6 +177,16 @@ internal object RouteAVideoEncoder {
             }
             // On uncertain native ownership preserve stage and handles, fail fatally;
             // never race a still-running drain or attempt another native cleanup.
+        }
+    }
+
+    private fun awaitDrainResult(drain: java.util.concurrent.Future<Long>): Long {
+        try {
+            return drain.get(JOIN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (failure: java.util.concurrent.ExecutionException) {
+            val cause = failure.cause ?: throw failure
+            // A consumer Error must not be downgraded to an ordinary export failure.
+            throw cause
         }
     }
 

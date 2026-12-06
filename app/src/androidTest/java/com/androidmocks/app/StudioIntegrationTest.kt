@@ -506,7 +506,7 @@ class StudioIntegrationTest {
      * Android's provider text-search shortcut need not enumerate all virtual descendants.
      * Walk the current application window explicitly, keeping touch size and action assertions.
      */
-    private fun clickStudioText(labelId: Int) {
+    private fun clickStudioText(labelId: Int, performClick: Boolean=true) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=instrumentation.uiAutomation
         val label=instrumentation.targetContext.getString(labelId)
@@ -548,15 +548,16 @@ class StudioIntegrationTest {
                                 val minimum=(48*density).toInt()-1
                                 if(bounds.height()<minimum || bounds.width()<minimum) {
                                     if(seen.size<40) seen.add("$label clipped: ${bounds.width()}x${bounds.height()} px; required $minimum")
-                                    candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                                    if(performClick) candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
                                     return@repeat
                                 }
                                 assertTrue("$label touch target: ${bounds.width()}x${bounds.height()} px",bounds.height()>=minimum && bounds.width()>=minimum)
+                                if(!performClick) return
                                 if(candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
                                     instrumentation.waitForIdleSync()
                                     return
                                 }
-                            } else candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                            } else if(performClick) candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
                             item=candidate.parent
                         }
                     }
@@ -659,11 +660,21 @@ class StudioIntegrationTest {
             if(arguments.getString("studio_font200")=="true") scenario.onActivity {
                 assertTrue("Expected 200% font scale",it.resources.configuration.fontScale>=1.99f)
             }
+            val font200=arguments.getString("studio_font200")=="true"
+            if(font200) {
+                // Initial large-text controls must be available without scrolling or opening a picker.
+                clickStudioText(R.string.photo_import,performClick=false)
+                clickStudioText(R.string.studio_actions,performClick=false)
+                clickStudioText(R.string.studio_export,performClick=false)
+            }
             captureStudioEvidence("phone-editor.png")
             val initialBounds=studioBounds(scenario)
             clickStudioText(R.string.studio_camera)
             assertEquals("Tab must not resize canvas",initialBounds,studioBounds(scenario))
-            clickStudioText(R.string.studio_export)
+            if(font200) {
+                clickStudioText(R.string.studio_actions)
+                clickStudioText(R.string.still_match)
+            } else clickStudioText(R.string.studio_export)
             clickStudioText(R.string.ratio_square)
             dismissStudioExport(scenario,"square")
             assertEquals("Aspect must not resize canvas",initialBounds,studioBounds(scenario))

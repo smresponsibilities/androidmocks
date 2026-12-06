@@ -665,17 +665,30 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
             when (tab) {
                     0 -> {
                         val labels = listOf(R.string.studio_phone, R.string.studio_tablet, R.string.studio_slab)
+                        val largeText=androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f
+                        val photoActions: @Composable ()->Unit = {
+                            if(largeText) Column(Modifier.fillMaxWidth()) {
+                                Button(onClick=device.pickPhoto,enabled=!device.importing,
+                                    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                                    Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
+                                }
+                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,modifier=Modifier.heightIn(min=48.dp)) {
+                                    Text(stringResource(R.string.photo_clear))
+                                }
+                            } else Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                Button(onClick=device.pickPhoto,enabled=!device.importing) {
+                                    Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
+                                }
+                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto) { Text(stringResource(R.string.photo_clear)) }
+                            }
+                        }
+                        if(largeText) photoActions()
                         DeviceCards(state.scene.device,labels,device.chooseDevice)
                         FinishSwatches(state.scene.finish,device.chooseFinish)
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = device.pickPhoto, enabled = !device.importing) {
-                                Text(stringResource(if (device.hasPhoto) R.string.photo_replace else R.string.photo_import))
-                            }
-                            if (device.hasPhoto) TextButton(onClick = device.clearPhoto) { Text(stringResource(R.string.photo_clear)) }
-                        }
+                        if(!largeText) photoActions()
                         if (device.importing) Text(stringResource(R.string.photo_loading))
                         if (device.photoError) Text(stringResource(R.string.photo_error))
-                        if (device.hasPhoto) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (device.hasPhoto) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = device.fit == ScreenFit.CONTAIN, onClick = { device.changeFit(ScreenFit.CONTAIN) },
                                 label = { Text(stringResource(R.string.photo_contain)) })
                             FilterChip(selected = device.fit == ScreenFit.COVER, onClick = { device.changeFit(ScreenFit.COVER) },

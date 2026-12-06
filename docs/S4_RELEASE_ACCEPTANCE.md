@@ -27,3 +27,7 @@ Production signing, update-certificate continuity, store packaging and distribut
 ## Local host verification
 
 At 12a47c5, the exact five Python files for release audit and artifact transfer were copied locally and checked using Git blob SHA-1 before executing the five unittest methods. All five passed (synthetic fixtures; permission declaration syntax additionally checked against the actual earlier fast-build log). No Gradle, R8, APK, Android SDK, emulator or physical execution occurred for this candidate. Full GLB validation also remains pending.
+
+## Automated acceptance checkpoint — 031ed88
+
+The prior host-only section is historical. Exact-source combined run [47648681088](https://github.com/smresponsibilities/androidmocks/actions/runs/47648681088) passed both API26/36 native jobs and the full release build. 90/90 Gradle tests, 104/104 Python tests, nine Khronos-validated GLBs, both strict lints and release security/alignment checks passed. Build archive 15987068242 and native archives 15988056036 / 15987024419 were downloaded and verified. Test-signed double-launch passed on both with expected pixels; no test key or signed artifact distribution. Physical checks above remain open. Visual review found partially clipped large-text controls; the next candidate reflows those controls and requires a fresh native gate.

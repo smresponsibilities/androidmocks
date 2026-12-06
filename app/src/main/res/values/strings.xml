@@ -18,6 +18,7 @@
     <string name="studio_camera">Pose</string>
     <string name="studio_background">Backdrop</string>
     <string name="studio_export">Export</string>
+    <string name="studio_actions">Actions</string>
     <string name="studio_motion">Motion</string>
     <string name="motion_add">Add pose</string>
     <string name="motion_replace">Update pose</string>

@@ -10,6 +10,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -29,6 +34,8 @@ import com.androidmocks.model.StillAspect
     tools:@Composable ColumnScope.()->Unit) {
     val tabs=listOf(R.string.studio_device,R.string.studio_camera,R.string.studio_lighting,R.string.studio_background,R.string.studio_motion)
     val aspectLabel=stringResource(AspectLabels[aspect.ordinal])
+    val largeText=LocalDensity.current.fontScale>=1.5f
+    var actionsOpen by remember { mutableStateOf(false) }
     val dock: @Composable (Modifier)->Unit = { modifier ->
         Surface(modifier.alpha(if(dragging) .2f else 1f),color=StudioDock) {
             Column(Modifier.fillMaxSize()) {
@@ -71,7 +78,25 @@ import com.androidmocks.model.StillAspect
             // Paint the opaque toolbar after the preview on older SurfaceView compositors.
             Row(Modifier.zIndex(1f).background(StudioSurround).fillMaxWidth().heightIn(min=48.dp).padding(horizontal=8.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                if(largeText) {
+                    // Keep both primary affordances visible instead of clipping a long
+                    // action strip. Secondary controls retain their actual callbacks.
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(onClick={actionsOpen=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                            Text(stringResource(R.string.studio_actions))
+                        }
+                        DropdownMenu(expanded=actionsOpen,onDismissRequest={actionsOpen=false}) {
+                            DropdownMenuItem(text={Text(stringResource(R.string.project_list))},enabled=enabled,
+                                onClick={actionsOpen=false;projects()},modifier=Modifier.heightIn(min=48.dp))
+                            DropdownMenuItem(text={Text(stringResource(R.string.studio_undo))},enabled=canUndo,
+                                onClick={actionsOpen=false;undo()},modifier=Modifier.heightIn(min=48.dp))
+                            DropdownMenuItem(text={Text(stringResource(R.string.studio_redo))},enabled=canRedo,
+                                onClick={actionsOpen=false;redo()},modifier=Modifier.heightIn(min=48.dp))
+                            DropdownMenuItem(text={Text(aspectLabel)},enabled=enabled,
+                                onClick={actionsOpen=false;export()},modifier=Modifier.heightIn(min=48.dp))
+                        }
+                    }
+                } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick=projects,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.project_list))}
                 TextButton(onClick=undo,enabled=canUndo,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.studio_undo))}
                 TextButton(onClick=redo,enabled=canRedo,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.studio_redo))}

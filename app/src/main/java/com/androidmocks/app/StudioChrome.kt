@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import com.androidmocks.model.StillAspect
 
 /** The editor canvas is independent of tools, warnings and the export sheet. */
@@ -67,7 +68,8 @@ import com.androidmocks.model.StillAspect
     }
     Surface(color=StudioSurround,modifier=Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=8.dp),
+            // Paint the opaque toolbar after the preview on older SurfaceView compositors.
+            Row(Modifier.zIndex(1f).background(StudioSurround).fillMaxWidth().heightIn(min=48.dp).padding(horizontal=8.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick=projects,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.project_list))}

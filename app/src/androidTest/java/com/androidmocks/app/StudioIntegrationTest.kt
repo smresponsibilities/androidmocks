@@ -453,7 +453,16 @@ class StudioIntegrationTest {
                                 val bounds=android.graphics.Rect()
                                 candidate.getBoundsInScreen(bounds)
                                 val density=instrumentation.targetContext.resources.displayMetrics.density
-                                assertTrue("$label touch height: ${bounds.height()} px",bounds.height()>= (48*density).toInt()-1)
+                                // Modal and scroll transitions can expose only a few pixels
+                                // of an otherwise valid target. Never click or pass a clipped
+                                // target: re-query after requesting that it be fully visible.
+                                val minimum=(48*density).toInt()-1
+                                if(bounds.height()<minimum || bounds.width()<minimum) {
+                                    if(seen.size<40) seen.add("$label clipped: ${bounds.width()}x${bounds.height()} px; required $minimum")
+                                    candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                                    return@repeat
+                                }
+                                assertTrue("$label touch target: ${bounds.width()}x${bounds.height()} px",bounds.height()>=minimum && bounds.width()>=minimum)
                                 if(candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
                                     instrumentation.waitForIdleSync()
                                     return
@@ -471,6 +480,45 @@ class StudioIntegrationTest {
             service.flags=previousFlags
             automation.serviceInfo=service
         }
+    }
+
+    /** Back starts an asynchronous ModalBottomSheet dismissal. A stable active app window
+     * containing the actual toolbar and no sheet aspect label is the completion condition.
+     * Do not use waitForIdleSync alone: it does not wait for Compose frame animations.
+     */
+    private fun dismissStudioExport() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val automation=instrumentation.uiAutomation
+        val sheetLabel=instrumentation.targetContext.getString(R.string.still_aspect)
+        val poseLabel=instrumentation.targetContext.getString(R.string.studio_camera)
+        val packageName=instrumentation.targetContext.packageName
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        val deadline=SystemClock.elapsedRealtime()+8_000L
+        var stableSince=0L
+        while(SystemClock.elapsedRealtime()<deadline) {
+            instrumentation.waitForIdleSync()
+            val root=automation.rootInActiveWindow?.takeIf { it.packageName?.toString()==packageName }
+            val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+            root?.let(queue::add)
+            var sheet=false
+            var pose=false
+            var visited=0
+            while(queue.isNotEmpty() && visited++<512) {
+                val node=queue.removeFirst()
+                val text=node.text?.toString()
+                val desc=node.contentDescription?.toString()
+                if(text==sheetLabel || desc==sheetLabel) sheet=true
+                if((text==poseLabel || desc==poseLabel) && node.isVisibleToUser) pose=true
+                for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+            }
+            val now=SystemClock.elapsedRealtime()
+            if(pose && !sheet) {
+                if(stableSince==0L) stableSince=now
+                if(now-stableSince>=250L) return
+            } else stableSince=0L
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("Export sheet did not finish dismissing to the editor")
     }
 
     private fun studioBounds(scenario:ActivityScenario<MainActivity>): List<Int> {
@@ -496,15 +544,12 @@ class StudioIntegrationTest {
             assertEquals("Tab must not resize canvas",initialBounds,studioBounds(scenario))
             clickStudioText(R.string.studio_export)
             clickStudioText(R.string.ratio_square)
-            val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            instrumentation.waitForIdleSync()
+            dismissStudioExport()
             assertEquals("Aspect must not resize canvas",initialBounds,studioBounds(scenario))
             captureStudioEvidence("crop-square.png")
             clickStudioText(R.string.studio_export)
             clickStudioText(R.string.still_match)
-            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            instrumentation.waitForIdleSync()
+            dismissStudioExport()
             clickStudioText(R.string.studio_device)
             assertEquals("Returning to device must not resize canvas",initialBounds,studioBounds(scenario))
             captureTurntable(scenario,"phone-front.png")

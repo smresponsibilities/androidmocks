@@ -175,14 +175,14 @@ if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(7 tests\)$' "$out/studio-instrum
   studio_failed=1
 fi
 mkdir -p "$out/studio-visual"
-for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png phone-opaque-focus.jpg phone-rear-studio.png phone-glare-subtle.png phone-glare-crisp.png; do
+for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png landscape-first.png landscape-presentation.txt phone-opaque-focus.jpg phone-rear-studio.png phone-glare-subtle.png phone-glare-crisp.png; do
   if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/$name" ||
      ! test -s "$out/studio-visual/$name"; then
     studio_failed=1
   fi
 done
 # Failure-only evidence is optional when the journey passes. Preserve both invocations.
-for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-match.png; do
+for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-match.png landscape-first-invalid.png; do
   # API 26 run-as cannot reliably execute a shell test builtin; read the file
   # directly and reject adb error strings even when its remote exit code is zero.
   target="$out/studio-visual/$name"
@@ -214,14 +214,14 @@ if [[ "$font_rc" != 0 ]] || ! grep -Eq '^OK \(1 test\)$' "$out/studio-font200.tx
    ! grep -q '^INSTRUMENTATION_CODE: -1' "$out/studio-font200.txt"; then
   studio_failed=1
 fi
-for name in phone-editor.png tablet-landscape.png; do
+for name in phone-editor.png tablet-landscape.png landscape-first.png landscape-presentation.txt; do
   if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/font200-$name" ||
      ! test -s "$out/studio-visual/font200-$name"; then
     studio_failed=1
   fi
 done
 # Failure-only evidence is optional when the journey passes. Preserve both invocations.
-for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-match.png; do
+for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-match.png landscape-first-invalid.png; do
   # API 26 run-as cannot reliably execute a shell test builtin; read the file
   # directly and reject adb error strings even when its remote exit code is zero.
   target="$out/studio-visual/font200-$name"

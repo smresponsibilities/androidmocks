@@ -479,6 +479,74 @@ class StudioIntegrationTest {
         } finally { bitmap.recycle() }
     }
 
+    /** PixelCopy proves a producer frame, not that SurfaceFlinger has presented it
+     * in the rotated window. Retain the first compositor screenshot, then require
+     * two consecutive visible marker frames inside the actual viewport bounds.
+     */
+    private fun captureLandscapeEvidence(scenario: ActivityScenario<MainActivity>) {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val folder=java.io.File(instrumentation.targetContext.cacheDir,"studio-visual").apply { mkdirs() }
+        val start=SystemClock.elapsedRealtime()
+        val deadline=start+8_000L
+        var attempt=0
+        var consecutive=0
+        val trace=java.io.File(folder,"landscape-presentation.txt")
+        while(SystemClock.elapsedRealtime()<deadline) {
+            instrumentation.waitForIdleSync()
+            val bounds=studioBounds(scenario)
+            val bitmap=instrumentation.uiAutomation.takeScreenshot()
+            attempt++
+            if(bitmap==null) {
+                trace.appendText("elapsed=${SystemClock.elapsedRealtime()-start} attempt=$attempt screenshot=null\n")
+                consecutive=0
+                SystemClock.sleep(150)
+                continue
+            }
+            try {
+                fun save(name: String) {
+                    java.io.File(folder,name).outputStream().use {
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
+                    }
+                }
+                if(!java.io.File(folder,"landscape-first.png").exists()) save("landscape-first.png")
+                val x=bounds[0]; val y=bounds[1]; val width=bounds[2]; val height=bounds[3]
+                val groups=IntArray(4)
+                val inside=bitmap.width>bitmap.height && x>=0 && y>=0 && width>0 && height>0 &&
+                    x.toLong()+width<=bitmap.width && y.toLong()+height<=bitmap.height
+                if(inside) {
+                    val sample=Bitmap.createBitmap(bitmap,x,y,width,height)
+                    try {
+                        val scaled=Bitmap.createScaledBitmap(sample,256,256,false)
+                        try {
+                            val pixels=IntArray(256*256)
+                            scaled.getPixels(pixels,0,256,0,0,256,256)
+                            for(p in pixels) {
+                                val r=Color.red(p); val g=Color.green(p); val b=Color.blue(p)
+                                when {
+                                    r>60 && 100*r>135*g && 100*r>135*b -> groups[0]++
+                                    g>60 && 100*g>135*r && 100*g>135*b -> groups[1]++
+                                    b>60 && 100*b>135*r && 100*b>135*g -> groups[2]++
+                                    minOf(r,g)>80 && 100*minOf(r,g)>145*b && 100*maxOf(r,g)<145*minOf(r,g) -> groups[3]++
+                                }
+                            }
+                        } finally { if(scaled!==sample) scaled.recycle() }
+                    } finally { if(sample!==bitmap) sample.recycle() }
+                }
+                val visible=inside && groups.all { it>30 }
+                consecutive=if(visible) consecutive+1 else 0
+                trace.appendText("elapsed=${SystemClock.elapsedRealtime()-start} attempt=$attempt bounds=$bounds groups=${groups.toList()} consecutive=$consecutive\n")
+                if(consecutive>=2) {
+                    save("tablet-landscape.png")
+                    return
+                }
+                if(!visible && !java.io.File(folder,"landscape-first-invalid.png").exists())
+                    save("landscape-first-invalid.png")
+            } finally { bitmap.recycle() }
+            SystemClock.sleep(150)
+        }
+        throw AssertionError("Landscape compositor did not present two visible fixture frames within 8s: ${trace.readText()}")
+    }
+
     private fun captureTurntable(scenario: ActivityScenario<MainActivity>, name: String) {
         val output=java.util.concurrent.atomic.AtomicReference<ByteArray>()
         val latch=CountDownLatch(1)
@@ -757,7 +825,7 @@ class StudioIntegrationTest {
             }
             assertTrue("Adaptive landscape inspector unavailable",landscape)
             frame(scenario,0)
-            captureStudioEvidence("tablet-landscape.png")
+            captureLandscapeEvidence(scenario)
         }
     }
 }

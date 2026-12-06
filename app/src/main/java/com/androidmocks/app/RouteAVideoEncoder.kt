@@ -130,7 +130,9 @@ internal object RouteAVideoEncoder {
                 if(recording==null) {
                     for(index in 0 until plan.frameCount) submit(index)
                 } else {
-                    check(Build.VERSION.SDK_INT>=29)
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        throw IllegalStateException("Recording export requires Android 10 or later")
+                    }
                     val media=recording.snapshot.media
                     val trim=recording.source.inspection.timeline.trim(media.trimStartUs,media.trimEndUs)
                     val schedule=RecordingOutputSchedule(trim,plan.output.rate)

@@ -13,7 +13,6 @@ import com.androidmocks.model.Scene
 import com.androidmocks.model.VideoExportPlan
 import com.androidmocks.model.VideoJobState
 import com.androidmocks.model.VideoOutput
-import com.androidmocks.model.VideoStage
 import java.io.InterruptedIOException
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -58,7 +57,7 @@ internal class VideoExportRetainer {
                 if(job.isCancelled()) throw InterruptedIOException("Recording export cancelled")
                 source=try { ProjectStore.get(app).pinRecording(snapshot.media).get() }
                     catch(failure: java.util.concurrent.ExecutionException) { throw failure.cause ?: failure }
-                RouteAVideoEncoder.encodeRecording(app,snapshot,source,
+                RouteAVideoEncoder.encodeRecording(app,snapshot,requireNotNull(source),
                     cancelled=job::isCancelled,progress=update)
             } catch(failure: Throwable) {
                 unsafe=failure is Error || failure is NativeCleanupFailure || failure is VideoNativeOwnershipFailure

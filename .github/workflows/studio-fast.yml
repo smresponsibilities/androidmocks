@@ -50,7 +50,10 @@ jobs:
           echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c - | tee evidence/wrapper-verification.txt
           cp gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties gradlew gradlew.bat evidence/
       - name: Validate privacy resource policy
-        run: python3 scripts/check_backup_policy.py
+        run: |
+          python3 scripts/check_backup_policy.py
+          python3 -m unittest discover -s tests -p test_release_audit.py -v
+          python3 -m unittest discover -s tests -p test_extract_studio_build.py -v
       - name: Build and unit test
         id: compile
         run: ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
@@ -97,7 +100,16 @@ jobs:
           command -v readelf
           python3 -m unittest discover -s tests -p test_16kb_alignment.py -v
           ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:assembleRelease
-          python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/release/app-release-unsigned.apk | tee evidence/fixture-release.txt
+          RELEASE=app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 scripts/verify_packaged_fixture.py "$RELEASE" | tee evidence/fixture-release.txt
+          python3 -m scripts.check_studio_assets "$RELEASE"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$RELEASE" | tee evidence/permissions-release.txt
+          python3 scripts/check_release_permissions.py evidence/permissions-release.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$RELEASE" AndroidManifest.xml | tee evidence/manifest-release.txt
+          python3 scripts/check_release_manifest.py evidence/manifest-release.txt
+          test -s app/build/outputs/mapping/release/mapping.txt
+          cp app/build/outputs/mapping/release/mapping.txt evidence/r8-mapping.txt
+          sha256sum evidence/r8-mapping.txt > evidence/r8-SHA256SUMS
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-release.txt
@@ -113,16 +125,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:lintDebug 2>&1 | tee evidence/lint-build.txt
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:lintDebug :app:lintRelease 2>&1 | tee evidence/lint-build.txt
       - name: Preserve complete lint report
         if: always()
         run: |
           mkdir -p evidence
-          find app/build -type f -name 'lint-results-debug.txt' -print -exec cat {} \; -exec cp {} evidence/lint-results-debug.txt \; 2>/dev/null || true
+          for variant in debug release; do
+            find app/build -type f -name "lint-results-$variant.txt" -print -exec cat {} \; -exec cp {} "evidence/lint-results-$variant.txt" \; 2>/dev/null || true
+          done
       - name: Bind tested APKs to source revision
         run: |
           set -euo pipefail
           mkdir -p evidence
+          grep -Fq 'No issues found' evidence/lint-results-debug.txt
+          grep -Fq 'No issues found' evidence/lint-results-release.txt
+          sha256sum -c evidence/r8-SHA256SUMS
           git rev-parse HEAD > evidence/source-commit.txt
           sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk app/build/outputs/apk/release/app-release-unsigned.apk > evidence/apk-SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

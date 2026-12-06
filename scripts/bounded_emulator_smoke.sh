@@ -9,6 +9,8 @@ test -s "$apk"
 avd="${4:?AVD name required}"
 test_apk="${5:?Instrumentation APK required}"
 test -s "$test_apk"
+release_apk="${6:?Unsigned release APK required}"
+test -s "$release_apk"
 serial=emulator-5554
 : "${ANDROID_AVD_HOME:?explicit shared AVD directory required}"
 test -s "$ANDROID_AVD_HOME/$avd.ini"
@@ -21,10 +23,12 @@ emulator -version > "$out/emulator-version.txt" 2>&1
 emulator -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -gpu "$gpu_mode" -no-snapshot > "$out/emulator.log" 2>&1 &
 emu_pid=$!
 log_pid=''
+release_tmp=''
 cleanup() {
   rc=$?
   trap - EXIT
   set +e
+  if [[ -n "$release_tmp" ]]; then rm -rf -- "$release_tmp"; fi
   if [[ -n "$log_pid" ]]; then kill "$log_pid" 2>/dev/null; fi
   timeout -k 2s 10s adb -s "$serial" logcat -d -t 1500 > "$out/logcat.txt" 2>&1
   timeout -k 2s 10s adb -s "$serial" emu kill > "$out/shutdown.txt" 2>&1
@@ -171,7 +175,7 @@ if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(7 tests\)$' "$out/studio-instrum
   studio_failed=1
 fi
 mkdir -p "$out/studio-visual"
-for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png; do
+for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png phone-opaque-focus.jpg phone-rear-studio.png phone-glare-subtle.png phone-glare-crisp.png; do
   if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/$name" ||
      ! test -s "$out/studio-visual/$name"; then
     studio_failed=1
@@ -361,5 +365,53 @@ python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
 python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
 kill -0 "$emu_pid"
 adb_cmd shell pidof com.androidmocks.app
+# Test-sign the exact unsigned R8 output, on this isolated emulator only.
+# Never reuse, publish or upload this disposable signing key or signed APK.
+release_tmp=$(mktemp -d)
+sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
+release_dir="$out/release-smoke"
+mkdir -p "$release_dir"
+sha256sum "$release_apk" > "$release_dir/unsigned-sha256.txt"
+keytool -genkeypair -keystore "$release_tmp/test.p12" -storetype PKCS12 \
+  -storepass disposable-ci-only -keypass disposable-ci-only -alias ci-test \
+  -keyalg RSA -keysize 2048 -validity 2 -dname "CN=AndroidMocks CI TEST ONLY"
+"$sdk_tools/apksigner" sign --ks "$release_tmp/test.p12" --ks-key-alias ci-test \
+  --ks-pass pass:disposable-ci-only --key-pass pass:disposable-ci-only \
+  --out "$release_tmp/test-signed.apk" "$release_apk"
+"$sdk_tools/apksigner" verify --verbose --print-certs "$release_tmp/test-signed.apk" | tee "$release_dir/signature.txt"
+"$sdk_tools/zipalign" -c -P 16 -v 4 "$release_tmp/test-signed.apk" > "$release_dir/alignment.txt"
+sha256sum "$release_tmp/test-signed.apk" > "$release_dir/test-signed-sha256.txt"
+# The debug APK has a different certificate. Do not use -r or run-as.
+adb_cmd uninstall com.androidmocks.app.test
+adb_cmd uninstall com.androidmocks.app
+adb_cmd install "$release_tmp/test-signed.apk" | tee "$release_dir/install.txt"
+grep -q '^Success' "$release_dir/install.txt"
+for attempt in 1 2; do
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$release_dir/launch-$attempt.txt"
+  grep -q 'Status: ok' "$release_dir/launch-$attempt.txt"
+  found=0
+  for poll in {1..10}; do
+    kill -0 "$emu_pid"
+    adb_cmd shell pidof com.androidmocks.app
+    adb_cmd shell rm -f /sdcard/mocks-release-window.xml
+    if adb_cmd shell uiautomator dump /sdcard/mocks-release-window.xml &&
+       adb_cmd shell cat /sdcard/mocks-release-window.xml > "$release_dir/window-$attempt.xml" &&
+       grep -Fq 'Export' "$release_dir/window-$attempt.xml" &&
+       adb_cmd exec-out screencap -p > "$release_dir/screen-$attempt-$poll.png" &&
+       /usr/bin/python3 scripts/fixture_smoke.py pixels "$release_dir/screen-$attempt-$poll.png" "$release_dir/window-$attempt.xml"; then
+      found=1
+      break
+    fi
+    sleep 2
+  done
+  [[ "$found" == 1 ]]
+  adb_cmd logcat -b crash -d -v brief > "$release_dir/crashes-$attempt.txt"
+  python3 scripts/fixture_smoke.py crashes "$release_dir/crashes-$attempt.txt"
+done
+adb_cmd uninstall com.androidmocks.app
+rm -rf -- "$release_tmp"
+release_tmp=''
+python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
 [[ "$studio_failed" == 0 ]]
-echo "PASS: API $api APK installed and launched twice with expected UI"
+echo "PASS: API $api debug journeys and test-signed R8 release launched twice with verified viewport pixels"

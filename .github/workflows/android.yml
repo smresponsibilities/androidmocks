@@ -61,6 +61,11 @@ jobs:
           sha256sum -c evidence/apk-SHA256SUMS
           python3 scripts/check_backup_policy.py
           python3 -m scripts.check_studio_assets app/build/outputs/apk/debug/app-debug.apk
+          python3 -m scripts.check_studio_assets app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions app/build/outputs/apk/release/app-release-unsigned.apk | tee evidence/permissions-release.txt
+          python3 scripts/check_release_permissions.py evidence/permissions-release.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree app/build/outputs/apk/release/app-release-unsigned.apk AndroidManifest.xml | tee evidence/manifest-release.txt
+          python3 scripts/check_release_manifest.py evidence/manifest-release.txt
           python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/debug/app-debug.apk
           python3 scripts/verify_packaged_fixture.py app/build/outputs/apk/release/app-release-unsigned.apk
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee evidence/permissions.txt
@@ -137,7 +142,7 @@ jobs:
         env:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_GPU: swangle
-        run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+        run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Report classified FD trends
         run: |
           set -euo pipefail

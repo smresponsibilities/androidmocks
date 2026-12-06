@@ -183,8 +183,17 @@ for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png ph
 done
 # Failure-only evidence is optional when the journey passes. Preserve both invocations.
 for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-match.png; do
-  if adb_cmd shell run-as com.androidmocks.app test -s "cache/studio-visual/$name"; then
-    adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/$name"
+  # API 26 run-as cannot reliably execute a shell test builtin; read the file
+  # directly and reject adb error strings even when its remote exit code is zero.
+  target="$out/studio-visual/$name"
+  if adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$target" 2>/dev/null; then
+    if [[ "$name" == *.txt ]]; then
+      grep -q '^elapsed=' "$target" || rm -f "$target"
+    else
+      python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format=="PNG"; im.verify()' "$target" || rm -f "$target"
+    fi
+  else
+    rm -f "$target"
   fi
 done
 # Reuse the same bounded consumer journey at 200% font scale, preserving normal captures.
@@ -213,8 +222,17 @@ for name in phone-editor.png tablet-landscape.png; do
 done
 # Failure-only evidence is optional when the journey passes. Preserve both invocations.
 for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-match.png; do
-  if adb_cmd shell run-as com.androidmocks.app test -s "cache/studio-visual/$name"; then
-    adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/font200-$name"
+  # API 26 run-as cannot reliably execute a shell test builtin; read the file
+  # directly and reject adb error strings even when its remote exit code is zero.
+  target="$out/studio-visual/font200-$name"
+  if adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$target" 2>/dev/null; then
+    if [[ "$name" == *.txt ]]; then
+      grep -q '^elapsed=' "$target" || rm -f "$target"
+    else
+      python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format=="PNG"; im.verify()' "$target" || rm -f "$target"
+    fi
+  else
+    rm -f "$target"
   fi
 done
 adb_cmd logcat -b crash -d -v brief > "$out/studio-crashes.txt"

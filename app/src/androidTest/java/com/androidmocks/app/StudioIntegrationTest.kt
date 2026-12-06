@@ -571,62 +571,75 @@ class StudioIntegrationTest {
         }
     }
 
-    /** Back starts an asynchronous ModalBottomSheet dismissal. A stable active app window
-     * containing the actual toolbar and no sheet aspect label is the completion condition.
-     * Do not use waitForIdleSync alone: it does not wait for Compose frame animations.
+    /** Observe the real Back transition through interactive windows, not only the
+     * active accessibility root (API 26 loses that root after the dialog closes).
+     * Require a focused editor and no sheet across visible application windows.
      */
-    private fun dismissStudioExport(attempt: String) {
+    private fun dismissStudioExport(scenario: ActivityScenario<MainActivity>, attempt: String) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=instrumentation.uiAutomation
         val sheetLabel=instrumentation.targetContext.getString(R.string.still_aspect)
         val poseLabel=instrumentation.targetContext.getString(R.string.studio_camera)
         val packageName=instrumentation.targetContext.packageName
-        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        val deadline=SystemClock.elapsedRealtime()+8_000L
-        var stableSince=0L
+        val service=requireNotNull(automation.serviceInfo)
+        val previousFlags=service.flags
         val trace=StringBuilder()
-        val started=SystemClock.elapsedRealtime()
-        while(SystemClock.elapsedRealtime()<deadline) {
-            instrumentation.waitForIdleSync()
-            val root=automation.rootInActiveWindow?.takeIf { it.packageName?.toString()==packageName }
-            val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
-            root?.let(queue::add)
-            var sheet=false
-            var pose=false
-            var visited=0
-            while(queue.isNotEmpty() && visited++<512) {
-                val node=queue.removeFirst()
-                val text=node.text?.toString()
-                val desc=node.contentDescription?.toString()
-                if(text==sheetLabel || desc==sheetLabel) sheet=true
-                if((text==poseLabel || desc==poseLabel) && node.isVisibleToUser) pose=true
-                for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+        service.flags=previousFlags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo=service
+        try {
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            val started=SystemClock.elapsedRealtime()
+            val deadline=started+8_000L
+            var stableSince=0L
+            while(SystemClock.elapsedRealtime()<deadline) {
+                instrumentation.waitForIdleSync()
+                val active=automation.rootInActiveWindow
+                val windows=automation.windows
+                val roots=linkedMapOf<Int,Pair<android.view.accessibility.AccessibilityNodeInfo,Boolean>>()
+                for(window in windows) {
+                    val root=window.root ?: continue
+                    if(root.packageName?.toString()==packageName)
+                        roots[root.windowId]=root to (window.isActive || window.isFocused)
+                }
+                if(active!=null && active.packageName?.toString()==packageName && !roots.containsKey(active.windowId))
+                    roots[active.windowId]=active to true
+                var sheet=false
+                var pose=false
+                var complete=true
+                for((root,foreground) in roots.values) {
+                    val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+                    queue.add(root)
+                    var visited=0
+                    while(queue.isNotEmpty() && visited++<512) {
+                        val node=queue.removeFirst()
+                        val text=node.text?.toString()
+                        val desc=node.contentDescription?.toString()
+                        if(text==sheetLabel || desc==sheetLabel) sheet=true
+                        if(foreground && (text==poseLabel || desc==poseLabel) && node.isVisibleToUser) pose=true
+                        for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+                    }
+                    if(queue.isNotEmpty()) complete=false
+                }
+                var activityFocused=false
+                scenario.onActivity { activity -> activityFocused=activity.hasWindowFocus() && !activity.isFinishing && !activity.isDestroyed }
+                val now=SystemClock.elapsedRealtime()
+                trace.appendLine("elapsed=${now-started} active=${active?.packageName}/${active?.windowId} windows=${windows.map { "${it.id}:${it.isActive}:${it.isFocused}" }} roots=${roots.keys} sheet=$sheet pose=$pose complete=$complete focus=$activityFocused")
+                if(pose && !sheet && complete && activityFocused) {
+                    if(stableSince==0L) stableSince=now
+                    if(now-stableSince>=250L) return
+                } else stableSince=0L
+                SystemClock.sleep(100)
             }
-            val now=SystemClock.elapsedRealtime()
-            trace.appendLine("elapsed=${now-started} root=${root?.className} window=${root?.windowId} sheet=$sheet pose=$pose visited=$visited")
-            if(pose && !sheet) {
-                if(stableSince==0L) stableSince=now
-                if(now-stableSince>=250L) return
-            } else stableSince=0L
-            SystemClock.sleep(100)
+            runCatching {
+                val folder=java.io.File(instrumentation.targetContext.cacheDir,"studio-visual").apply { mkdirs() }
+                java.io.File(folder,"dismiss-$attempt.txt").writeText(trace.toString())
+                captureStudioEvidence("dismiss-$attempt.png")
+            }.onFailure { android.util.Log.w("StudioIntegrationTest","Dismissal evidence unavailable",it) }
+            throw AssertionError("Export sheet did not finish dismissing to the editor: $attempt\n$trace")
+        } finally {
+            service.flags=previousFlags
+            automation.serviceInfo=service
         }
-        // Failure-only evidence; do not retry Back, change observer flags or waive the assertion.
-        runCatching {
-            val folder=java.io.File(instrumentation.targetContext.cacheDir,"studio-visual").apply { mkdirs() }
-            val nodes=StringBuilder()
-            val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
-            automation.rootInActiveWindow?.let(queue::add)
-            var visited=0
-            while(queue.isNotEmpty() && visited++<512) {
-                val node=queue.removeFirst()
-                val bounds=android.graphics.Rect().also { node.getBoundsInScreen(it) }
-                nodes.appendLine("window=${node.windowId} class=${node.className} text=${node.text} desc=${node.contentDescription} visible=${node.isVisibleToUser} clickable=${node.isClickable} bounds=$bounds")
-                for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
-            }
-            java.io.File(folder,"dismiss-$attempt.txt").writeText(trace.toString()+nodes.toString())
-            captureStudioEvidence("dismiss-$attempt.png")
-        }.onFailure { android.util.Log.w("StudioIntegrationTest","Dismissal evidence unavailable",it) }
-        throw AssertionError("Export sheet did not finish dismissing to the editor: $attempt\n$trace")
     }
 
     private fun studioBounds(scenario:ActivityScenario<MainActivity>): List<Int> {
@@ -652,12 +665,12 @@ class StudioIntegrationTest {
             assertEquals("Tab must not resize canvas",initialBounds,studioBounds(scenario))
             clickStudioText(R.string.studio_export)
             clickStudioText(R.string.ratio_square)
-            dismissStudioExport("square")
+            dismissStudioExport(scenario,"square")
             assertEquals("Aspect must not resize canvas",initialBounds,studioBounds(scenario))
             captureStudioEvidence("crop-square.png")
             clickStudioText(R.string.studio_export)
             clickStudioText(R.string.still_match)
-            dismissStudioExport("match")
+            dismissStudioExport(scenario,"match")
             clickStudioText(R.string.studio_device)
             assertEquals("Returning to device must not resize canvas",initialBounds,studioBounds(scenario))
             captureTurntable(scenario,"phone-front.png")

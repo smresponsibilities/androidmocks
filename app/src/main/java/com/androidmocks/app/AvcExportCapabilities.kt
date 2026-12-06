@@ -13,6 +13,19 @@ import com.androidmocks.model.VideoQuality
 internal enum class CodecAcceleration { HARDWARE, SOFTWARE, UNKNOWN }
 internal data class AvcCandidate(val name: String,val acceleration: CodecAcceleration)
 
+/** Only advertised support: no configure or runtime success guarantee.
+ * Preserve each exact output option; never substitute another profile.
+ */
+internal object VideoProfileAvailability {
+    val outputs: List<VideoOutput> get() =
+        VideoQuality.entries.flatMap { quality ->
+            com.androidmocks.model.VideoFraming.entries.map { framing -> VideoOutput(quality,framing) }
+        }
+
+    fun advertised(admits: (VideoOutput) -> Boolean): Set<VideoOutput> =
+        outputs.filter(admits).toSet()
+}
+
 internal object AvcExportCapabilities {
     fun format(output: VideoOutput): MediaFormat {
         val size=output.size

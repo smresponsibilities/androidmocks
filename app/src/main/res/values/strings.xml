@@ -150,4 +150,9 @@
     <string name="video_saved_cleanup">Video saved, but temporary file cleanup failed.</string>
     <string name="video_cancelled">Video export cancelled.</string>
     <string name="video_failed">Video export failed. Check device support and available storage.</string>
+    <string name="video_checking_profiles">Checking device encoder capabilities…</string>
+    <string name="video_no_profiles">No supported AVC output is advertised by this device.</string>
+    <string name="video_advertised_profiles">Available options are based on advertised encoder support. Actual export may still fail.</string>
+    <string name="video_profile_label">%1$s · %2$s</string>
+    <string name="video_profile_unavailable">Not supported by the advertised encoder</string>
 </resources>

@@ -19,28 +19,57 @@ import com.androidmocks.model.VideoStage
     var qualityName by rememberSaveable { mutableStateOf(VideoQuality.HD.name) }
     var framingName by rememberSaveable { mutableStateOf(VideoFraming.PORTRAIT.name) }
     val output = VideoOutput(VideoQuality.valueOf(qualityName),VideoFraming.valueOf(framingName))
+    // The codec list is a potentially expensive system query. No JNI configure
+    // or codec creation occurs in composition. A new dialog refreshes the list.
+    val availability by produceState<Set<VideoOutput>?>(initialValue=null) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            VideoProfileAvailability.advertised { candidate ->
+                try {
+                    AvcExportCapabilities.candidates(candidate).isNotEmpty()
+                } catch (_: RuntimeException) {
+                    // A vendor capability-query failure must not enable a profile.
+                    false
+                }
+            }
+        }
+    }
+    val supported=availability
     AlertDialog(onDismissRequest=dismiss,title={ Text(stringResource(R.string.video_export)) },
         text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.video_description))
-                VideoQuality.entries.forEach { quality ->
-                    FilterChip(selected=output.quality==quality,onClick={qualityName=quality.name},
-                        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),
-                        label={Text(stringResource(if(quality==VideoQuality.HD) R.string.video_hd else R.string.video_fhd))})
-                }
-                VideoFraming.entries.forEach { framing ->
-                    val label=when(framing) {
-                        VideoFraming.PORTRAIT -> R.string.ratio_portrait
-                        VideoFraming.LANDSCAPE -> R.string.ratio_landscape
-                        VideoFraming.SQUARE -> R.string.ratio_square
+                if(supported==null) {
+                    LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.video_checking_profiles))
+                } else {
+                    if(supported.isEmpty()) Text(stringResource(R.string.video_no_profiles))
+                    else Text(stringResource(R.string.video_advertised_profiles))
+                    VideoProfileAvailability.outputs.forEach { candidate ->
+                        val quality=stringResource(if(candidate.quality==VideoQuality.HD)
+                            R.string.video_hd else R.string.video_fhd)
+                        val framing=stringResource(when(candidate.framing) {
+                            VideoFraming.PORTRAIT -> R.string.ratio_portrait
+                            VideoFraming.LANDSCAPE -> R.string.ratio_landscape
+                            VideoFraming.SQUARE -> R.string.ratio_square
+                        })
+                        val size=candidate.size
+                        val available=candidate in supported
+                        FilterChip(selected=output==candidate,enabled=available,
+                            onClick={qualityName=candidate.quality.name; framingName=candidate.framing.name},
+                            modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),
+                            label={
+                                Column {
+                                    Text(stringResource(R.string.video_profile_label,quality,framing))
+                                    Text(stringResource(R.string.canvas_dimensions,size.width,size.height))
+                                    if(!available) Text(stringResource(R.string.video_profile_unavailable))
+                                }
+                            })
                     }
-                    FilterChip(selected=output.framing==framing,onClick={framingName=framing.name},
-                        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),label={Text(stringResource(label))})
                 }
-                Text(stringResource(R.string.canvas_dimensions,output.size.width,output.size.height))
             }
         },
-        confirmButton={TextButton(onClick={start(output)},modifier=Modifier.heightIn(min=48.dp)){
+        confirmButton={TextButton(onClick={if(supported?.contains(output)==true) start(output)},
+            enabled=supported?.contains(output)==true,modifier=Modifier.heightIn(min=48.dp)){
             Text(stringResource(R.string.video_save_gallery))
         }},
         dismissButton={TextButton(onClick=dismiss,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(android.R.string.cancel))}})

@@ -1,0 +1,63 @@
+# PoseKit competitive comparison and blind acceptance
+
+2026-12-06. Do not confuse a public-reference audit with a controlled blind comparison.
+Sources: [PoseKit App Store](https://apps.apple.com/in/app/posekit-quick-3d-mockup/id6809371445),
+[October 20, 2026 third-party walkthrough](https://dailydesignchallenge.com/breakdowns/posekit/).
+AndroidMocks actual evidence: [S5 native run](https://github.com/smresponsibilities/androidmocks/actions/runs/47659349732),
+[S4 gate](S4_RELEASE_ACCEPTANCE.md), [S5 preparation](S5_AVC_PREPARATION.md).
+
+## Evidence-qualified product audit
+
+| Dimension | AndroidMocks | PoseKit public evidence |
+| --- | --- | --- |
+| Device range | Original generic phone/tablet/slab, five finishes | Named iPhone 17 family and finishes |
+| Camera | Authored motion timeline with holds/easing, precision controls | Saved poses, camera/gesture controls, motion |
+| Focus | Presets; physical equivalence unverified | Adjustable focus placement, range, strength and angle |
+| Look | Procedural environments, palette, glare, contact shadows | Preset studio scenes and backgrounds |
+| Still output | Emulator-verified PNG/JPEG; alpha PNG | PNG/JPEG, up to 3x |
+| Video input | S6 pending | Recording import and trim; screen-recording indicator removal advertised |
+| Video output | Candidate 720/1080, silent AVC 30 fps; API36 native passed | AVC/HEVC alpha, up to 2K/60 fps advertised |
+| Product experience | Editor, motion inspector, still export, candidate video dialog | Observed guided onboarding, responsive panels, easy saved poses, unified share options |
+| Privacy | Offline app policy and packaging audited | On-device processing advertised |
+
+PoseKit has stronger demonstrated workflow polish and broader advertised media/export options.
+AndroidMocks is not proven equivalent in photorealism, speed or ease of use. Engineering
+evidence is not a consumer-quality score. Current video test uses a small generic phone
+with a checkerboard screen; this is useful for correctness but not a comparable hero render.
+
+## Blind still protocol (not executed against PoseKit)
+
+Use a shared original screenshot, opaque neutral background, closest available phone
+shape and finish, front and 3/4 angles, matched device footprint and identical canvas
+dimensions. Use no depth of field for baseline; compare optional artistic blur separately.
+Capture actual exported PNGs, not editor screenshots or promotional composites.
+Record hardware, app/build version, settings, output size, source screenshot hash and
+time-to-export before hiding labels. Use original pixel dimensions and sRGB workflow.
+If ICC profiles differ, normalize both with a documented color-managed process first.
+
+Run `python3 -m scripts.blind_mockup_pair <first.png> <second.png> <review-dir> <private-key.json>`.
+The script requires matched dimensions and opaque images, randomizes A/B, strips metadata
+without changing pixels and creates a scorecard. Keep private key out of reviewer folder.
+Avoid obvious product branding in test input, but do not remove branding from exports.
+Different physical device shapes may make perfect blinding impossible; record guesses.
+Have independent reviewers score six axes 0-5 before revealing identities; record raw
+scores and disagreements. No fabricated scores, no automatic winner from missing evidence.
+For video, repeat with the same screenshot and 3-second movement, matched output dimensions
+and FPS. Review first/middle/last frames plus full playback; compare exact frame timing,
+clarity, judder and visual continuity. Measure task time on real devices separately;
+do not compare emulator latency to iPhone hardware.
+
+## Shipping implications
+
+1. Preserve S4 physical gate and release still Studio independently.
+2. S5: finish capability-aware admission and supported-profile certification, robust
+   cancellation, actual longer clips with imported screenshots and UI journey evidence.
+   Do not change historical API26 failed matrix without explicit scope review.
+3. S6: prioritize imported screen recording, trim and frame identity over speculative codecs.
+4. S7: validate physical frame quality and motion; tune hero framing and materials against
+   matched captures. Defer HEVC alpha/60fps/2K and expanded device catalog until evidence
+   justifies them. No copying of PoseKit's assets, branding, or distinctive UI.
+
+This detached work introduces no native workflow or branch changes and does not certify
+the prior capability-aware candidate. Public PoseKit screenshots are reference only;
+no matched PoseKit original exports were obtained, no hands-on performance measured.

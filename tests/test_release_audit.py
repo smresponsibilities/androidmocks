@@ -19,6 +19,7 @@ class ReleaseAuditTest(unittest.TestCase):
     def test_permissions_allow_only_app_private_receiver(self):
         prefix="package: com.androidmocks.app\n"
         self.assertTrue(permissions(prefix))
+        self.assertTrue(permissions(prefix+"permission: com.androidmocks.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\n"))
         self.assertTrue(permissions(prefix+"uses-permission: name='com.androidmocks.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'\n"))
         for value in ("android.permission.INTERNET","android.permission.READ_MEDIA_VISUAL_USER_SELECTED","android.permission.ACCESS_FINE_LOCATION"):
             with self.assertRaises(ValueError):

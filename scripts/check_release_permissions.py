@@ -13,7 +13,10 @@ def validate(text):
     for line in lines[1:]:
         if not line.strip():
             continue
-        match = re.fullmatch(r"(?:uses-permission(?:-sdk-\d+)?|permission):\s+name='([^']+)'(?:\s+.*)?", line.strip())
+        line = line.strip()
+        declared = re.fullmatch(r"permission:\s+([\w.]+)", line)
+        requested = re.fullmatch(r"uses-permission(?:-sdk-\d+)?:\s+name='([^']+)'(?:\s+.*)?", line)
+        match = declared or requested
         if not match or match.group(1) not in ALLOWED:
             raise ValueError("Unexpected permission declaration: " + line)
     return True

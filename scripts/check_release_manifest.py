@@ -47,6 +47,8 @@ def validate(text):
     exported=[]
     for tag,attrs in components:
         name=attrs.get("name","").split('"')[1] if '"' in attrs.get("name","") else ""
+        if tag == "receiver" and name == "androidx.profileinstaller.ProfileInstallReceiver":
+            raise ValueError("Unexpected release tooling receiver: "+name)
         state=boolean(attrs,"exported")
         if state is None:
             raise ValueError("Component has no explicit exported policy: "+name)

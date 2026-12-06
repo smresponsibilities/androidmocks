@@ -53,8 +53,11 @@ class ReleaseAuditTest(unittest.TestCase):
       A: android:enabled(0x0101000e)=(type 0x12)0xffffffff
       A: android:exported(0x01010010)=(type 0x12)0xffffffff
 """
-        with self.assertRaisesRegex(ValueError,"Unexpected exported components"):
-            manifest(BASE+receiver)
+        for exported in ("0xffffffff","0x0"):
+            candidate = receiver.replace("exported(0x01010010)=(type 0x12)0xffffffff",
+                                         "exported(0x01010010)=(type 0x12)"+exported)
+            with self.assertRaisesRegex(ValueError,"Unexpected release tooling receiver"):
+                manifest(BASE+candidate)
         overlay = ET.parse(Path(__file__).resolve().parents[1]/"app/src/release/AndroidManifest.xml").getroot()
         app = overlay.find("application")
         self.assertEqual(len(overlay),1)
@@ -64,4 +67,5 @@ class ReleaseAuditTest(unittest.TestCase):
         self.assertEqual(node.attrib,{
             "{http://schemas.android.com/apk/res/android}name":"androidx.profileinstaller.ProfileInstallReceiver",
             "{http://schemas.android.com/tools}node":"remove",
+            "{http://schemas.android.com/tools}ignore":"MissingClass",
         })

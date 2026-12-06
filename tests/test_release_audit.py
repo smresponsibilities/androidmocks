@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+import xml.etree.ElementTree as ET
 from scripts.check_release_permissions import validate as permissions
 from scripts.check_release_manifest import validate as manifest
 
@@ -41,3 +43,25 @@ class ReleaseAuditTest(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 manifest(raw)
+
+    def test_profile_tool_receiver_removed_only_in_release(self):
+        # Actual aapt attributes from S4 run 47641330275. DUMP protection
+        # does not exempt a receiver from the sole-launcher export policy.
+        receiver = """    E: receiver (line=56)
+      A: android:name(0x01010003)="androidx.profileinstaller.ProfileInstallReceiver" (Raw: "androidx.profileinstaller.ProfileInstallReceiver")
+      A: android:permission(0x01010006)="android.permission.DUMP" (Raw: "android.permission.DUMP")
+      A: android:enabled(0x0101000e)=(type 0x12)0xffffffff
+      A: android:exported(0x01010010)=(type 0x12)0xffffffff
+"""
+        with self.assertRaisesRegex(ValueError,"Unexpected exported components"):
+            manifest(BASE+receiver)
+        overlay = ET.parse(Path(__file__).resolve().parents[1]/"app/src/release/AndroidManifest.xml").getroot()
+        app = overlay.find("application")
+        self.assertEqual(len(overlay),1)
+        self.assertEqual(len(app),1)
+        node = app[0]
+        self.assertEqual(node.tag,"receiver")
+        self.assertEqual(node.attrib,{
+            "{http://schemas.android.com/apk/res/android}name":"androidx.profileinstaller.ProfileInstallReceiver",
+            "{http://schemas.android.com/tools}node":"remove",
+        })

@@ -85,6 +85,7 @@
     <string name="light_neutral">Neutral</string>
     <string name="light_warm">Warm</string>
     <string name="light_edge">Edge</string>
+    <string name="light_rear">Rear studio</string>
     <string name="pose_front">Front</string>
     <string name="pose_hero">Hero</string>
     <string name="pose_side">Oblique</string>

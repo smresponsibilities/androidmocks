@@ -650,6 +650,11 @@ class StudioIntegrationTest {
                 requireNotNull(it.studioViewport).showStudioScene(scene.copy(studioRig=StudioDevice.PHONE.homeRig().orbit(180.0,0.0)))
             }
             captureTurntable(scenario,"phone-rear.png")
+            scenario.onActivity {
+                val scene=com.androidmocks.model.Scene(lighting=com.androidmocks.model.StudioLighting.REAR)
+                requireNotNull(it.studioViewport).showStudioScene(scene.copy(studioRig=StudioDevice.PHONE.homeRig().orbit(180.0,0.0)))
+            }
+            captureTurntable(scenario,"phone-rear-studio.png")
             scenario.onActivity { it.resetCamera() }
             count=frame(scenario,count)
             lateinit var viewport: FixtureViewport

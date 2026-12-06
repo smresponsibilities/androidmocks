@@ -820,6 +820,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
                 StudioLighting.NEUTRAL -> 0.0
                 StudioLighting.WARM -> -30.0
                 StudioLighting.EDGE -> 55.0
+                StudioLighting.REAR -> 180.0
             } * Math.PI / 180.0
             val c = kotlin.math.cos(yaw).toFloat()
             val s = kotlin.math.sin(yaw).toFloat()

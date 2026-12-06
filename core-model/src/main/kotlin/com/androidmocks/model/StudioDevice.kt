@@ -49,7 +49,8 @@ enum class StudioLighting(val x: Float, val y: Float, val z: Float,
     val red: Float, val green: Float, val blue: Float, val lux: Float) {
     NEUTRAL(-0.3f,-0.5f,-1f,1f,1f,1f,100_000f),
     WARM(-0.8f,-0.4f,-0.8f,1f,0.82f,0.65f,85_000f),
-    EDGE(0.9f,-0.3f,-0.28f,0.75f,0.87f,1f,120_000f)
+    EDGE(0.9f,-0.3f,-0.28f,0.75f,0.87f,1f,120_000f),
+    REAR(-0.45f,-0.35f,1f,1f,0.96f,0.90f,105_000f)
 }
 
 enum class StudioComposition(val yaw: Double, val pitch: Double, val distanceScale: Double) {

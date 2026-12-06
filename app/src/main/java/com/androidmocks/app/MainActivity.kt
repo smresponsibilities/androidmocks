@@ -697,7 +697,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         Text(stringResource(R.string.studio_camera_help))
                     }
                     2 -> {
-                        val lights = listOf(R.string.light_neutral,R.string.light_warm,R.string.light_edge)
+                        val lights = listOf(R.string.light_neutral,R.string.light_warm,R.string.light_edge,R.string.light_rear)
                         LightCards(state.scene.lighting,lights,look.chooseLighting)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.studio_contact_shadows), Modifier.weight(1f))

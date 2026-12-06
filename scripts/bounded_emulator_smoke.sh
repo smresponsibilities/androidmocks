@@ -412,6 +412,49 @@ for name in hd-portrait.mp4 fhd-landscape.mp4; do
   ffprobe -v error -show_streams -show_format -of json "$production_dir/$name" > "$production_dir/$name.json"
   ffmpeg -v error -xerror -i "$production_dir/$name" -f null -
 done
+# S6 additional evidence, only on the existing recording-export product API.
+# All preceding S5 assertions still gate both API26 and API36.
+if [[ "$api" -ge 29 ]]; then
+  vfr_dir="$out/recording-vfr"
+  mkdir -p "$vfr_dir"
+  python3 -m scripts.recording_vfr_fixture generate "$vfr_dir/source.mp4" | tee "$vfr_dir/source-report.json"
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell run-as com.androidmocks.app rm -rf cache/recording-vfr-evidence
+  adb_cmd shell run-as com.androidmocks.app mkdir -p cache/recording-vfr-evidence
+  adb_cmd shell -T "run-as com.androidmocks.app sh -c 'cat > cache/recording-vfr-evidence/source.mp4'" < "$vfr_dir/source.mp4"
+  adb_cmd exec-out run-as com.androidmocks.app cat cache/recording-vfr-evidence/source.mp4 > "$vfr_dir/installed-source.mp4"
+  cmp "$vfr_dir/source.mp4" "$vfr_dir/installed-source.mp4"
+  vfr_rc=0
+  timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.RecordingExportTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$vfr_dir/instrumentation.txt" || vfr_rc=$?
+  adb_cmd exec-out run-as com.androidmocks.app cat cache/recording-vfr-evidence/render.mp4 > "$vfr_dir/render.mp4" || true
+  adb_cmd logcat -b crash -d -v brief > "$vfr_dir/crashes.txt"
+  [[ "$vfr_rc" == 0 ]]
+  grep -Eq '^OK \(1 test\)$' "$vfr_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$vfr_dir/instrumentation.txt"
+  python3 scripts/fixture_smoke.py crashes "$vfr_dir/crashes.txt"
+  test -s "$vfr_dir/render.mp4"
+  python3 -m scripts.recording_vfr_fixture verify-export "$vfr_dir/render.mp4" | tee "$vfr_dir/render-report.json"
+
+  hero_dir="$out/hero-video"
+  mkdir -p "$hero_dir"
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell run-as com.androidmocks.app rm -rf cache/hero-video-evidence
+  hero_rc=0
+  timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.MockupHeroVideoTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$hero_dir/instrumentation.txt" || hero_rc=$?
+  for name in shared-screen.png hero-fhd-portrait.mp4 front.png middle.png hero.png capture.txt; do
+    adb_cmd exec-out run-as com.androidmocks.app cat "cache/hero-video-evidence/$name" > "$hero_dir/$name" || true
+  done
+  adb_cmd logcat -b crash -d -v brief > "$hero_dir/crashes.txt"
+  [[ "$hero_rc" == 0 ]]
+  grep -Eq '^OK \(1 test\)$' "$hero_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$hero_dir/instrumentation.txt"
+  python3 scripts/fixture_smoke.py crashes "$hero_dir/crashes.txt"
+  python3 -m scripts.hero_video_oracle "$hero_dir" | tee "$hero_dir/decoded-report.json"
+fi
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity --ez fixture_diagnostics true | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"

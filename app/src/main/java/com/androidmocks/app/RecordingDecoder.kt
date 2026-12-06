@@ -200,7 +200,7 @@ internal object RecordingDecoder {
             active(cancelled)
         } catch(failure: Throwable) {
             primary=failure
-            if(failure is Error || failure is VideoNativeOwnershipFailure) unsafe=true
+            if(failure is Error || failure is VideoNativeOwnershipFailure || failure is NativeCleanupFailure) unsafe=true
             throw failure
         } finally {
             if(!unsafe) {

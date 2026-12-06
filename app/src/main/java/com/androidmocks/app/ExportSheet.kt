@@ -19,9 +19,9 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
     R.string.ratio_classic,R.string.ratio_story,R.string.ratio_landscape,R.string.ratio_classic_landscape,R.string.ratio_wide_portrait)
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun ExportSheet(aspect:StillAspect,longEdge:Int,transparent:Boolean,busy:Boolean,status:Int,
+@Composable internal fun ExportSheet(aspect:StillAspect,longEdge:Int,transparent:Boolean,format:StillFormat,busy:Boolean,status:Int,
     motionTime:Long?,focus:StudioFocus,message:Int,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
-    chooseTransparent:(Boolean)->Unit,dismiss:()->Unit,save:(Boolean)->Unit) {
+    chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,save:(Boolean)->Unit) {
     ModalBottomSheet(onDismissRequest=dismiss,containerColor=StudioDock,
         sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
@@ -42,12 +42,20 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
                     modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_edge,edge))})
             }
             aspect.size(longEdge)?.let { Text(stringResource(R.string.canvas_dimensions,it.width,it.height)) }
+            Text(stringResource(R.string.still_format),style=MaterialTheme.typography.labelMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected=transparent,enabled=!busy,onClick={chooseTransparent(true)},modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_transparent))})
+                FilterChip(selected=format==StillFormat.PNG,enabled=!busy,onClick={chooseFormat(StillFormat.PNG)},
+                    modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_format_png))})
+                FilterChip(selected=format==StillFormat.JPEG,enabled=!busy,onClick={chooseFormat(StillFormat.JPEG)},
+                    modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_format_jpeg))})
+            }
+            if(format==StillFormat.JPEG) Text(stringResource(R.string.still_jpeg_background_note),style=MaterialTheme.typography.bodySmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected=transparent,enabled=!busy && format==StillFormat.PNG,onClick={chooseTransparent(true)},modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_transparent))})
                 FilterChip(selected=!transparent,enabled=!busy,onClick={chooseTransparent(false)},modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_background))})
             }
             if(transparent && focus!=StudioFocus.OFF) Text(stringResource(R.string.focus_transparent_export_note),style=MaterialTheme.typography.bodySmall)
-            Button(onClick={save(false)},enabled=!busy && status==R.string.fixture_ready,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_save)) }
+            Button(onClick={save(false)},enabled=!busy && status==R.string.fixture_ready,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(if(format==StillFormat.PNG) R.string.still_save else R.string.still_save_jpeg)) }
             if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) OutlinedButton(onClick={save(true)},enabled=!busy && status==R.string.fixture_ready,
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_gallery)) }
             if(message!=0) Text(stringResource(message))

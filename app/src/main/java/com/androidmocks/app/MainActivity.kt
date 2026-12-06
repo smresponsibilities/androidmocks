@@ -238,10 +238,23 @@ class MainActivity : ComponentActivity() {
     private var resumed = false
     private val exportBusy: Boolean get() { exportHolder.revision; return exportHolder.session.stage != StillExportSession.Stage.IDLE }
     private val exportMessage: Int get() = exportHolder.message
-    private val saveDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+    private val savePngDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.PNG.mimeType)) { uri ->
+        onStillDocument(StillFormat.PNG,uri)
+    }
+    private val saveJpegDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.JPEG.mimeType)) { uri ->
+        onStillDocument(StillFormat.JPEG,uri)
+    }
+    private fun onStillDocument(format: StillFormat, uri: android.net.Uri?) {
         val holder = exportHolder
+        if (holder.session.stage != StillExportSession.Stage.PICKER || holder.session.format != format) {
+            // No matching retained bytes after process death or an unrelated result.
+            if (uri != null && holder.session.stage == StillExportSession.Stage.IDLE) {
+                holder.message=R.string.still_error
+            }
+            return
+        }
         val token = holder.session.generation
-        val bytes = holder.session.documentBytes()
+        val bytes = holder.session.documentBytes(format)
         if (uri == null || bytes == null) {
             holder.finish(token,if(uri==null) 0 else R.string.still_error)
             if(bytes==null && uri!=null) holder.message=R.string.still_error
@@ -259,27 +272,32 @@ class MainActivity : ComponentActivity() {
         val holder=exportHolder
         if(!resumed || isDestroyed || !holder.session.launchPicker()) return
         holder.changed()
-        try { saveDocument.launch(holder.session.name) }
+        try {
+            when(holder.session.format) {
+                StillFormat.PNG -> savePngDocument.launch(holder.session.name)
+                StillFormat.JPEG -> saveJpegDocument.launch(holder.session.name)
+            }
+        }
         catch (_: RuntimeException) { holder.finish(holder.session.generation,R.string.still_error) }
     }
-    private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int) {
+    private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int, format: StillFormat) {
         if (document == null || missingMedia || importing || projectLoading || exportBusy || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
         pauseMotion()
         val holder = exportHolder
-        val name = "AndroidMocks-${System.currentTimeMillis()}.png"
-        val token = holder.session.begin(name)
+        val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
+        val token = holder.session.begin(name,format)
         holder.message = R.string.still_working
         holder.changed()
         val handler=exportHandler
         val context=applicationContext
-        val accepted = studioViewport?.captureStill(transparent,longEdge,aspect.size(longEdge),
+        val accepted = studioViewport?.captureStill(format.allowsTransparency(transparent),longEdge,aspect.size(longEdge),
             onFailure = { holder.finish(token,R.string.still_error) }) { size, rgba ->
             if(holder.session.captured(token)) {
                 holder.changed()
                 holder.worker.execute {
-                    val bytes=runCatching { StillPng.encode(size,rgba) }.getOrNull()
+                    val bytes=runCatching { StillPng.encode(size,rgba,format) }.getOrNull()
                     val gallerySaved=if(bytes!=null && gallery && Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q)
-                        runCatching { StillPng.writeGallery(context,name,bytes) }.isSuccess else false
+                        runCatching { StillPng.writeGallery(context,name,bytes,format) }.isSuccess else false
                     handler.post {
                         if(bytes==null || gallery) holder.finish(token,if(gallerySaved) R.string.still_saved else R.string.still_error)
                         else if(holder.session.ready(token,bytes)) holder.changed()
@@ -616,7 +634,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,
-    val exportStill:(Boolean,Boolean,StillAspect,Int)->Unit)
+    val exportStill:(Boolean,Boolean,StillAspect,Int,StillFormat)->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
@@ -625,6 +643,8 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     pose:PoseTools,look:LookTools,motion:MotionTools,output:OutputTools,project:ProjectTools) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var transparent by rememberSaveable { mutableStateOf(true) }
+    var formatName by rememberSaveable { mutableStateOf(StillFormat.PNG.name) }
+    val format = StillFormat.valueOf(formatName)
     var aspectName by rememberSaveable { mutableStateOf(StillAspect.MATCH.name) }
     val aspect = StillAspect.valueOf(aspectName)
     var longEdge by rememberSaveable { mutableIntStateOf(1440) }
@@ -689,16 +709,18 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue,
                             R.string.studio_black,R.string.studio_sage,R.string.studio_sand,
                             R.string.gradient_slate,R.string.gradient_amber,R.string.gradient_mint)
-                        BackdropCards(state.scene.background,transparent,labels,{transparent=true},{transparent=false; look.chooseBackground(it)})
+                        BackdropCards(state.scene.background,transparent,labels,{transparent=true; formatName=StillFormat.PNG.name},{transparent=false; look.chooseBackground(it)})
                     }
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
                         !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
                         motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose)
             }
     }
-    if(showExport) ExportSheet(aspect,longEdge,transparent,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,
-        {aspectName=it.name},{longEdge=it},{transparent=it},{showExport=false},
-        {gallery -> output.exportStill(transparent,gallery,aspect,longEdge)})
+    if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,
+        {aspectName=it.name},{longEdge=it},{transparent=it},
+        {selected -> formatName=selected.name; if(selected==StillFormat.JPEG) transparent=false },
+        {showExport=false},
+        {gallery -> output.exportStill(transparent,gallery,aspect,longEdge,format)})
 }
 
 @Composable

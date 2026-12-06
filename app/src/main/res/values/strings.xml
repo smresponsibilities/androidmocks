@@ -39,7 +39,7 @@
     <string name="motion_push">Push in</string>
     <string name="motion_error">Motion exceeds the five-minute or 128-pose limit.</string>
     <string name="motion_help">Edit the camera, then add or update a pose. Return to edit to move the camera after playback.</string>
-    <string name="motion_export_frame">PNG at playhead: %1$.2f s</string>
+    <string name="motion_export_frame">Still at playhead: %1$.2f s</string>
     <string name="studio_undo">Undo</string>
     <string name="studio_redo">Redo</string>
     <string name="studio_phone">Phone</string>
@@ -52,10 +52,15 @@
     <string name="still_transparent">Transparent</string>
     <string name="still_background">Background</string>
     <string name="still_save">Save PNG</string>
+    <string name="still_save_jpeg">Save JPEG</string>
+    <string name="still_format">File format</string>
+    <string name="still_format_png">PNG</string>
+    <string name="still_format_jpeg">JPEG</string>
+    <string name="still_jpeg_background_note">JPEG uses the selected scene background. Choose PNG for transparency.</string>
     <string name="still_gallery">Gallery</string>
-    <string name="still_working">Preparing PNG…</string>
-    <string name="still_saved">PNG saved</string>
-    <string name="still_error">Could not export PNG. Try again when the preview is ready.</string>
+    <string name="still_working">Preparing image…</string>
+    <string name="still_saved">Image saved</string>
+    <string name="still_error">Could not export image. Try again when the preview is ready.</string>
     <string name="photo_import">Import photo</string>
     <string name="photo_replace">Replace photo</string>
     <string name="photo_clear">Clear</string>

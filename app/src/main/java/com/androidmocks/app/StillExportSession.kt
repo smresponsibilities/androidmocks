@@ -10,10 +10,14 @@ internal class StillExportSession {
     private var payload: ByteArray? = null
     var name: String = ""
         private set
-    fun begin(filename: String): Long {
+    var format: StillFormat = StillFormat.PNG
+        private set
+    fun begin(filename: String, outputFormat: StillFormat = StillFormat.PNG): Long {
         check(stage == Stage.IDLE)
+        require(filename.endsWith(".${outputFormat.extension}",ignoreCase=true))
         generation = Math.addExact(generation,1L)
         name = filename
+        format = outputFormat
         stage = Stage.CAPTURING
         return generation
     }
@@ -34,8 +38,8 @@ internal class StillExportSession {
         stage = Stage.PICKER
         return true
     }
-    fun documentBytes(): ByteArray? {
-        if(stage != Stage.PICKER) return null
+    fun documentBytes(expectedFormat: StillFormat = StillFormat.PNG): ByteArray? {
+        if(stage != Stage.PICKER || format != expectedFormat) return null
         val bytes=requireNotNull(payload)
         payload=null
         stage=Stage.PUBLISHING
@@ -45,6 +49,7 @@ internal class StillExportSession {
         if(token != generation || stage == Stage.IDLE) return false
         payload=null
         name=""
+        format=StillFormat.PNG
         stage=Stage.IDLE
         return true
     }

@@ -14,10 +14,6 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 
-internal enum class StillFormat(val extension: String, val mimeType: String) {
-    PNG("png","image/png"), JPEG("jpg","image/jpeg")
-}
-
 /** CPU conversion, compression and provider writes run off the native owner thread. */
 internal object StillPng {
     fun encode(size: StillSize, rgba: ByteBuffer, format: StillFormat = StillFormat.PNG): ByteArray {

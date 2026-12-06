@@ -142,7 +142,10 @@
     <string name="video_verifying">Verifying MP4…</string>
     <string name="video_publishing">Saving verified video…</string>
     <string name="video_cancelling">Cancelling safely…</string>
-    <string name="video_frames">%1$d / %2$d frames</string>
+    <plurals name="video_frames">
+        <item quantity="one">%1$d / %2$d frame</item>
+        <item quantity="other">%1$d / %2$d frames</item>
+    </plurals>
     <string name="video_saved">Video saved to Gallery.</string>
     <string name="video_saved_cleanup">Video saved, but temporary file cleanup failed.</string>
     <string name="video_cancelled">Video export cancelled.</string>

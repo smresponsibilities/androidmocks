@@ -39,6 +39,15 @@ class RouteAVideoEncoderTest {
     private fun verify(quality: VideoQuality, framing: VideoFraming) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val plan = plan(quality, framing)
+        // Retain a reason for every rejected advertised codec in instrumentation logs.
+        for (q in VideoQuality.entries) for (f in VideoFraming.entries) {
+            val output=VideoOutput(q,f)
+            val candidates=AvcExportCapabilities.candidates(output) {
+                android.util.Log.i("ProductionVideoCapabilities",it)
+            }
+            android.util.Log.i("ProductionVideoCapabilities",
+                "profile=$q framing=$f admitted=${candidates.joinToString { it.name }}")
+        }
         val stages = mutableListOf<VideoStage>()
         val result = RouteAVideoEncoder.encode(context, plan, null,
             progress = { stages.add(it.stage) })

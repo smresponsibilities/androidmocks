@@ -27,7 +27,7 @@ internal object AvcExportCapabilities {
             if(Build.VERSION.SDK_INT>=29) setInteger(MediaFormat.KEY_MAX_B_FRAMES,0)
         }
     }
-    fun candidates(output: VideoOutput): List<AvcCandidate> {
+    fun candidates(output: VideoOutput, report: ((String) -> Unit)? = null): List<AvcCandidate> {
         val size=output.size
         val format=format(output)
         val result=mutableListOf<AvcCandidate>()
@@ -36,10 +36,24 @@ internal object AvcExportCapabilities {
             val caps=try { info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC) }
                 catch (_: IllegalArgumentException) { continue }
             val video=caps.videoCapabilities ?: continue
-            if(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface !in caps.colorFormats ||
-                size.width%video.widthAlignment!=0 || size.height%video.heightAlignment!=0 ||
-                !video.areSizeAndRateSupported(size.width,size.height,30.0) ||
-                !video.bitrateRange.contains(output.bitRate) || !caps.isFormatSupported(format)) continue
+            // Keep the same ordered predicates. Report the first rejecting predicate
+            // and advertised ranges, without probing unsupported native configurations.
+            val rejected = when {
+                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface !in caps.colorFormats -> "no-surface-input"
+                size.width%video.widthAlignment!=0 || size.height%video.heightAlignment!=0 -> "alignment"
+                !video.areSizeAndRateSupported(size.width,size.height,30.0) -> "size-rate"
+                !video.bitrateRange.contains(output.bitRate) -> "bitrate"
+                !caps.isFormatSupported(format) -> "format-profile-level"
+                else -> null
+            }
+            report?.invoke("codec=${info.name} size=${size.width}x${size.height} " +
+                "bitrate=${output.bitRate} first_rejection=${rejected ?: "none"} " +
+                "widths=${video.supportedWidths} heights=${video.supportedHeights} " +
+                "alignment=${video.widthAlignment}x${video.heightAlignment} " +
+                "bitrates=${video.bitrateRange} rates=${video.supportedFrameRates} " +
+                "profile_levels=${caps.profileLevels.joinToString { "${it.profile}:${it.level}" }} " +
+                "format=$format")
+            if(rejected!=null) continue
             val acceleration=if(Build.VERSION.SDK_INT>=29) when {
                 info.isHardwareAccelerated -> CodecAcceleration.HARDWARE
                 info.isSoftwareOnly -> CodecAcceleration.SOFTWARE

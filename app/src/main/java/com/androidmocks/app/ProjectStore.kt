@@ -128,7 +128,7 @@ internal class ProjectStore(private val context: Context) {
     }
 
     /** Export/decoder owner retains this lease until all file reads have retired. */
-    internal class PinnedRecording(val file: File, val inspection: RecordingImport.Inspection,
+    internal class PinnedRecording(val media: ProjectRecording, val file: File, val inspection: RecordingImport.Inspection,
         private val pin: AutoCloseable) : AutoCloseable {
         override fun close() = pin.close()
     }
@@ -167,7 +167,7 @@ internal class ProjectStore(private val context: Context) {
             val actual=recordingMetadata(media.sha256,file.length(),info)
                 .copy(trimStartUs=media.trimStartUs,trimEndUs=media.trimEndUs)
             require(actual==media) { "Recording metadata mismatch" }
-            PinnedRecording(file,info,pin)
+            PinnedRecording(media,file,info,pin)
         } catch(failure: Throwable) {
             try { pin.close() } catch(cleanup: Exception) { failure.addSuppressed(cleanup) }
             throw failure

@@ -22,6 +22,24 @@ internal class VideoSceneRenderer private constructor(
     private var next = 0L
     private var poisoned = false
 
+    /** Owner-thread replacement. No asynchronous codec-owned buffer escapes.
+     * The static screen hash contract is intentionally not reused for recordings.
+     */
+    fun replaceRecordingScreen(pixels: ScreenPixels) {
+        check(Thread.currentThread()===owner)
+        check(!poisoned && next<plan.frameCount && plan.screenSha256==null)
+        require(pixels.height==1536 && pixels.width==(1536*plan.scene.device.screenAspect).roundToInt())
+        try {
+            checkNotNull(session).setScreen(pixels)
+        } catch(failure: NativeCleanupFailure) {
+            poisoned=true
+            throw failure
+        } catch(failure: Error) {
+            poisoned=true
+            throw failure
+        }
+    }
+
     fun renderFrame(index: Long) {
         check(Thread.currentThread() === owner)
         check(!poisoned && index == next && index < plan.frameCount)

@@ -3,6 +3,9 @@ package com.androidmocks.app
 import android.content.Context
 import android.media.MediaCodec
 import android.os.SystemClock
+import android.os.Build
+import androidx.annotation.RequiresApi
+import com.androidmocks.model.RecordingOutputSchedule
 import android.view.Surface
 import com.androidmocks.model.VideoExportPlan
 import com.androidmocks.model.VideoJobState
@@ -45,9 +48,35 @@ internal object RouteAVideoEncoder {
 
     fun encode(context: Context, plan: VideoExportPlan, screen: FrozenVideoScreen?,
                cancelled: () -> Boolean = { false },
-               progress: (VideoJobState) -> Unit = {}): StagedVideo {
+               progress: (VideoJobState) -> Unit = {}): StagedVideo =
+        encodeInternal(context,plan,screen,null,cancelled,progress)
+
+    /** Caller retains the verified source lease until both decoder and encoder
+     * have retired. On uncertain native ownership the caller must fail fatally,
+     * not close a lease that could still protect active native file reads.
+     */
+    @RequiresApi(29)
+    fun encodeRecording(context: Context, snapshot: RecordingExportPlan,
+                        source: ProjectStore.PinnedRecording,
+                        cancelled: () -> Boolean = { false },
+                        progress: (VideoJobState) -> Unit = {}): StagedVideo {
+        checkActive(cancelled)
+        require(snapshot.media==source.media) { "Pinned recording differs from export snapshot" }
+        val trim=source.inspection.timeline.trim(snapshot.media.trimStartUs,snapshot.media.trimEndUs)
+        require(trim.durationUs==snapshot.video.durationUs)
+        return encodeInternal(context,snapshot.video,null,RecordingInput(snapshot,source),
+            cancelled,progress)
+    }
+
+    private data class RecordingInput(val snapshot: RecordingExportPlan,
+        val source: ProjectStore.PinnedRecording)
+
+    private fun encodeInternal(context: Context, plan: VideoExportPlan, screen: FrozenVideoScreen?,
+                               recording: RecordingInput?, cancelled: () -> Boolean,
+                               progress: (VideoJobState) -> Unit): StagedVideo {
         checkActive(cancelled)
         require(plan.screenSha256 == screen?.sha256)
+        require(recording==null || (screen==null && recording.snapshot.video==plan))
         val candidate = AvcExportCapabilities.candidates(plan.output).firstOrNull()
             ?: error("No advertised AVC encoder for requested output")
         var state = VideoJobState.create(plan.frameCount)
@@ -85,15 +114,41 @@ internal object RouteAVideoEncoder {
                 val render = VideoSceneRenderer.open(context, plan, screen, input).also { renderer = it }
                 state = state.start()
                 progress(state)
-                for (index in 0 until plan.frameCount) {
+                fun activeProducer() {
                     checkActive(cancelled)
                     if (drain.isDone) {
                         awaitDrainResult(drain) // Propagate early consumer failure instead of submitting again.
                         error("AVC drain ended before producer EOS")
                     }
+                }
+                fun submit(index: Long) {
+                    activeProducer()
                     render.renderFrame(index)
                     state = state.submittedFrame(index)
                     progress(state)
+                }
+                if(recording==null) {
+                    for(index in 0 until plan.frameCount) submit(index)
+                } else {
+                    check(Build.VERSION.SDK_INT>=29)
+                    val media=recording.snapshot.media
+                    val trim=recording.source.inspection.timeline.trim(media.trimStartUs,media.trimEndUs)
+                    val schedule=RecordingOutputSchedule(trim,plan.output.rate)
+                    RecordingDecoder.decode(recording.source,cancelled) { frame ->
+                        activeProducer()
+                        val indices=schedule.accept(frame.ptsUs)
+                        if(!indices.isEmpty()) {
+                            val pixels=RecordingScreenPixels.fit(frame,plan.scene.device,
+                                ScreenFit.valueOf(recording.snapshot.screenFit),cancelled)
+                            activeProducer()
+                            // Existing replacement flushes uploads and retires the previous
+                            // texture before return. Reuse it for repeated output samples.
+                            render.replaceRecordingScreen(pixels)
+                            for(index in indices) submit(index)
+                        }
+                    }
+                    schedule.finish()
+                    check(state.submitted==plan.frameCount)
                 }
                 // Clear ownership before close: never retry a failed native teardown.
                 renderer = null

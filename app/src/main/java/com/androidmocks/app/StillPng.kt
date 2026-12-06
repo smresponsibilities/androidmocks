@@ -14,21 +14,31 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 
+internal enum class StillFormat(val extension: String, val mimeType: String) {
+    PNG("png","image/png"), JPEG("jpg","image/jpeg")
+}
+
 /** CPU conversion, compression and provider writes run off the native owner thread. */
 internal object StillPng {
-    fun encode(size: StillSize, rgba: ByteBuffer): ByteArray {
+    fun encode(size: StillSize, rgba: ByteBuffer, format: StillFormat = StillFormat.PNG): ByteArray {
         val bitmap = createBitmap(size.width,size.height,Bitmap.Config.ARGB_8888)
         try {
             val row = IntArray(size.width)
             var visible = false
             for (y in 0 until size.height) {
                 StillPixels.rowToStraightArgb(rgba,size,y,row)
+                if (format == StillFormat.JPEG) {
+                    // JPEG must come from an opaque scene capture, never a hidden black matte.
+                    require(row.all { it ushr 24 == 255 }) { "JPEG requires an opaque background" }
+                }
                 if (row.any { it ushr 24 != 0 }) visible = true
                 bitmap.setPixels(row,0,size.width,0,y,size.width,1)
             }
             check(visible) { "No visible rendered pixels" }
             return ByteArrayOutputStream().use {
-                check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
+                val codec = if (format == StillFormat.PNG) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                val quality = if (format == StillFormat.PNG) 100 else 95
+                check(bitmap.compress(codec,quality,it))
                 it.toByteArray()
             }
         } finally { bitmap.recycle() }
@@ -50,11 +60,12 @@ internal object StillPng {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    fun writeGallery(context: Context, name: String, bytes: ByteArray) {
+    fun writeGallery(context: Context, name: String, bytes: ByteArray, format: StillFormat = StillFormat.PNG) {
+        require(name.endsWith(".${format.extension}",ignoreCase=true))
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME,name)
-            put(MediaStore.Images.Media.MIME_TYPE,"image/png")
+            put(MediaStore.Images.Media.MIME_TYPE,format.mimeType)
             put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/AndroidMocks")
             put(MediaStore.Images.Media.IS_PENDING,1)
         }

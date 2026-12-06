@@ -184,7 +184,42 @@ class StudioIntegrationTest {
         } finally { decoded.recycle() }
     }
 
+
+    private fun verifyOpaqueJpegCodec() {
+        val size = com.androidmocks.model.StillSize(64,32)
+        val rgba = java.nio.ByteBuffer.allocate(size.byteCount)
+        for (y in 0 until size.height) for (x in 0 until size.width) {
+            rgba.put(if (x < 32) 220.toByte() else 30.toByte())
+            rgba.put(if (y < 16) 200.toByte() else 40.toByte())
+            rgba.put(70.toByte()); rgba.put(255.toByte())
+        }
+        rgba.flip()
+        val jpeg = StillPng.encode(size,rgba,StillFormat.JPEG)
+        assertTrue(jpeg.size>4)
+        assertEquals(255,jpeg[0].toInt() and 255)
+        assertEquals(216,jpeg[1].toInt() and 255)
+        assertEquals(255,jpeg[jpeg.lastIndex-1].toInt() and 255)
+        assertEquals(217,jpeg.last().toInt() and 255)
+        val image = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(jpeg,0,jpeg.size))
+        try {
+            assertEquals(size.width,image.width); assertEquals(size.height,image.height)
+            for (x in listOf(8,56)) for (y in listOf(4,28)) {
+                val pixel = image.getPixel(x,y)
+                assertEquals(255,Color.alpha(pixel))
+                assertTrue(kotlin.math.abs(Color.red(pixel)-(if(x<32)220 else 30))<=12)
+                assertTrue(kotlin.math.abs(Color.green(pixel)-(if(y<16)200 else 40))<=12)
+                assertTrue(kotlin.math.abs(Color.blue(pixel)-70)<=12)
+            }
+        } finally { image.recycle() }
+        // A single nonopaque pixel must fail rather than silently flatten.
+        rgba.put(3,254.toByte())
+        assertThrows(IllegalArgumentException::class.java) { StillPng.encode(size,rgba,StillFormat.JPEG) }
+        assertEquals("image/jpeg",StillFormat.JPEG.mimeType)
+        assertEquals("jpg",StillFormat.JPEG.extension)
+    }
+
     @Test fun transparentStillHasAlphaAndPreservesViewport() {
+        verifyOpaqueJpegCodec()
         verifyPngAlphaRamp()
         launchProject().use { scenario ->
             val before = frame(scenario,0)

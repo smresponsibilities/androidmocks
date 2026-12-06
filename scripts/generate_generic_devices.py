@@ -243,6 +243,18 @@ def make_glb(device, segments=12):
         mesh(name,p,n,i,material)
         doc["nodes"].append({"name":name,"mesh":index})
         doc["scenes"][0]["nodes"].append(index)
+    # Separate opt-in front surface: opaque screen remains unchanged. The runtime
+    # hides this entity entirely for OFF, rather than relying on alpha zero.
+    p,n,i,_=screen(device,segments)
+    p=[(x,y,z+.00020) for x,y,z in p]
+    material=len(doc["materials"])
+    doc["materials"].append({"name":"screen-glare","alphaMode":"BLEND",
+        "pbrMetallicRoughness":{"baseColorFactor":[.08,.08,.08,.16],
+                               "metallicFactor":0,"roughnessFactor":.22}})
+    index=len(doc["meshes"])
+    mesh("screen-glare",p,n,i,material)
+    doc["nodes"].append({"name":"screen-glare","mesh":index})
+    doc["scenes"][0]["nodes"].append(index)
     doc["images"].append({"bufferView":view(screen_png()),"mimeType":"image/png"})
     binary.extend(b"\0"*(-len(binary)%4))
     doc["buffers"].append({"byteLength":len(binary)})

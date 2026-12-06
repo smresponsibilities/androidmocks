@@ -378,7 +378,7 @@ class MainActivity : ComponentActivity() {
             } else StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose),
-                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground),
+                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
                 OutputTools(exportBusy,exportMessage,::exportStill),
@@ -521,6 +521,8 @@ class MainActivity : ComponentActivity() {
         dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting)))
     internal fun setContactShadows(enabled: Boolean) =
         dispatch(EditorAction.Edit(editor.scene.copy(contactShadows = enabled)))
+    internal fun selectGlare(glare: StudioGlare) =
+        dispatch(EditorAction.Edit(editor.scene.copy(glare=glare)))
     internal fun selectFocus(focus: StudioFocus) =
         dispatch(EditorAction.Edit(editor.scene.copy(focus = focus)))
     internal fun selectComposition(preset: StudioComposition) =
@@ -636,7 +638,7 @@ private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseF
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit)
 private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val chooseLighting:(StudioLighting)->Unit,
-    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit)
+    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,val chooseGlare:(StudioGlare)->Unit)
 private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
     val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
@@ -705,6 +707,16 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         }
                         Text(stringResource(R.string.studio_contact_shadows_help),style = MaterialTheme.typography.bodySmall)
                         Text(stringResource(R.string.studio_focus),style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.screen_glare),style=MaterialTheme.typography.labelMedium)
+                        val glareLabels=listOf(R.string.focus_off,R.string.focus_subtle,R.string.glare_crisp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            StudioGlare.entries.forEachIndexed { i,mode ->
+                                FilterChip(selected=state.scene.glare==mode,onClick={look.chooseGlare(mode)},
+                                    enabled=!output.exportBusy,modifier=Modifier.heightIn(min=48.dp),
+                                    label={Text(stringResource(glareLabels[i]))})
+                            }
+                        }
+                        Text(stringResource(R.string.glare_note),style=MaterialTheme.typography.bodySmall)
                         val focusLabels = listOf(R.string.focus_off,R.string.focus_subtle,R.string.focus_portrait)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             StudioFocus.entries.forEachIndexed { i, mode ->

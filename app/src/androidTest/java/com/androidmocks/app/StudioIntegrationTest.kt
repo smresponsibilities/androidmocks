@@ -645,6 +645,18 @@ class StudioIntegrationTest {
             scenario.onActivity { it.selectComposition(com.androidmocks.model.StudioComposition.HERO) }
             count=frame(scenario,count)
             captureTurntable(scenario,"phone-hero.png")
+            scenario.onActivity { it.selectGlare(com.androidmocks.model.StudioGlare.SUBTLE) }
+            captureTurntable(scenario,"phone-glare-subtle.png")
+            scenario.onActivity { it.selectGlare(com.androidmocks.model.StudioGlare.CRISP) }
+            captureTurntable(scenario,"phone-glare-crisp.png")
+            scenario.onActivity {
+                assertEquals(com.androidmocks.model.StudioGlare.CRISP,it.activeDocument?.scene?.glare)
+                it.undo()
+                assertEquals(com.androidmocks.model.StudioGlare.SUBTLE,it.activeDocument?.scene?.glare)
+                it.redo()
+                assertEquals(com.androidmocks.model.StudioGlare.CRISP,it.activeDocument?.scene?.glare)
+                it.selectGlare(com.androidmocks.model.StudioGlare.OFF)
+            }
             scenario.onActivity {
                 val scene=com.androidmocks.model.Scene()
                 requireNotNull(it.studioViewport).showStudioScene(scene.copy(studioRig=StudioDevice.PHONE.homeRig().orbit(180.0,0.0)))

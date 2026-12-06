@@ -101,9 +101,9 @@ class GenericDeviceTest(unittest.TestCase):
             doc,binary=unpack(make_glb(d,24))
             meshes={m["name"]:m["primitives"][0] for m in doc["meshes"]}
             lenses=1 if name=="tablet" else 2
-            self.assertEqual(5+2*lenses,len(meshes))
+            self.assertEqual(6+2*lenses,len(meshes))
             for key,p in meshes.items():
-                if key in ("enclosure","screen"):
+                if key in ("enclosure","screen","screen-glare"):
                     continue
                 pos=values(doc,binary,p["attributes"]["POSITION"])
                 norm=values(doc,binary,p["attributes"]["NORMAL"])
@@ -142,6 +142,28 @@ class GenericDeviceTest(unittest.TestCase):
                            for p,q in zip(xyz,xyz[1:]+xyz[:1])]
                     self.assertFalse(min(signs)>1e-12 or max(signs)<-1e-12)
 
+
+    def test_glare_is_separate_bounded_front_surface(self):
+        for d in PRESETS.values():
+            for lod in (4,12,24):
+                doc,binary=unpack(make_glb(d,lod))
+                meshes={m["name"]:m["primitives"][0] for m in doc["meshes"]}
+                original=meshes["screen"]
+                glare=meshes["screen-glare"]
+                material=doc["materials"][glare["material"]]
+                self.assertNotEqual(original["material"],glare["material"])
+                self.assertEqual("BLEND",material["alphaMode"])
+                self.assertNotIn("extensions",material)
+                self.assertGreater(material["pbrMetallicRoughness"]["baseColorFactor"][3],0)
+                self.assertLess(material["pbrMetallicRoughness"]["baseColorFactor"][3],1)
+                p=values(doc,binary,original["attributes"]["POSITION"])
+                q=values(doc,binary,glare["attributes"]["POSITION"])
+                self.assertEqual(len(p),len(q))
+                for (x,y,z),(xx,yy,zz) in zip(p,q):
+                    self.assertEqual((x,y),(xx,yy))
+                    self.assertAlmostEqual(zz-z,.00020,places=7)
+                self.assertEqual(values(doc,binary,original["indices"]),values(doc,binary,glare["indices"]))
+                self.assertTrue(all(k==(0.,0.,1.) for k in values(doc,binary,glare["attributes"]["NORMAL"])))
 
     def test_lod_monotonic(self):
         for d in PRESETS.values():

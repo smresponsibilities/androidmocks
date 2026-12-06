@@ -47,6 +47,7 @@ data class Scene(
     val motion: MotionTimeline? = null,
     val finish: StudioFinish = StudioFinish.TITANIUM,
     val customBackgroundRgb: Int? = null,
+    val glare: StudioGlare = StudioGlare.OFF,
 ) {
     init {
         require(durationUs >= 0)

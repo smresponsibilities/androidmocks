@@ -7,11 +7,11 @@ import org.json.JSONTokener
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-/** Strict schema v1/v2/v3. Android's built-in JSON reader; no external dependencies.
+/** Strict schema v1/v2/v3/v4. Android's built-in JSON reader; no external dependencies.
  * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
  */
 internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
-    const val VERSION = 3
+    const val VERSION = 4
     override fun id(value: ProjectDocument) = value.projectId
     override fun revision(value: ProjectDocument) = value.revision
     override fun media(value: ProjectDocument) = value.mediaHashes
@@ -30,7 +30,7 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             .put("revision",value.revision).put("device",s.device.name)
             .put("canvasWidth",s.canvas.width).put("canvasHeight",s.canvas.height).put("durationUs",s.durationUs)
             .put("rig",rig(requireNotNull(s.studioRig))).put("background",s.background.name)
-            .put("customBackgroundRgb",s.customBackgroundRgb ?: JSONObject.NULL)
+            .put("customBackgroundRgb",s.customBackgroundRgb ?: JSONObject.NULL).put("glare",s.glare.name)
             .put("lighting",s.lighting.name).put("contactShadows",s.contactShadows).put("focus",s.focus.name)
             .put("motion",s.motion?.let { doubles(it.encode()) } ?: JSONObject.NULL)
             .put("finish",s.finish.name).put("motionIndex",value.motionIndex).put("screenMedia",media).put("screenFit",value.screenFit)
@@ -68,7 +68,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
         keys(o, *(when(version) {
             1 -> fields
             2 -> fields + "finish"
-            else -> fields + arrayOf("finish","customBackgroundRgb")
+            3 -> fields + arrayOf("finish","customBackgroundRgb")
+            else -> fields + arrayOf("finish","customBackgroundRgb","glare")
         }))
         val a = array(o,"rig",9)
         require(a.size == 9)
@@ -80,7 +81,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             lighting=StudioLighting.valueOf(string(o,"lighting")),contactShadows=o.get("contactShadows") as? Boolean ?: error("Expected shadows boolean"),
             focus=StudioFocus.valueOf(string(o,"focus")),motion=timeline,
             finish=if(version == 1) StudioFinish.TITANIUM else StudioFinish.valueOf(string(o,"finish")),
-            customBackgroundRgb=if(version<3 || o.isNull("customBackgroundRgb")) null else integer(o,"customBackgroundRgb",0,0xffffff).toInt()).withStudioRig(r)
+            customBackgroundRgb=if(version<3 || o.isNull("customBackgroundRgb")) null else integer(o,"customBackgroundRgb",0,0xffffff).toInt(),
+            glare=if(version<4) StudioGlare.OFF else StudioGlare.valueOf(string(o,"glare"))).withStudioRig(r)
         val m = if (o.isNull("screenMedia")) null else {
             val mo = o.get("screenMedia") as? JSONObject ?: error("Expected media object")
             keys(mo,"sha256","mimeType","width","height","byteSize")

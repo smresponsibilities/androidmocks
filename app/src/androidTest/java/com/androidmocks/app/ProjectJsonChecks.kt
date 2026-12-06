@@ -23,8 +23,15 @@ internal fun checkProjectJson(root: File) {
         val legacy=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",1)
         legacy.remove("finish")
         legacy.remove("customBackgroundRgb")
+        legacy.remove("glare")
         val v2=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",2)
         v2.remove("customBackgroundRgb")
+        v2.remove("glare")
+        val v3=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",3)
+        v3.remove("glare")
+        assertEquals(snapshot,ProjectJson.decode(v3.toString().toByteArray()))
+        val glossy=snapshot.edit(scene=snapshot.scene.copy(glare=StudioGlare.CRISP))
+        assertEquals(glossy,ProjectJson.decode(ProjectJson.encode(glossy)))
         assertEquals(snapshot,ProjectJson.decode(v2.toString().toByteArray()))
         val custom=snapshot.edit(scene=snapshot.scene.copy(background=StudioBackground.CHARCOAL,customBackgroundRgb=0x123456))
         assertEquals(custom,ProjectJson.decode(ProjectJson.encode(custom)))
@@ -39,6 +46,8 @@ internal fun checkProjectJson(root: File) {
         reject { it.put("device","UNKNOWN") }
         reject { it.put("finish","UNKNOWN") }
         reject { it.remove("finish") }
+        reject { it.remove("glare") }
+        reject { it.put("glare","UNKNOWN") }
         reject { it.remove("customBackgroundRgb") }
         reject { it.put("customBackgroundRgb",0x123456) }
         reject { it.put("background","CHARCOAL"); it.put("customBackgroundRgb",-1) }

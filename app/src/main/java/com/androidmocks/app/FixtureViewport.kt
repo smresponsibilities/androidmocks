@@ -135,6 +135,7 @@ internal class FixtureViewport(
             }
             if (previous?.device != value.device && photo != null) prepareScreen()
             if (previous?.device != value.device || previous?.finish != value.finish) current?.finish(value.finish)
+            if (previous?.device != value.device || previous?.glare != value.glare) current?.glare(value.glare)
             if (previous?.background != value.background || previous?.customBackgroundRgb != value.customBackgroundRgb)
                 current?.background(value.background,value.customBackgroundRgb)
             if (previous?.lighting != value.lighting) current?.lighting(value.lighting)
@@ -310,6 +311,7 @@ internal class FixtureViewport(
                         it.contactShadows(scene.contactShadows)
                         it.focus(scene.focus)
                         it.finish(scene.finish)
+                        it.glare(scene.glare)
                         preparedScreen?.let(it::setScreen)
                     }
                     engineOpenCount++
@@ -741,6 +743,11 @@ internal class RenderSession private constructor(private val engine: Engine) {
         world.addEntities(asset.entities)
         if (studioSession) {
             screenOriginal = requireNotNull(engine.renderableManager.getMaterialInstanceAt(screenInstance(),0))
+            // Hide before first render, including device replacement.
+            val manager=engine.renderableManager
+            val instance=manager.getInstance(asset.getEntitiesByName("screen-glare").single())
+            check(instance!=0)
+            manager.setLayerMask(instance,0xff,0)
             configureModelShadows(asset)
         }
     }
@@ -766,7 +773,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
     /** Native filtered self-shadowing only; no invisible floor or fabricated shadow matte. */
     private fun configureModelShadows(asset: FilamentAsset) {
         val manager = engine.renderableManager
-        val screens = asset.getEntitiesByName("screen").toSet()
+        val screens = (asset.getEntitiesByName("screen").toList()+asset.getEntitiesByName("screen-glare").toList()).toSet()
         for (entity in asset.renderableEntities) {
             val instance = manager.getInstance(entity)
             val enabled = contactShadowsEnabled && entity !in screens
@@ -877,6 +884,24 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val b = value.rearLinear()
         rail.setParameter("baseColorFactor",a[0],a[1],a[2],1f)
         rear.setParameter("baseColorFactor",b[0],b[1],b[2],1f)
+    }
+
+    fun glare(mode: com.androidmocks.model.StudioGlare) {
+        lifetime.requireReady()
+        check(studioSession)
+        val manager=engine.renderableManager
+        val entity=requireNotNull(model).getEntitiesByName("screen-glare").single()
+        val instance=manager.getInstance(entity)
+        check(instance!=0)
+        if (!mode.visible) {
+            manager.setLayerMask(instance,0xff,0)
+            return
+        }
+        val material=requireNotNull(manager.getMaterialInstanceAt(instance,0))
+        check(material.material.hasParameter("baseColorFactor") && material.material.hasParameter("roughnessFactor"))
+        material.setParameter("baseColorFactor",.08f,.08f,.08f,mode.alpha)
+        material.setParameter("roughnessFactor",mode.roughness)
+        manager.setLayerMask(instance,0xff,1)
     }
 
     fun focus(mode: StudioFocus) {

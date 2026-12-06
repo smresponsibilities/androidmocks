@@ -132,4 +132,19 @@
     <string name="screen_glare">Screen glare</string>
     <string name="glare_crisp">Crisp</string>
     <string name="glare_note">Artistic screen reflections. Off preserves the original screen appearance.</string>
+    <string name="video_export">Export video</string>
+    <string name="video_description">Silent, opaque MP4 · 30 fps. Uses the selected output aspect and authored camera poses.</string>
+    <string name="video_hd">HD · 720p</string>
+    <string name="video_fhd">Full HD · 1080p</string>
+    <string name="video_save_gallery">Save MP4 to Gallery</string>
+    <string name="video_preparing">Preparing video…</string>
+    <string name="video_encoding">Encoding frames…</string>
+    <string name="video_verifying">Verifying MP4…</string>
+    <string name="video_publishing">Saving verified video…</string>
+    <string name="video_cancelling">Cancelling safely…</string>
+    <string name="video_frames">%1$d / %2$d frames</string>
+    <string name="video_saved">Video saved to Gallery.</string>
+    <string name="video_saved_cleanup">Video saved, but temporary file cleanup failed.</string>
+    <string name="video_cancelled">Video export cancelled.</string>
+    <string name="video_failed">Video export failed. Check device support and available storage.</string>
 </resources>

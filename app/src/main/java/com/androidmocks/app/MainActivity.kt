@@ -236,10 +236,12 @@ class MainActivity : ComponentActivity() {
             dismissButton={TextButton(onClick={projectDelete=null}){Text(stringResource(android.R.string.cancel))}}) }
     }
 
+    private data class RetainedExports(val still: StillExportRetainer,val video: VideoExportRetainer)
     private var exportHolder = StillExportRetainer()
+    private var videoHolder = VideoExportRetainer()
     private val exportHandler = Handler(Looper.getMainLooper())
     private var resumed = false
-    private val exportBusy: Boolean get() { exportHolder.revision; return exportHolder.session.stage != StillExportSession.Stage.IDLE }
+    private val exportBusy: Boolean get() { exportHolder.revision; return exportHolder.session.stage != StillExportSession.Stage.IDLE || videoHolder.busy }
     private val exportMessage: Int get() = exportHolder.message
     private val savePngDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.PNG.mimeType)) { uri ->
         onStillDocument(StillFormat.PNG,uri)
@@ -311,7 +313,20 @@ class MainActivity : ComponentActivity() {
         if(!accepted) holder.finish(token,R.string.still_error)
     }
 
-    private fun pickPhoto() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    private fun exportVideo(output: VideoOutput) {
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q || document==null || missingMedia || importing ||
+            projectLoading || exportBusy || editor.activeGestureId!=null || (editor.scene.motion?.durationUs ?: 0L)<=0L) return
+        val view=studioViewport ?: return
+        if(status!=R.string.fixture_ready || view.screenPreparationPending || view.screenPreparationFailed) return
+        val pixels=view.videoScreenPixels()
+        if(hasPhoto != (pixels!=null)) return
+        pauseMotion()
+        videoHolder.start(applicationContext,editor.scene,output,pixels)
+    }
+
+    private fun pickPhoto() {
+        if(!exportBusy) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     internal fun changeFit(mode: ScreenFit) {
         screenFit = mode
         studioViewport?.changeScreenFit(mode)
@@ -345,8 +360,8 @@ class MainActivity : ComponentActivity() {
         val explicit = if(debug) intent.getStringExtra("studio_test_project") else null
         testProject = explicit != null
         @Suppress("DEPRECATION")
-        val retained = lastCustomNonConfigurationInstance as? StillExportRetainer
-        if(retained!=null) { exportHolder.dispose(); exportHolder=retained }
+        val retained = lastCustomNonConfigurationInstance as? RetainedExports
+        if(retained!=null) { exportHolder.dispose(); videoHolder.dispose(); exportHolder=retained.still; videoHolder=retained.video }
         // The persisted selection is authoritative for real projects, including a rotation during a switch.
         val restored = if(testProject) savedInstanceState?.getString("studio.projectId") ?: explicit else null
         if(restored!=null) { projectId=restored; openProject() }
@@ -365,6 +380,7 @@ class MainActivity : ComponentActivity() {
         setContent { StudioTheme {
             LaunchedEffect(exportHolder.revision) { launchReadyExport() }
             ProjectDialogs()
+            VideoExportStatus(videoHolder)
             if (projectLoading || projectOpenFailed) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
@@ -381,7 +397,7 @@ class MainActivity : ComponentActivity() {
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
-                OutputTools(exportBusy,exportMessage,::exportStill),
+                OutputTools(exportBusy,exportMessage,::exportStill,::exportVideo),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } }
     }
 
@@ -404,6 +420,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun dispatch(action: EditorAction) {
+        if(videoHolder.busy && action !is EditorAction.CancelGesture) return
         pauseMotion()
         motionPreviewUs = null
         val previous = editor.scene
@@ -548,7 +565,7 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onRetainCustomNonConfigurationInstance(): Any = exportHolder
+    override fun onRetainCustomNonConfigurationInstance(): Any = RetainedExports(exportHolder,videoHolder)
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
     override fun onPause() { resumed=false; super.onPause() }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
@@ -562,7 +579,7 @@ class MainActivity : ComponentActivity() {
         // Native readback belongs to the old viewport; encoded data and publication do not.
         if(exportHolder.session.cancelCapture()) { exportHolder.message=R.string.still_error; exportHolder.changed() }
         // Do not remove holder-owned completion callbacks; they target only the retained state.
-        if(!isChangingConfigurations) exportHolder.dispose()
+        if(!isChangingConfigurations) { exportHolder.dispose(); videoHolder.dispose() }
         studioViewport?.dispose(); studioViewport = null
         super.onDestroy()
     }
@@ -644,7 +661,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,
-    val exportStill:(Boolean,Boolean,StillAspect,Int,StillFormat)->Unit)
+    val exportStill:(Boolean,Boolean,StillAspect,Int,StillFormat)->Unit,val exportVideo:(VideoOutput)->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
@@ -659,6 +676,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     val aspect = StillAspect.valueOf(aspectName)
     var longEdge by rememberSaveable { mutableIntStateOf(1440) }
     var showExport by rememberSaveable { mutableStateOf(false) }
+    var showVideo by rememberSaveable { mutableStateOf(false) }
     StudioChrome(tab, { tab=it }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,{showExport=true},viewport,longEdge,
         project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave) {
@@ -747,10 +765,21 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             transparent=false; look.choosePalette(it)
                         }
                     }
-                    else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
+                    else -> {
+                        if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q && (state.scene.motion?.durationUs ?: 0L)>0L) {
+                            Button(onClick={showVideo=true},enabled=!output.exportBusy && !device.importing &&
+                                !device.photoError && !project.missingMedia && state.activeGestureId==null && status==R.string.fixture_ready,
+                                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {Text(stringResource(R.string.video_export))}
+                        }
+                        VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
                         !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
                         motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose)
+                    }
             }
+    }
+    if(showVideo && !output.exportBusy) VideoExportOptions({showVideo=false}) { selected ->
+        showVideo=false
+        output.exportVideo(selected)
     }
     if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,
         {aspectName=it.name},{longEdge=it},{transparent=it},

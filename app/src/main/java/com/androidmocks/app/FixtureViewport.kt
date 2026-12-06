@@ -61,6 +61,15 @@ internal class FixtureViewport(
     private val screenGeneration = java.util.concurrent.atomic.AtomicLong()
     private val screenHandler = Handler(Looper.getMainLooper())
     private var preparedScreen: ScreenPixels? = null
+    /** Prepared buffers are never modified after creation. Hold a read-only
+     * duplicate across editor replacement; copy/hash on the export worker.
+     */
+    internal fun videoScreenPixels(): ScreenPixels? {
+        check(Looper.myLooper()==Looper.getMainLooper())
+        check(!screenPreparationPending && !screenPreparationFailed)
+        return preparedScreen?.let { ScreenPixels(it.width,it.height,it.rgba.asReadOnlyBuffer()) }
+    }
+
     internal var screenPreparationPending = false
         private set
     internal var screenPreparationFailed = false

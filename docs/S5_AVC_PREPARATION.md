@@ -22,3 +22,7 @@ https://developer.android.com/reference/android/media/MediaMuxer .
 Pending: full producer/session lifecycle, stage cleanup, snapshot and screen
 ownership, real HD/FHD native runs, user-facing progress/cancellation and Android
 provider publication verification. The detached candidate has not run target CI.
+
+## Isolated video scene snapshot
+
+The detached candidate adds FrozenVideoScreen (private bounded byte copy, SHA256, fresh direct upload buffer) and VideoSceneRenderer. Exact plan hash and fitted device dimensions must match before opening Filament. The renderer owns a new owner-thread session and uses packaged high-LOD model and reflection probe, authored background/palette, lighting, contact shadows, focus, finish, glare and imported screen. Shares the exact Route A submit path with the old diagnostic probe, preserves +1us origin and rejects skipped submissions. Explicit output-aspect vertical FOV is the initial video framing contract; current still-crop parity not claimed. No Activity or editor native handle retained. NativeCleanupFailure/Error must escape, not trigger speculative teardown. Caller still needs codec lifecycle, stage cleanup, full native regression, verified publication and UI. Three pure snapshot test methods are added; no Android target compilation or native execution yet.

@@ -972,11 +972,15 @@ internal class RenderSession private constructor(private val engine: Engine) {
         return true
     }
 
-    /** Diagnostic only: an isolated session bound to a codec surface, never the live editor.
+    /** The diagnostic and isolated export session share this exact submission path. */
+    internal fun renderEncoderProbe(rig: CameraRig,width: Int,height: Int,ptsNs: Long): Boolean =
+        renderEncoderFrame(rig,width,height,ptsNs)
+
+    /** Isolated session bound to a codec surface, never the live editor.
      * Caller drains codec concurrently and supplies explicit nonzero presentation timestamps.
      * False beginFrame is not retried or counted as an encoded frame.
      */
-    internal fun renderEncoderProbe(rig: CameraRig,width: Int,height: Int,ptsNs: Long): Boolean {
+    internal fun renderEncoderFrame(rig: CameraRig,width: Int,height: Int,ptsNs: Long): Boolean {
         lifetime.requireReady()
         require(ptsNs>0 && width>0 && height>0)
         val target=requireNotNull(binding.current)

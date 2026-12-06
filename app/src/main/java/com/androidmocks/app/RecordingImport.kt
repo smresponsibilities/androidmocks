@@ -1,0 +1,87 @@
+package com.androidmocks.app
+
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import com.androidmocks.model.RecordingTimeline
+import java.io.File
+import java.io.InterruptedIOException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+
+/** Worker-only metadata admission on an exclusively owned private file.
+ * Does not certify decoding, color conversion, rotation, frame identity or
+ * container edit-list semantics. No provider URI or native handle is retained.
+ */
+internal object RecordingImport {
+    const val MAX_BYTES = 200L*1024*1024
+    private const val MAX_EDGE = 4096
+    private const val MAX_PIXELS = 8_388_608L
+    data class Inspection(
+        val trackIndex: Int,
+        val width: Int,
+        val height: Int,
+        val rotation: Int,
+        val colorTransfer: Int?,
+        val timeline: RecordingTimeline,
+    )
+
+    fun inspect(file: File, cancelled: () -> Boolean = { false }): Inspection {
+        require(Files.isRegularFile(file.toPath(),NOFOLLOW_LINKS))
+        require(file.length() in 1..MAX_BYTES)
+        active(cancelled)
+        val extractor=MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            require(extractor.trackCount in 1..16)
+            val tracks=(0 until extractor.trackCount).filter {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/")==true
+            }
+            require(tracks.size==1) { "Exactly one video track required" }
+            val track=tracks.single()
+            val format=extractor.getTrackFormat(track)
+            require(format.getString(MediaFormat.KEY_MIME)==MediaFormat.MIMETYPE_VIDEO_AVC) {
+                "Initial recording input supports AVC only"
+            }
+            val width=format.getInteger(MediaFormat.KEY_WIDTH)
+            val height=format.getInteger(MediaFormat.KEY_HEIGHT)
+            require(width in 1..MAX_EDGE && height in 1..MAX_EDGE && width.toLong()*height<=MAX_PIXELS)
+            val rotation=if(format.containsKey(MediaFormat.KEY_ROTATION))
+                format.getInteger(MediaFormat.KEY_ROTATION) else 0
+            require(rotation in setOf(0,90,180,270))
+            val transfer=if(format.containsKey(MediaFormat.KEY_COLOR_TRANSFER))
+                format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null
+            require(transfer==null || transfer==0 || transfer==MediaFormat.COLOR_TRANSFER_SDR_VIDEO) {
+                "Non-SDR transfer unsupported"
+            }
+            require(!format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO)) { "HDR input unsupported" }
+            require(!format.containsKey(MediaFormat.KEY_COLOR_STANDARD) ||
+                format.getInteger(MediaFormat.KEY_COLOR_STANDARD)!=MediaFormat.COLOR_STANDARD_BT2020)
+            val duration=format.getLong(MediaFormat.KEY_DURATION)
+            require(duration in 1..RecordingTimeline.MAX_DURATION_US)
+            extractor.selectTrack(track)
+            val times=LongArray(RecordingTimeline.MAX_SAMPLES)
+            var count=0
+            while(extractor.sampleTrackIndex>=0) {
+                active(cancelled)
+                check(extractor.sampleTrackIndex==track)
+                require(count<times.size) { "Recording exceeds sample limit" }
+                val flags=extractor.sampleFlags
+                require(flags and (MediaExtractor.SAMPLE_FLAG_ENCRYPTED or
+                    MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME)==0)
+                if(count==0) require(flags and MediaExtractor.SAMPLE_FLAG_SYNC!=0) {
+                    "First sample must be independently decodable"
+                }
+                times[count++]=extractor.sampleTime
+                extractor.advance()
+            }
+            active(cancelled)
+            val timeline=RecordingTimeline.fromSamples(times.copyOf(count),duration)
+            return Inspection(track,width,height,rotation,transfer,timeline)
+        } finally { extractor.release() }
+    }
+
+    private fun active(cancelled: () -> Boolean) {
+        if(cancelled() || Thread.currentThread().isInterrupted)
+            throw InterruptedIOException("Recording inspection cancelled")
+    }
+}

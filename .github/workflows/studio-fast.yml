@@ -9,6 +9,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    outputs:
+      artifact_id: ${{ steps.publish.outputs.artifact-id }}
+      artifact_digest: ${{ steps.publish.outputs.artifact-digest }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -143,6 +146,7 @@ jobs:
           git rev-parse HEAD > evidence/source-commit.txt
           sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk app/build/outputs/apk/release/app-release-unsigned.apk > evidence/apk-SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: publish
         if: always()
         with:
           name: studio-fast-evidence
@@ -155,3 +159,13 @@ jobs:
             app/build/test-results/testDebugUnitTest/
           if-no-files-found: error
           retention-days: 7
+  candidate-native:
+    if: github.ref == 'refs/heads/feat/studio-s4-validation'
+    needs: build
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/android.yml
+    with:
+      fast_artifact_id: ${{ needs.build.outputs.artifact_id }}
+      fast_artifact_digest: ${{ needs.build.outputs.artifact_digest }}

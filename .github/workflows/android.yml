@@ -1,6 +1,14 @@
 name: Studio full emulator release gate
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      fast_artifact_id:
+        required: true
+        type: string
+      fast_artifact_digest:
+        required: true
+        type: string
   pull_request:
     types: [ready_for_review]
     branches: [main]
@@ -8,11 +16,11 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: android-${{ github.ref }}
+  group: ${{ github.event_name == 'push' && format('android-native-{0}', github.ref) || format('android-{0}', github.ref) }}
   cancel-in-progress: true
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feat/studio-integration'
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feat/studio-integration' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/studio-s4-validation')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -45,15 +53,31 @@ jobs:
       - name: Fetch exact successful fast-build APKs
         env:
           GH_TOKEN: ${{ github.token }}
+          FAST_ARTIFACT_ID: ${{ inputs.fast_artifact_id }}
+          FAST_ARTIFACT_DIGEST: ${{ inputs.fast_artifact_digest }}
         run: |
           set -euo pipefail
           mkdir -p evidence
           sha="$(git rev-parse HEAD)"
-          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs" -f head_sha="$sha" -f event=push -f status=success -f per_page=50 > "$RUNNER_TEMP/fast-runs.json"
-          run="$(jq -er --arg sha "$sha" '[.workflow_runs[] | select(.name=="Studio fast build" and .head_sha==$sha and .head_branch=="feat/studio-integration" and .conclusion=="success")] | first | .id' "$RUNNER_TEMP/fast-runs.json")"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" > "$RUNNER_TEMP/fast-artifacts.json"
-          id="$(jq -er '[.artifacts[] | select(.name=="studio-fast-evidence" and .expired==false)] | if length==1 then .[0].id else error("Missing unique build artifact") end' "$RUNNER_TEMP/fast-artifacts.json")"
-          digest="$(jq -er --argjson id "$id" '.artifacts[] | select(.id==$id) | .digest | select(test("^sha256:[0-9a-f]{64}$")) | sub("^sha256:";"")' "$RUNNER_TEMP/fast-artifacts.json")"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # The caller depends on the successful build job; use its uploaded
+            # artifact, not a completed workflow search (this run is still active).
+            [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/feat/studio-s4-validation ]]
+            [[ "$sha" == "$GITHUB_SHA" && "$FAST_ARTIFACT_ID" =~ ^[0-9]+$ ]]
+            run="$GITHUB_RUN_ID"
+            id="$FAST_ARTIFACT_ID"
+            digest="${FAST_ARTIFACT_DIGEST#sha256:}"
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > "$RUNNER_TEMP/fast-artifact.json"
+            jq -e --argjson id "$id" --argjson run "$run" --arg sha "$sha" --arg digest "sha256:$digest" \
+              '.id==$id and .name=="studio-fast-evidence" and .expired==false and .digest==$digest and .workflow_run.id==$run and .workflow_run.head_sha==$sha and .workflow_run.head_branch=="feat/studio-s4-validation"' "$RUNNER_TEMP/fast-artifact.json"
+          else
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs" -f head_sha="$sha" -f event=push -f status=success -f per_page=50 > "$RUNNER_TEMP/fast-runs.json"
+            run="$(jq -er --arg sha "$sha" '[.workflow_runs[] | select(.name=="Studio fast build" and .head_sha==$sha and .head_branch=="feat/studio-integration" and .conclusion=="success")] | first | .id' "$RUNNER_TEMP/fast-runs.json")"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" > "$RUNNER_TEMP/fast-artifacts.json"
+            id="$(jq -er '[.artifacts[] | select(.name=="studio-fast-evidence" and .expired==false)] | if length==1 then .[0].id else error("Missing unique build artifact") end' "$RUNNER_TEMP/fast-artifacts.json")"
+            digest="$(jq -er --argjson id "$id" '.artifacts[] | select(.id==$id) | .digest | select(test("^sha256:[0-9a-f]{64}$")) | sub("^sha256:";"")' "$RUNNER_TEMP/fast-artifacts.json")"
+          fi
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/studio-fast.zip"
           printf '%s  %s\n' "$digest" "$RUNNER_TEMP/studio-fast.zip" | sha256sum -c -
           python3 -m scripts.extract_studio_build "$RUNNER_TEMP/studio-fast.zip" "$sha"

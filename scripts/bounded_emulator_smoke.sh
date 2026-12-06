@@ -181,10 +181,17 @@ for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png ph
     studio_failed=1
   fi
 done
+# Failure-only evidence is optional when the journey passes. Preserve both invocations.
+for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-match.png; do
+  if adb_cmd shell run-as com.androidmocks.app test -s "cache/studio-visual/$name"; then
+    adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/$name"
+  fi
+done
 # Reuse the same bounded consumer journey at 200% font scale, preserving normal captures.
 original_font_scale=$(adb_cmd shell settings get system font_scale | tr -d '\r')
 font_rc=0
 adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell run-as com.androidmocks.app rm -rf cache/studio-visual
 adb_cmd shell settings put system font_scale 2.0 || studio_failed=1
 timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
   -e studio_font200 true -e class 'com.androidmocks.app.StudioIntegrationTest#launchSwitchZoomUndoWithoutRecreatingEngine' \
@@ -202,6 +209,12 @@ for name in phone-editor.png tablet-landscape.png; do
   if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/font200-$name" ||
      ! test -s "$out/studio-visual/font200-$name"; then
     studio_failed=1
+  fi
+done
+# Failure-only evidence is optional when the journey passes. Preserve both invocations.
+for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-match.png; do
+  if adb_cmd shell run-as com.androidmocks.app test -s "cache/studio-visual/$name"; then
+    adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/font200-$name"
   fi
 done
 adb_cmd logcat -b crash -d -v brief > "$out/studio-crashes.txt"

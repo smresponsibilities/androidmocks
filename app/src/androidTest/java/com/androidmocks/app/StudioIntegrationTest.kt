@@ -575,7 +575,7 @@ class StudioIntegrationTest {
      * containing the actual toolbar and no sheet aspect label is the completion condition.
      * Do not use waitForIdleSync alone: it does not wait for Compose frame animations.
      */
-    private fun dismissStudioExport() {
+    private fun dismissStudioExport(attempt: String) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=instrumentation.uiAutomation
         val sheetLabel=instrumentation.targetContext.getString(R.string.still_aspect)
@@ -584,6 +584,8 @@ class StudioIntegrationTest {
         instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         val deadline=SystemClock.elapsedRealtime()+8_000L
         var stableSince=0L
+        val trace=StringBuilder()
+        val started=SystemClock.elapsedRealtime()
         while(SystemClock.elapsedRealtime()<deadline) {
             instrumentation.waitForIdleSync()
             val root=automation.rootInActiveWindow?.takeIf { it.packageName?.toString()==packageName }
@@ -601,13 +603,30 @@ class StudioIntegrationTest {
                 for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
             }
             val now=SystemClock.elapsedRealtime()
+            trace.appendLine("elapsed=${now-started} root=${root?.className} window=${root?.windowId} sheet=$sheet pose=$pose visited=$visited")
             if(pose && !sheet) {
                 if(stableSince==0L) stableSince=now
                 if(now-stableSince>=250L) return
             } else stableSince=0L
             SystemClock.sleep(100)
         }
-        throw AssertionError("Export sheet did not finish dismissing to the editor")
+        // Failure-only evidence; do not retry Back, change observer flags or waive the assertion.
+        runCatching {
+            val folder=java.io.File(instrumentation.targetContext.cacheDir,"studio-visual").apply { mkdirs() }
+            val nodes=StringBuilder()
+            val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+            automation.rootInActiveWindow?.let(queue::add)
+            var visited=0
+            while(queue.isNotEmpty() && visited++<512) {
+                val node=queue.removeFirst()
+                val bounds=android.graphics.Rect().also { node.getBoundsInScreen(it) }
+                nodes.appendLine("window=${node.windowId} class=${node.className} text=${node.text} desc=${node.contentDescription} visible=${node.isVisibleToUser} clickable=${node.isClickable} bounds=$bounds")
+                for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+            }
+            java.io.File(folder,"dismiss-$attempt.txt").writeText(trace.toString()+nodes.toString())
+            captureStudioEvidence("dismiss-$attempt.png")
+        }.onFailure { android.util.Log.w("StudioIntegrationTest","Dismissal evidence unavailable",it) }
+        throw AssertionError("Export sheet did not finish dismissing to the editor: $attempt\n$trace")
     }
 
     private fun studioBounds(scenario:ActivityScenario<MainActivity>): List<Int> {
@@ -633,12 +652,12 @@ class StudioIntegrationTest {
             assertEquals("Tab must not resize canvas",initialBounds,studioBounds(scenario))
             clickStudioText(R.string.studio_export)
             clickStudioText(R.string.ratio_square)
-            dismissStudioExport()
+            dismissStudioExport("square")
             assertEquals("Aspect must not resize canvas",initialBounds,studioBounds(scenario))
             captureStudioEvidence("crop-square.png")
             clickStudioText(R.string.studio_export)
             clickStudioText(R.string.still_match)
-            dismissStudioExport()
+            dismissStudioExport("match")
             clickStudioText(R.string.studio_device)
             assertEquals("Returning to device must not resize canvas",initialBounds,studioBounds(scenario))
             captureTurntable(scenario,"phone-front.png")

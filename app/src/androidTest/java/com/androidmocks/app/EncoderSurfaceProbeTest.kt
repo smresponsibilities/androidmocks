@@ -4,14 +4,12 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.os.Build
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.androidmocks.model.CameraRig
 import com.androidmocks.model.VideoRate
-import com.androidmocks.model.VideoSampleOrder
 import com.google.android.filament.Filament
 import com.google.android.filament.gltfio.Gltfio
 import org.junit.Assert.*
@@ -79,56 +77,13 @@ class EncoderSurfaceProbeTest {
             codec.start()
             codecStarted=true
             val drain=worker.submit<Long> {
-                val order=VideoSampleOrder(duration,rate,originUs)
-                val muxer=MediaMuxer(output.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                var muxStarted=false
-                var track=-1
-                try {
-                    val info=MediaCodec.BufferInfo()
-                    val deadline=System.nanoTime()+45_000_000_000L
-                    trace.bufferedWriter().use { log ->
-                        log.write("frame,codec_pts_us\n")
-                        while (true) {
-                            check(System.nanoTime()<deadline) { "Encoder output timed out" }
-                            val i=codec.dequeueOutputBuffer(info,10_000)
-                            when {
-                                i==MediaCodec.INFO_TRY_AGAIN_LATER -> continue
-                                i==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                                    check(!muxStarted)
-                                    track=muxer.addTrack(codec.outputFormat)
-                                    muxer.start()
-                                    muxStarted=true
-                                }
-                                i>=0 -> {
-                                    val eos=(info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0
-                                    try {
-                                        if(info.size>0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0) {
-                                            check(muxStarted)
-                                            log.write("${order.count},${info.presentationTimeUs}\n")
-                                            log.flush()
-                                            order.accept(info.presentationTimeUs)
-                                            val bytes=requireNotNull(codec.getOutputBuffer(i))
-                                            bytes.position(info.offset)
-                                            bytes.limit(info.offset+info.size)
-                                            // Explicit known origin, never infer from observed first sample.
-                                            val adjusted=MediaCodec.BufferInfo().apply {
-                                                set(info.offset,info.size,info.presentationTimeUs-originUs,info.flags)
-                                            }
-                                            muxer.writeSampleData(track,bytes,adjusted)
-                                        }
-                                    } finally { codec.releaseOutputBuffer(i,false) }
-                                    if(eos) break
-                                }
-                            }
-                        }
-                    }
-                    order.finish()
-                    check(muxStarted)
-                    muxer.stop()
-                    muxStarted=false
-                    order.count
-                } finally {
-                    try { if(muxStarted) muxer.stop() } finally { muxer.release() }
+                trace.bufferedWriter().use { log ->
+                    log.write("frame,codec_pts_us\n")
+                    AvcMuxDrain.drain(codec,output,width,height,rate,duration,originUs,45_000L,
+                        sampleWritten={ index,pts ->
+                            log.write("$index,$pts\n")
+                            log.flush()
+                        })
                 }
             }
             // Filament session is owned by this instrumentation thread for its entire lifetime.

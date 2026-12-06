@@ -3,6 +3,7 @@ package com.androidmocks.app
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import com.androidmocks.model.ScreenshotPalette
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Callable
@@ -27,6 +28,7 @@ internal class ProjectStore(private val context: Context) {
 
     /** A preview bitmap belongs to the caller after takeBitmap; the media pin stays until close. */
     internal class ImportedPhoto(val media: ProjectMedia, bitmap: Bitmap, private val pin: AutoCloseable): AutoCloseable {
+        val palette: List<Int> = photoPalette(bitmap)
         private var preview: Bitmap? = bitmap
         private var closed = false
         @Synchronized fun takeBitmap(): Bitmap {
@@ -46,7 +48,9 @@ internal class ProjectStore(private val context: Context) {
         storage.load(id)
     })
     internal class OpenProject(val document: ProjectDocument, val recovered: Boolean,
-        val bitmap: Bitmap?, val missingMedia: Boolean)
+        val bitmap: Bitmap?, val missingMedia: Boolean) {
+        val palette: List<Int> = bitmap?.let(::photoPalette).orEmpty()
+    }
 
     fun selectedId(): Future<String> = io.submit(Callable { storage.selectedId() })
     fun listIds(): Future<List<String>> = io.submit(Callable { storage.listIds() })
@@ -146,3 +150,8 @@ internal class ProjectStore(private val context: Context) {
         }
     }
 }
+
+/** Called on project I/O before transferring the decoded bitmap. Optional analysis never owns it. */
+private fun photoPalette(bitmap: Bitmap): List<Int> =
+    try { ScreenshotPalette.extract(bitmap.width,bitmap.height,bitmap::getPixel) }
+    catch (_: RuntimeException) { emptyList() }

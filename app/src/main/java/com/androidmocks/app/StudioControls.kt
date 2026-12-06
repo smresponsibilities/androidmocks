@@ -58,7 +58,7 @@ import kotlin.math.roundToInt
     }
 }
 
-@Composable internal fun BackdropCards(selected:StudioBackground,transparent:Boolean,labels:List<Int>,clear:()->Unit,choose:(StudioBackground)->Unit) {
+@Composable internal fun BackdropCards(selected:StudioBackground,transparent:Boolean,labels:List<Int>,clear:()->Unit,choose:(StudioBackground)->Unit,customRgb:Int?=null) {
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         FilterChip(transparent,onClick=clear,modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_transparent))},leadingIcon={
             Canvas(Modifier.size(22.dp)) {
@@ -68,7 +68,7 @@ import kotlin.math.roundToInt
         })
         StudioBackground.entries.forEachIndexed { i,bg ->
             val tint=Color(bg.red,bg.green,bg.blue)
-            FilterChip(!transparent && selected==bg,onClick={choose(bg)},modifier=Modifier.heightIn(min=48.dp),
+            FilterChip(!transparent && customRgb==null && selected==bg,onClick={choose(bg)},modifier=Modifier.heightIn(min=48.dp),
                 label={Text(stringResource(labels[i]))},leadingIcon={
                     if(bg.gradient) Box(Modifier.size(26.dp).background(Brush.verticalGradient(listOf(tint,StudioSurround)),CircleShape))
                     else Box(Modifier.size(26.dp).background(tint,CircleShape))
@@ -103,4 +103,19 @@ import kotlin.math.roundToInt
             confirmButton={TextButton(onClick={parsed?.let { apply(axis,it);numeric=null }},enabled=parsed!=null){Text(stringResource(android.R.string.ok))}},
             dismissButton={TextButton(onClick={numeric=null}){Text(stringResource(android.R.string.cancel))}})
     }
+}
+
+@Composable internal fun PaletteCards(palette:List<Int>,selected:Int?,transparent:Boolean,enabled:Boolean,choose:(Int)->Unit) {
+    if(palette.isEmpty() && selected==null) return
+    Text(stringResource(R.string.photo_palette),style=MaterialTheme.typography.labelMedium)
+    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        val colors=(palette+listOfNotNull(selected)).distinct()
+        for(rgb in colors) {
+            val hex="#"+rgb.toString(16).padStart(6,'0').uppercase(java.util.Locale.ROOT)
+            FilterChip(selected=!transparent && selected==rgb,enabled=enabled && rgb in palette,
+                onClick={choose(rgb)},modifier=Modifier.heightIn(min=48.dp),
+                label={Text(hex)},leadingIcon={Box(Modifier.size(24.dp).background(Color(rgb or 0xff000000.toInt()),CircleShape))})
+        }
+    }
+    Text(stringResource(R.string.photo_palette_note),style=MaterialTheme.typography.bodySmall,color=StudioMuted)
 }

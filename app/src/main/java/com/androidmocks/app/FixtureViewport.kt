@@ -135,7 +135,8 @@ internal class FixtureViewport(
             }
             if (previous?.device != value.device && photo != null) prepareScreen()
             if (previous?.device != value.device || previous?.finish != value.finish) current?.finish(value.finish)
-            if (previous?.background != value.background) current?.background(value.background)
+            if (previous?.background != value.background || previous?.customBackgroundRgb != value.customBackgroundRgb)
+                current?.background(value.background,value.customBackgroundRgb)
             if (previous?.lighting != value.lighting) current?.lighting(value.lighting)
             if (previous?.contactShadows != value.contactShadows) current?.contactShadows(value.contactShadows)
             if (previous?.focus != value.focus) current?.focus(value.focus)
@@ -304,7 +305,7 @@ internal class FixtureViewport(
                     loadedDevice = editing?.device
                     editing?.let { scene ->
                         it.studioDevice = scene.device
-                        it.background(scene.background)
+                        it.background(scene.background,scene.customBackgroundRgb)
                         it.lighting(scene.lighting)
                         it.contactShadows(scene.contactShadows)
                         it.focus(scene.focus)
@@ -827,9 +828,14 @@ internal class RenderSession private constructor(private val engine: Engine) {
         }
     }
 
-    fun background(color: StudioBackground) {
+    fun background(color: StudioBackground, customRgb: Int? = null) {
         lifetime.requireReady()
-        sky?.setColor(color.red, color.green, color.blue, 1f)
+        val custom = customRgb
+        if(custom==null) sky?.setColor(color.red, color.green, color.blue, 1f)
+        else {
+            val linear=com.androidmocks.model.ScreenshotPalette::linear
+            sky?.setColor(linear((custom ushr 16) and 255),linear((custom ushr 8) and 255),linear(custom and 255),1f)
+        }
         if (color.gradient) {
             val asset = backdrop ?: requireNotNull(requireNotNull(assets).createAsset(GradientBackdrop.glb())).also {
                 backdrop = it // Track ownership before loading or mutating native resources.

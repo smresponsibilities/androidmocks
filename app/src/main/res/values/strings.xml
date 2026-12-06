@@ -125,4 +125,6 @@
     <string name="pose_degrees">%1$d°</string>
     <string name="pose_percent">%1$d%%</string>
     <string name="transparent_preview_note">PNG will be transparent. The canvas keeps the current backdrop for visibility.</string>
+    <string name="photo_palette">From your image</string>
+    <string name="photo_palette_note">Colors sampled from the imported image. Lighting and tone mapping may change the rendered appearance.</string>
 </resources>

@@ -46,6 +46,10 @@ data class Scene(
     val focus: StudioFocus = StudioFocus.OFF,
     val motion: MotionTimeline? = null,
     val finish: StudioFinish = StudioFinish.TITANIUM,
+    val customBackgroundRgb: Int? = null,
 ) {
-    init { require(durationUs >= 0) }
+    init {
+        require(durationUs >= 0)
+        require(customBackgroundRgb == null || (customBackgroundRgb in 0..0xffffff && background == StudioBackground.CHARCOAL))
+    }
 }

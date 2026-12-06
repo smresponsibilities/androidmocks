@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
     internal val activeDocument: ProjectDocument? get() = document
     private var pendingPreview: Bitmap? = null
     private var hasPhoto by mutableStateOf(false)
+    private var photoPalette by mutableStateOf<List<Int>>(emptyList())
     private var importing by mutableStateOf(false)
     private var photoError by mutableStateOf(false)
     private var screenFit by mutableStateOf(ScreenFit.CONTAIN)
@@ -106,6 +107,7 @@ class MainActivity : ComponentActivity() {
         val current = document
         if (current == null || isDestroyed) { projectStore.release(result); return }
         val bitmap = result.takeBitmap()
+        photoPalette = result.palette
         val next = current.edit(screenMedia=result.media)
         document = next
         hasPhoto = true
@@ -166,6 +168,7 @@ class MainActivity : ComponentActivity() {
                 motionPreviewUs = null
                 screenFit = ScreenFit.valueOf(value.screenFit)
                 hasPhoto = value.screenMedia != null
+                photoPalette = result.palette
                 missingMedia = result.missingMedia
                 photoError = result.missingMedia
                 projectRecovered = result.recovered
@@ -319,6 +322,7 @@ class MainActivity : ComponentActivity() {
         importing = false
         photoError = false
         hasPhoto = false
+        photoPalette = emptyList()
         missingMedia = false
         document?.let { current ->
             val next = current.edit(screenMedia=null)
@@ -374,7 +378,7 @@ class MainActivity : ComponentActivity() {
             } else StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose),
-                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus),
+                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
                 OutputTools(exportBusy,exportMessage,::exportStill),
@@ -508,7 +512,11 @@ class MainActivity : ComponentActivity() {
     internal fun selectFinish(finish: StudioFinish) =
         dispatch(EditorAction.Edit(editor.scene.copy(finish = finish)))
     internal fun selectBackground(background: StudioBackground) =
-        dispatch(EditorAction.Edit(editor.scene.copy(background = background)))
+        dispatch(EditorAction.Edit(editor.scene.copy(background = background,customBackgroundRgb=null)))
+    internal fun selectPaletteBackground(rgb: Int) {
+        if(rgb !in photoPalette || importing || projectLoading || exportBusy) return
+        dispatch(EditorAction.Edit(editor.scene.copy(background=StudioBackground.CHARCOAL,customBackgroundRgb=rgb)))
+    }
     internal fun selectLighting(lighting: StudioLighting) =
         dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting)))
     internal fun setContactShadows(enabled: Boolean) =
@@ -628,7 +636,7 @@ private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseF
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit)
 private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val chooseLighting:(StudioLighting)->Unit,
-    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit)
+    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit)
 private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
     val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
@@ -709,7 +717,10 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue,
                             R.string.studio_black,R.string.studio_sage,R.string.studio_sand,
                             R.string.gradient_slate,R.string.gradient_amber,R.string.gradient_mint)
-                        BackdropCards(state.scene.background,transparent,labels,{transparent=true; formatName=StillFormat.PNG.name},{transparent=false; look.chooseBackground(it)})
+                        BackdropCards(state.scene.background,transparent,labels,{transparent=true; formatName=StillFormat.PNG.name},{transparent=false; look.chooseBackground(it)},state.scene.customBackgroundRgb)
+                        PaletteCards(look.palette,state.scene.customBackgroundRgb,transparent,!device.importing && !output.exportBusy) {
+                            transparent=false; look.choosePalette(it)
+                        }
                     }
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
                         !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,

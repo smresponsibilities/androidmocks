@@ -22,6 +22,12 @@ internal fun checkProjectJson(root: File) {
         // Schema 1 is the certified S2 format; migrate the missing finish to the original material.
         val legacy=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",1)
         legacy.remove("finish")
+        legacy.remove("customBackgroundRgb")
+        val v2=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",2)
+        v2.remove("customBackgroundRgb")
+        assertEquals(snapshot,ProjectJson.decode(v2.toString().toByteArray()))
+        val custom=snapshot.edit(scene=snapshot.scene.copy(background=StudioBackground.CHARCOAL,customBackgroundRgb=0x123456))
+        assertEquals(custom,ProjectJson.decode(ProjectJson.encode(custom)))
         assertEquals(snapshot.copy(scene=snapshot.scene.copy(finish=StudioFinish.TITANIUM)),
             ProjectJson.decode(legacy.toString().toByteArray()))
         fun reject(edit:(JSONObject)->Unit) {
@@ -33,6 +39,10 @@ internal fun checkProjectJson(root: File) {
         reject { it.put("device","UNKNOWN") }
         reject { it.put("finish","UNKNOWN") }
         reject { it.remove("finish") }
+        reject { it.remove("customBackgroundRgb") }
+        reject { it.put("customBackgroundRgb",0x123456) }
+        reject { it.put("background","CHARCOAL"); it.put("customBackgroundRgb",-1) }
+        reject { it.put("background","CHARCOAL"); it.put("customBackgroundRgb",16777216) }
         reject { it.put("unknownField","unrecognized reference") }
         reject { it.getJSONObject("screenMedia").put("uri","content://provider") }
         reject { it.put("motionIndex",128) }

@@ -113,7 +113,14 @@ class StudioIntegrationTest {
                     scenario.onActivity { activity ->
                         activity.changeFit(ScreenFit.COVER)
                         activity.acceptImported(imported)
+                        assertEquals(setOf(0xff0000,0x00ff00,0x0000ff,0xffff00),imported.palette.toSet())
+                        activity.selectPaletteBackground(0xff0000)
+                        assertEquals(0xff0000,activity.activeDocument?.scene?.customBackgroundRgb)
+                        activity.undo()
+                        assertNull(activity.activeDocument?.scene?.customBackgroundRgb)
+                        activity.redo()
                         saved=requireNotNull(activity.activeDocument)
+                        assertEquals(0xff0000,saved.scene.customBackgroundRgb)
                         assertEquals("COVER",saved.screenFit)
                     }
                     store.flush(saved.projectId).get(15,TimeUnit.SECONDS).getOrThrow()

@@ -1,0 +1,135 @@
+package com.androidmocks.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.media.MediaMetadataRetriever
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import com.androidmocks.model.*
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.math.abs
+
+/** Separate visual benchmark; not a replacement for the failed API26 gate.
+ * Original neutral screenshot content, real decode/fit/freeze/encode path.
+ */
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion=29)
+class MockupHeroVideoTest {
+    private fun source(file: File) {
+        val image=Bitmap.createBitmap(708,1536,Bitmap.Config.ARGB_8888)
+        try {
+            val canvas=Canvas(image)
+            val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+            fun rect(x:Float,y:Float,w:Float,h:Float,color:Int,r:Float=0f) {
+                paint.color=color
+                canvas.drawRoundRect(x,y,x+w,y+h,r,r,paint)
+            }
+            fun text(value:String,x:Float,y:Float,size:Float,color:Int,bold:Boolean=false) {
+                paint.color=color
+                paint.textSize=size
+                paint.typeface=Typeface.create("sans-serif",if(bold) Typeface.BOLD else Typeface.NORMAL)
+                canvas.drawText(value,x,y,paint)
+            }
+            val ink=Color.rgb(28,46,40)
+            val muted=Color.rgb(90,110,100)
+            val paper=Color.rgb(244,241,232)
+            val green=Color.rgb(32,83,66)
+            canvas.drawColor(paper)
+            text("9:41",48f,70f,30f,ink,true)
+            text("FIELD NOTES",48f,170f,24f,muted,true)
+            text("A quieter day.",48f,244f,58f,ink,true)
+            text("Saturday, December 5",48f,298f,29f,muted)
+            rect(40f,360f,628f,430f,green,36f)
+            text("TODAY",78f,432f,24f,Color.WHITE,true)
+            text("Make space",78f,535f,54f,Color.WHITE,true)
+            text("for the good things.",78f,595f,34f,Color.WHITE)
+            rect(78f,665f,252f,66f,Color.rgb(218,230,181),33f)
+            text("Start a note",110f,710f,28f,ink,true)
+            text("Your plans",48f,890f,42f,ink,true)
+            val rows=listOf("Morning walk","Read a chapter","Water the plants")
+            rows.forEachIndexed { index,label ->
+                val y=940f+index*138f
+                rect(40f,y,628f,112f,Color.WHITE,24f)
+                rect(62f,y+24f,64f,64f,Color.rgb(215,226,207),18f)
+                text(label,154f,y+68f,34f,ink,true)
+            }
+            text("Today       Notes       Library",85f,1490f,29f,muted,true)
+            file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it)) }
+        } finally { image.recycle() }
+    }
+
+    @Test fun importedScreenThreeSecondHeroVideo() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val evidence=File(context.cacheDir,"hero-video-evidence").apply { mkdirs() }
+        val input=File(evidence,"shared-screen.png")
+        source(input)
+        val device=StudioDevice.PHONE
+        val decoded=PhotoImport.decode(input)
+        val frozen=try {
+            val pixels=screenPixels(decoded,device,ScreenFit.CONTAIN)
+            FrozenVideoScreen.freeze(pixels.width,pixels.height,pixels.rgba)
+        } finally { decoded.recycle() }
+        val output=VideoOutput(VideoQuality.FULL_HD,VideoFraming.PORTRAIT)
+        // This is a test of the exact requested profile, not permission to silently
+        // downgrade. The established nine-frame gates remain unchanged.
+        val front=device.bound(device.homeRig().dolly(.72))
+        val hero=device.bound(front.orbit(24.0,-9.0).roll(-5.0))
+        val motion=MotionTimeline(listOf(
+            MotionKeyframe(front,holdUs=500_000,transitionUs=2_000_000,ease=MotionEase.SMOOTH),
+            MotionKeyframe(hero,holdUs=500_000)
+        ))
+        val scene=Scene(device=device,motion=motion,background=StudioBackground.CHARCOAL,
+            lighting=StudioLighting.WARM,finish=StudioFinish.TITANIUM,contactShadows=false,
+            focus=StudioFocus.OFF)
+        val plan=VideoExportPlan(scene,output,frozen.sha256)
+        assertEquals(90L,plan.frameCount)
+        val video=File(evidence,"hero-fhd-portrait.mp4")
+        RouteAVideoEncoder.encode(context,plan,frozen).use { staged ->
+            assertEquals(90L,staged.report.frameCount)
+            staged.file.copyTo(video,overwrite=true)
+            assertEquals(staged.report.identity,VerifiedVideoBytes.identify(video))
+        }
+        // Android frame extraction gives visual checkpoints, not a frame identity
+        // oracle. Host ffprobe/FFmpeg must independently verify exact PTS/count.
+        val retriever=MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(video.absolutePath)
+            for ((label,pts) in listOf("front" to 0L,"middle" to 1_500_000L,"hero" to 2_900_000L)) {
+                val bitmap=requireNotNull(retriever.getFrameAtTime(pts,MediaMetadataRetriever.OPTION_CLOSEST))
+                try {
+                    assertEquals(output.size.width,bitmap.width)
+                    assertEquals(output.size.height,bitmap.height)
+                    val sample=Bitmap.createScaledBitmap(bitmap,64,64,true)
+                    try {
+                        val colors=IntArray(64*64)
+                        sample.getPixels(colors,0,64,0,0,64,64)
+                        val values=colors.map { (Color.red(it)*3+Color.green(it)*6+Color.blue(it))/10 }
+                        assertTrue("Visible scene at $label",requireNotNull(values.maxOrNull())-
+                            requireNotNull(values.minOrNull())>16)
+                        assertTrue("Green screen content at $label",colors.count {
+                            Color.green(it)>Color.red(it)+12 && Color.green(it)>Color.blue(it)+8
+                        }>12)
+                    } finally { if(sample!==bitmap) sample.recycle() }
+                    File(evidence,"$label.png").outputStream().use {
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
+                    }
+                } finally { bitmap.recycle() }
+            }
+        } finally { retriever.release() }
+        File(evidence,"capture.txt").writeText(
+            "screen_sha256=${VerifiedVideoBytes.identify(input).sha256}\n"+
+            "fitted_sha256=${frozen.sha256}\n"+
+            "video_sha256=${VerifiedVideoBytes.identify(video).sha256}\n"+
+            "dimensions=${output.size.width}x${output.size.height}\n"+
+            "frames=${plan.frameCount}\nduration_us=${plan.durationUs}\n"+
+            "front_distance=${front.distanceMeters}\nhero_distance=${hero.distanceMeters}\n"+
+            "hero_yaw=24\nhero_pitch=-9\nhero_roll=-5\nbackground=CHARCOAL\nlighting=WARM\n")
+    }
+}

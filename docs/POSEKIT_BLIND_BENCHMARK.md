@@ -61,3 +61,7 @@ do not compare emulator latency to iPhone hardware.
 This detached work introduces no native workflow or branch changes and does not certify
 the prior capability-aware candidate. Public PoseKit screenshots are reference only;
 no matched PoseKit original exports were obtained, no hands-on performance measured.
+
+## Imported-screen hero benchmark candidate
+
+MockupHeroVideoTest adds original neutral Field Notes UI as a 708x1536 opaque PNG and runs the real PhotoImport.decode -> CONTAIN fit -> FrozenVideoScreen -> Route A path, exact FHD portrait, 90 frames over three seconds. Candidate front distance .72 of home (bounded), smooth 24-degree yaw / -9-degree pitch / -5-degree roll, warm light, titanium finish, charcoal background, no focus blur. Explicitly a benchmark camera, not a changed production default. Retains input PNG, output MP4, source/fitted/video SHA-256, authored settings and extracted front/middle/hero PNGs, with nonuniform luma and visible green-content checks. Native extraction is approximate visual evidence only; host independent exact PTS/decode required. Shared screenshot can be imported into PoseKit for controlled future comparison. Separate API29+ test, not wired into smoke, not executed and not a waiver of legacy S5 portrait failure. Do not claim improved composition until real renders reviewed. No new branch/CI, no production renderer or default camera change.

@@ -56,6 +56,9 @@ internal class RecordingYuvFrame private constructor(
                 require(row>0 && pixel>0)
                 val pw=w/scale
                 val ph=h/scale
+                require((crop.left/scale+pw-1L)*pixel<row) {
+                    "YUV row stride cannot contain visible crop"
+                }
                 val first=buf.position().toLong()+(crop.top/scale).toLong()*row+
                     (crop.left/scale).toLong()*pixel
                 val last=first+(ph-1L)*row+(pw-1L)*pixel
@@ -143,6 +146,7 @@ internal object RecordingDecoder {
                 when(val output=decoder.dequeueOutputBuffer(bufferInfo,POLL_US)) {
                     MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
                     MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
+                    MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
                     else -> {
                         check(output>=0) { "Unexpected decoder output status $output" }
                         // Never retain a codec-owned Image while running the renderer.
@@ -156,13 +160,22 @@ internal object RecordingDecoder {
                                 try {
                                     frame=RecordingYuvFrame.copy(image,bufferInfo.presentationTimeUs,
                                         info,decoder.getOutputFormat(output))
+                                } catch(failure: Error) {
+                                    unsafe=true
+                                    throw failure
+                                } catch(failure: VideoNativeOwnershipFailure) {
+                                    unsafe=true
+                                    throw failure
                                 } catch(failure: Exception) {
                                     frameFailure=failure
                                     throw failure
                                 } finally {
-                                    retire("decoded image",frameFailure) { image.close() }
+                                    if(!unsafe) retire("decoded image",frameFailure) { image.close() }
                                 }
                             }
+                        } catch(failure: Error) {
+                            unsafe=true
+                            throw failure
                         } catch(failure: VideoNativeOwnershipFailure) {
                             unsafe=true
                             throw failure

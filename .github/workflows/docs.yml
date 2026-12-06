@@ -17,7 +17,12 @@ jobs:
           fetch-depth: 2
       - name: Verify roadmap and documentation
         run: python3 scripts/check_docs.py
+      - name: Install image verification dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil
+          /usr/bin/python3 -c 'from PIL import Image; print(Image.__version__)'
       - name: Test validation rules
-        run: python3 -m unittest discover -s tests -v
+        run: /usr/bin/python3 -m unittest discover -s tests -v
       - name: Check whitespace
         run: git show --format= --check HEAD

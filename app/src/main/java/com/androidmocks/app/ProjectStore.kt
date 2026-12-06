@@ -68,6 +68,9 @@ internal class ProjectStore(private val context: Context) {
             is ProjectStorage.Loaded.Unsupported -> throw ProjectStorage.FutureSchema(loaded.version)
             is ProjectStorage.Loaded.Corrupt -> throw IOException(loaded.reason)
         }
+        // Until the recording editor/decoder exists, never open a video project
+        // as a photo-less scene or allow a UI save to silently discard its media.
+        if(document.recording!=null) throw IOException("Recording projects require the recording editor")
         if (remember) storage.rememberSelection(id)
         val bitmap = document.screenMedia?.let { media ->
             try { decodeVerified(media) } catch (_: Exception) { null }
@@ -115,6 +118,65 @@ internal class ProjectStore(private val context: Context) {
             throw failure
         }
     })
+
+    /** Caller owns this pin until a save queue accepts it or the import is rejected.
+     * Do not Future.cancel an operation that may already own a successful result.
+     */
+    internal class ImportedRecording(val media: ProjectRecording,
+        private val pin: AutoCloseable) : AutoCloseable {
+        override fun close() = pin.close()
+    }
+
+    /** Export/decoder owner retains this lease until all file reads have retired. */
+    internal class PinnedRecording(val file: File, val inspection: RecordingImport.Inspection,
+        private val pin: AutoCloseable) : AutoCloseable {
+        override fun close() = pin.close()
+    }
+
+    fun importRecording(uri: Uri): Future<ImportedRecording> {
+        require(uri.scheme=="content")
+        return importRecordingStream { requireNotNull(context.contentResolver.openInputStream(uri)) }
+    }
+
+    internal fun importRecordingStream(source: () -> java.io.InputStream): Future<ImportedRecording> =
+        io.submit(Callable {
+            var staged: ProjectStorage.Imported? = null
+            var inspection: RecordingImport.Inspection? = null
+            try {
+                source().use { input ->
+                    // Assign inside use: a provider close failure must not lose the pin.
+                    staged=storage.ingest(input,RecordingImport.MAX_BYTES) { file ->
+                        inspection=RecordingImport.inspect(file)
+                    }
+                }
+                val value=requireNotNull(staged)
+                val info=requireNotNull(inspection)
+                ImportedRecording(recordingMetadata(value.hash,value.bytes,info),value)
+            } catch(failure: Throwable) {
+                try { staged?.close() } catch(cleanup: Exception) { failure.addSuppressed(cleanup) }
+                throw failure
+            }
+        })
+
+    fun pinRecording(media: ProjectRecording): Future<PinnedRecording> = io.submit(Callable {
+        val pin=storage.lease(setOf(media.sha256))
+        try {
+            val file=storage.resolve(media.sha256) ?: throw IOException("Missing recording")
+            require(file.length()==media.byteSize)
+            val info=RecordingImport.inspect(file)
+            val actual=recordingMetadata(media.sha256,file.length(),info)
+                .copy(trimStartUs=media.trimStartUs,trimEndUs=media.trimEndUs)
+            require(actual==media) { "Recording metadata mismatch" }
+            PinnedRecording(file,info,pin)
+        } catch(failure: Throwable) {
+            try { pin.close() } catch(cleanup: Exception) { failure.addSuppressed(cleanup) }
+            throw failure
+        }
+    })
+
+    private fun recordingMetadata(hash: String, bytes: Long, info: RecordingImport.Inspection) =
+        ProjectRecording(hash,bytes,info.width,info.height,info.rotation,info.colorTransfer,
+            info.timeline.originUs,info.timeline.durationUs,info.timeline.sampleCount)
 
     /** Verify hash and metadata before reconstructing preview. No stale provider URI required. */
     fun decodePhoto(media: ProjectMedia): Future<Bitmap> = io.submit(Callable { decodeVerified(media) })

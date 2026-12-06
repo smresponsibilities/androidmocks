@@ -5,6 +5,25 @@ import org.junit.Test
 import com.androidmocks.model.*
 
 class ProjectDocumentTest {
+    @Test fun recordingIdentityAndTrimAreValidated() {
+        val base=ProjectDocument.empty("video")
+        val media=ProjectRecording("a".repeat(64),1234,720,1280,90,3,1000,100_000,4)
+        val video=base.edit(recording=media)
+        check(video.revision==1L && video.mediaHashes==setOf(media.sha256))
+        val trimmed=video.edit(recording=media.copy(trimStartUs=10_000,trimEndUs=90_000))
+        check(trimmed.revision==2L && trimmed.recording?.trimDurationUs==80_000L)
+        check(trimmed.edit()===trimmed)
+        check(trimmed.edit(recording=null).mediaHashes.isEmpty())
+        check(runCatching { video.edit(screenMedia=ProjectMedia("b".repeat(64),"image/png",720,1280,1234)) }.isFailure)
+        for (invalid in listOf<()->Unit>(
+            { media.copy(rotation=45) }, { media.copy(trimEndUs=100_001) },
+            { media.copy(trimStartUs=100_000) }, { media.copy(sampleCount=0) },
+            { media.copy(width=4096,height=4096) }, { media.copy(colorTransfer=6) },
+            { media.copy(originUs=Long.MAX_VALUE) }, { media.copy(sha256="content://provider") })) {
+            check(runCatching(invalid).isFailure)
+        }
+    }
+
     @Test fun validatedSnapshotsAndRevisions() {
     var n=0
     fun ok(v:Boolean) { check(v); n++ }

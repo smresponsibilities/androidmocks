@@ -7,11 +7,11 @@ import org.json.JSONTokener
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-/** Strict schema v1/v2/v3/v4. Android's built-in JSON reader; no external dependencies.
+/** Strict schema v1/v2/v3/v4/v5. Android's built-in JSON reader; no external dependencies.
  * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
  */
 internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
-    const val VERSION = 4
+    const val VERSION = 5
     override fun id(value: ProjectDocument) = value.projectId
     override fun revision(value: ProjectDocument) = value.revision
     override fun media(value: ProjectDocument) = value.mediaHashes
@@ -26,7 +26,7 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             JSONObject().put("sha256",it.sha256).put("mimeType",it.mimeType)
                 .put("width",it.width).put("height",it.height).put("byteSize",it.byteSize)
         } ?: JSONObject.NULL
-        return JSONObject().put("schemaVersion",VERSION).put("projectId",value.projectId)
+        val manifest = JSONObject().put("schemaVersion",if(value.recording==null) 4 else VERSION).put("projectId",value.projectId)
             .put("revision",value.revision).put("device",s.device.name)
             .put("canvasWidth",s.canvas.width).put("canvasHeight",s.canvas.height).put("durationUs",s.durationUs)
             .put("rig",rig(requireNotNull(s.studioRig))).put("background",s.background.name)
@@ -34,7 +34,15 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             .put("lighting",s.lighting.name).put("contactShadows",s.contactShadows).put("focus",s.focus.name)
             .put("motion",s.motion?.let { doubles(it.encode()) } ?: JSONObject.NULL)
             .put("finish",s.finish.name).put("motionIndex",value.motionIndex).put("screenMedia",media).put("screenFit",value.screenFit)
-            .toString().toByteArray(Charsets.UTF_8)
+        value.recording?.let {
+            manifest.put("recording",JSONObject().put("sha256",it.sha256)
+                .put("byteSize",it.byteSize).put("width",it.width).put("height",it.height)
+                .put("rotation",it.rotation).put("colorTransfer",it.colorTransfer ?: JSONObject.NULL)
+                .put("originUs",it.originUs).put("durationUs",it.durationUs)
+                .put("sampleCount",it.sampleCount).put("trimStartUs",it.trimStartUs)
+                .put("trimEndUs",it.trimEndUs))
+        }
+        return manifest.toString().toByteArray(Charsets.UTF_8)
     }
     private fun keys(obj: JSONObject, vararg expected: String) {
         require(obj.keys().asSequence().toSet() == expected.toSet()) { "Unknown or missing project fields" }
@@ -69,7 +77,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             1 -> fields
             2 -> fields + "finish"
             3 -> fields + arrayOf("finish","customBackgroundRgb")
-            else -> fields + arrayOf("finish","customBackgroundRgb","glare")
+            4 -> fields + arrayOf("finish","customBackgroundRgb","glare")
+            else -> fields + arrayOf("finish","customBackgroundRgb","glare","recording")
         }))
         val a = array(o,"rig",9)
         require(a.size == 9)
@@ -89,7 +98,21 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             ProjectMedia(string(mo,"sha256"),string(mo,"mimeType"),integer(mo,"width",1,2048).toInt(),
                 integer(mo,"height",1,2048).toInt(),integer(mo,"byteSize",1,50L*1024*1024))
         }
+        val recording = if(version<5) null else {
+            val ro=o.get("recording") as? JSONObject ?: error("Expected recording object")
+            keys(ro,"sha256","byteSize","width","height","rotation","colorTransfer","originUs",
+                "durationUs","sampleCount","trimStartUs","trimEndUs")
+            ProjectRecording(string(ro,"sha256"),integer(ro,"byteSize",1,200L*1024*1024),
+                integer(ro,"width",1,4096).toInt(),integer(ro,"height",1,4096).toInt(),
+                integer(ro,"rotation",0,270).toInt(),
+                if(ro.isNull("colorTransfer")) null else integer(ro,"colorTransfer",0,3).toInt(),
+                integer(ro,"originUs",0,Long.MAX_VALUE),
+                integer(ro,"durationUs",1,RecordingTimeline.MAX_DURATION_US),
+                integer(ro,"sampleCount",1,RecordingTimeline.MAX_SAMPLES.toLong()).toInt(),
+                integer(ro,"trimStartUs",0,RecordingTimeline.MAX_DURATION_US),
+                integer(ro,"trimEndUs",1,RecordingTimeline.MAX_DURATION_US))
+        }
         return ProjectDocument(string(o,"projectId"),integer(o,"revision",0,Long.MAX_VALUE-1),s,m,
-            string(o,"screenFit"),integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt())
+            string(o,"screenFit"),integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt(),recording)
     }
 }

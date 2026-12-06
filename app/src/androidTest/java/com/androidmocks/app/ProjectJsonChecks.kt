@@ -58,6 +58,20 @@ internal fun checkProjectJson(root: File) {
         reject { it.getJSONArray("rig").put(8,0) }
         val future=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",99)
         assertEquals(99,(runCatching { ProjectJson.decode(future.toString().toByteArray()) }.exceptionOrNull() as ProjectStorage.FutureSchema).version)
+        // Synthetic bytes exercise only storage/schema/GC, not recording admission.
+        val recording=ProjectRecording(imported.hash,imported.bytes,720,1280,90,3,1000,100_000,4,
+            trimStartUs=10_000,trimEndUs=90_000)
+        val recordingProject=base.copy(projectId="video-project").edit(recording=recording)
+        val recordingBytes=ProjectJson.encode(recordingProject)
+        assertEquals(5,JSONObject(String(recordingBytes,Charsets.UTF_8)).getInt("schemaVersion"))
+        assertEquals(4,JSONObject(String(bytes,Charsets.UTF_8)).getInt("schemaVersion"))
+        assertEquals(recordingProject,ProjectJson.decode(recordingBytes))
+        val invalidRecording=JSONObject(String(recordingBytes,Charsets.UTF_8))
+        invalidRecording.getJSONObject("recording").put("uri","content://provider")
+        assertTrue(runCatching { ProjectJson.decode(invalidRecording.toString().toByteArray()) }.isFailure)
+        storage.save(recordingProject)
+        assertEquals(recordingProject,(storage.load("video-project") as ProjectStorage.Loaded.Found).value)
+        assertEquals(setOf(imported.hash),ProjectJson.media(recordingProject))
         storage.save(snapshot)
         storage.save(snapshot.edit(screenFit="CONTAIN"))
         File(root,"projects/project-1/project.json").writeText("{broken")

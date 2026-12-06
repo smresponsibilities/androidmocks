@@ -1,0 +1,54 @@
+package com.androidmocks.app
+
+import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.media.MediaFormat
+import androidx.core.graphics.createBitmap
+import com.androidmocks.model.RecordingColor
+import com.androidmocks.model.RecordingOrientation
+import com.androidmocks.model.StudioDevice
+import java.io.InterruptedIOException
+
+/** Worker-owned conversion for explicitly tagged BT.709 SDR decoded frames.
+ * Unknown color metadata fails closed; no BT.601/2020 approximation.
+ * Nearest chroma sample (4:2:0) is a declared initial limitation.
+ */
+internal object RecordingScreenPixels {
+    fun fit(frame: RecordingYuvFrame,device: StudioDevice,fit: ScreenFit,
+            cancelled: () -> Boolean = { false }): ScreenPixels {
+        require(frame.colorStandard==MediaFormat.COLOR_STANDARD_BT709 &&
+            frame.colorTransfer==MediaFormat.COLOR_TRANSFER_SDR_VIDEO) {
+            "Recording requires explicit BT.709 SDR decoder color metadata"
+        }
+        val range=when(frame.colorRange) {
+            MediaFormat.COLOR_RANGE_FULL -> RecordingColor.Range.FULL
+            MediaFormat.COLOR_RANGE_LIMITED -> RecordingColor.Range.LIMITED
+            else -> throw IllegalArgumentException("Recording requires explicit color range")
+        }
+        val orientation=RecordingOrientation(frame.width,frame.height,frame.rotation)
+        val converter=RecordingColor.Converter(range)
+        val bitmap=createBitmap(orientation.width,orientation.height,Bitmap.Config.ARGB_8888,
+            false,ColorSpace.get(ColorSpace.Named.SRGB))
+        try {
+            val row=IntArray(orientation.width)
+            for(y in 0 until orientation.height) {
+                active(cancelled)
+                for(x in row.indices) {
+                    val index=orientation.codedIndex(x,y)
+                    val sx=index%frame.width
+                    val sy=index/frame.width
+                    row[x]=converter.argb(frame.luma(sx,sy),
+                        frame.chromaU(sx/2,sy/2),frame.chromaV(sx/2,sy/2))
+                }
+                bitmap.setPixels(row,0,row.size,0,y,row.size,1)
+            }
+            active(cancelled)
+            return screenPixels(bitmap,device,fit).also { active(cancelled) }
+        } finally { bitmap.recycle() }
+    }
+
+    private fun active(cancelled: () -> Boolean) {
+        if(cancelled() || Thread.currentThread().isInterrupted)
+            throw InterruptedIOException("Recording color conversion cancelled")
+    }
+}

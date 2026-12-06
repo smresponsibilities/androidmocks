@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.androidmocks.model.Scene
 import com.androidmocks.model.VideoExportPlan
@@ -31,7 +32,7 @@ internal class VideoExportRetainer {
         private set
     var cancelling by mutableStateOf(false)
         private set
-    var message by mutableStateOf(0)
+    var message by mutableIntStateOf(0)
         private set
 
     @RequiresApi(Build.VERSION_CODES.Q)

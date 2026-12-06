@@ -404,17 +404,24 @@ class StudioIntegrationTest {
                 it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
                 it.selectFocus(com.androidmocks.model.StudioFocus.PORTRAIT)
             }
-            fun capture(transparent: Boolean): Bitmap {
+            fun capture(transparent: Boolean, format: StillFormat = StillFormat.PNG): Bitmap {
                 val latch = CountDownLatch(1)
                 val result = java.util.concurrent.atomic.AtomicReference<ByteArray>()
                 scenario.onActivity { activity ->
                     assertTrue(requireNotNull(activity.studioViewport).captureStill(transparent,256) { size,rgba ->
-                        try { result.set(StillPng.encode(size,rgba)) }
+                        try { result.set(StillPng.encode(size,rgba,format)) }
                         finally { latch.countDown() }
                     })
                 }
-                assertTrue("Optical PNG readback timed out",latch.await(20,TimeUnit.SECONDS))
+                assertTrue("Optical $format readback timed out",latch.await(20,TimeUnit.SECONDS))
                 val bytes=requireNotNull(result.get())
+                if(format==StillFormat.JPEG) {
+                    assertTrue(bytes.size>4)
+                    assertEquals(255,bytes[0].toInt() and 255)
+                    assertEquals(216,bytes[1].toInt() and 255)
+                    val folder=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"studio-visual").apply { mkdirs() }
+                    java.io.File(folder,"phone-opaque-focus.jpg").writeBytes(bytes)
+                }
                 return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
             }
             val sharp=capture(true)
@@ -426,6 +433,8 @@ class StudioIntegrationTest {
                 assertTrue(pixels.count { Color.alpha(it)>128 } > 30)
             } finally { sharp.recycle() }
             val opaque=capture(false)
+            val opaqueWidth=opaque.width
+            val opaqueHeight=opaque.height
             try {
                 for(x in listOf(2,opaque.width-3)) for(y in listOf(2,opaque.height-3))
                     assertEquals("Opaque corner",255,Color.alpha(opaque.getPixel(x,y)))
@@ -433,6 +442,15 @@ class StudioIntegrationTest {
                 opaque.getPixels(pixels,0,opaque.width,0,0,opaque.width,opaque.height)
                 assertTrue("Opaque output must contain visible variation",pixels.toSet().size>30)
             } finally { opaque.recycle() }
+            val jpeg=capture(false,StillFormat.JPEG)
+            try {
+                assertEquals(opaqueWidth,jpeg.width)
+                assertEquals(opaqueHeight,jpeg.height)
+                val pixels=IntArray(jpeg.width*jpeg.height)
+                jpeg.getPixels(pixels,0,jpeg.width,0,0,jpeg.width,jpeg.height)
+                assertTrue("JPEG must be opaque",pixels.all { Color.alpha(it)==255 })
+                assertTrue("JPEG must retain visible geometry",pixels.toSet().size>30)
+            } finally { jpeg.recycle() }
             scenario.onActivity {
                 it.selectFocus(com.androidmocks.model.StudioFocus.OFF)
                 it.resetCamera()

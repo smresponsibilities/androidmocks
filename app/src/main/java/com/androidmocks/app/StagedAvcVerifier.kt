@@ -12,14 +12,14 @@ import java.io.File
  * not decoded pixels, encoder acceleration or physical-device performance.
  */
 internal object StagedAvcVerifier {
-    data class Report(val frameCount: Long,val durationUs: Long,val bytes: Long)
+    data class Report(val frameCount: Long,val durationUs: Long,val bytes: Long, val identity: VerifiedVideoBytes)
 
     fun verify(file: File,width: Int,height: Int,rate: VideoRate,durationUs: Long,
                isCancelled: () -> Boolean = { false }): Report {
         require(width>0 && height>0 && durationUs>0)
         val order=VideoSampleOrder(durationUs,rate)
-        val length=file.length()
-        check(file.isFile && length>0) { "Missing staged video" }
+        val identity=VerifiedVideoBytes.identify(file,isCancelled)
+        val length=identity.length
         val extractor=MediaExtractor()
         try {
             check(!isCancelled()) { "Video verification cancelled" }
@@ -50,8 +50,8 @@ internal object StagedAvcVerifier {
             }
             order.finish()
             check(!isCancelled()) { "Video verification cancelled" }
-            check(file.length()==length) { "Staged video length changed" }
-            return Report(order.count,actualDuration,length)
+            check(VerifiedVideoBytes.identify(file,isCancelled)==identity) { "Staged video bytes changed during verification" }
+            return Report(order.count,actualDuration,length,identity)
         } finally { extractor.release() }
     }
 }

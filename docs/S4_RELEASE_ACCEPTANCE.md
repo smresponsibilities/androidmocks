@@ -1,0 +1,29 @@
+# S4 release candidate acceptance
+
+This is a candidate gate, not a release certificate. Preserve the blocked S3 revision and the two-fix-up limit. Do not publish a test-signed artifact.
+
+## Exact revision and build
+
+- Require all existing fast workflows and native tests, including the API 26 and 36 Studio journeys, 200% font scale, marker CRC and resource stress tests.
+- Build debug and minified/resource-shrunk release with strict lint for both. Retain R8 mapping and hash, original unsigned APK SHA-256, pinned Filament AAR digests and generated assets.
+- Audit packaged release permissions and component export policy, require disabled backup and packaged backup resource references; retain actual manifest dump.
+- On isolated CI emulators only, sign the exact unsigned APK using a disposable key, verify certificate and 16 KiB alignment, install cleanly and launch the normal Studio twice. Require viewport pixels, correct orientation and no crash evidence. Do not upload the test key or test-signed APK.
+- A debug pass does not certify the minified release. No production signing key is configured or required by this workflow.
+
+## Physical-device acceptance (not executed)
+
+| Check | Required evidence |
+| --- | --- |
+| Install/launch | Actual signed candidate on a supported physical device; APK hash, build fingerprint, GPU, API level, clean and repeated launch |
+| Import and persistence | Offline photo picker, EXIF orientation, bounded image decode, relaunch/rotation and process-death recovery |
+| Output | PNG transparent edges and orientation, opaque JPEG, file picker cancellation and Gallery publication on API 29+ |
+| Look development | Matched front/rear renders; glare Off/Subtle/Crisp with an unchanged imported screenshot; no false claim of transmission or exact palette color |
+| Accessibility | 48dp controls, 200% font scale, real modal dismissal and preserved crop |
+| Compatibility | Physical 16 KiB page-size execution where available, at least representative Adreno and Mali GPU evidence |
+| Privacy | Airplane-mode workflow, private project deletion, no broad permissions or network |
+
+Production signing, update-certificate continuity, store packaging and distribution authorization remain separate release-owner gates. Do not turn missing hardware or a failed emulator into a pass.
+
+## Local host verification
+
+At 12a47c5, the exact five Python files for release audit and artifact transfer were copied locally and checked using Git blob SHA-1 before executing the five unittest methods. All five passed (synthetic fixtures; permission declaration syntax additionally checked against the actual earlier fast-build log). No Gradle, R8, APK, Android SDK, emulator or physical execution occurred for this candidate. Full GLB validation also remains pending.

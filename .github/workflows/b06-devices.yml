@@ -1,7 +1,7 @@
 name: B06 original procedural device validation
 on:
   push:
-    branches: [audit/b06-procedural-devices]
+    branches: [audit/b06-procedural-devices, feat/studio-s4-validation]
 permissions:
   contents: read
 jobs:

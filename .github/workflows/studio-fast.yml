@@ -1,7 +1,7 @@
 name: Studio fast build
 on:
   push:
-    branches: [feat/studio-integration]
+    branches: [feat/studio-integration, feat/studio-s4-validation]
 permissions:
   contents: read
 concurrency:

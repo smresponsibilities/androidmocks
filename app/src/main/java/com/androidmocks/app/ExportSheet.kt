@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StudioFocus
@@ -27,8 +29,11 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             Text(stringResource(R.string.studio_export),style=MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.still_aspect),style=MaterialTheme.typography.labelMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                StillAspect.entries.forEachIndexed { index,candidate -> FilterChip(selected=aspect==candidate,enabled=!busy,
-                    onClick={chooseAspect(candidate)},modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(AspectLabels[index]))}) }
+                StillAspect.entries.forEachIndexed { index,candidate ->
+                    val name=stringResource(AspectLabels[index])
+                    FilterChip(selected=aspect==candidate,enabled=!busy,onClick={chooseAspect(candidate)},
+                        modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=name },label={Text(name)})
+                }
             }
             if(motionTime!=null) Text(stringResource(R.string.motion_export_frame,motionTime/1_000_000.0))
             Text(stringResource(R.string.still_resolution),style=MaterialTheme.typography.labelMedium)

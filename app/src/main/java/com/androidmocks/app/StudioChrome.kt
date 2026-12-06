@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.androidmocks.model.StillAspect
@@ -36,8 +38,10 @@ import com.androidmocks.model.StillAspect
                 Row(Modifier.fillMaxWidth().heightIn(min=56.dp).horizontalScroll(rememberScrollState()),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                     tabs.forEachIndexed { index,label ->
-                        FilterChip(selected=tab==index,onClick={changeTab(index)},modifier=Modifier.heightIn(min=48.dp),
-                            label={Text(stringResource(label),maxLines=1)})
+                        val name=stringResource(label)
+                        FilterChip(selected=tab==index,onClick={changeTab(index)},
+                            modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=name },
+                            label={Text(name,maxLines=1)})
                     }
                 }
             }
@@ -71,7 +75,9 @@ import com.androidmocks.model.StillAspect
                 TextButton(onClick=redo,enabled=canRedo,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.studio_redo))}
                 OutlinedButton(onClick=export,modifier=Modifier.heightIn(min=48.dp)){Text(aspectLabel,maxLines=1)}
                 }
-                Button(onClick=export,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.studio_export))}
+                val exportLabel=stringResource(R.string.studio_export)
+                Button(onClick=export,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)
+                    .semantics { contentDescription=exportLabel }){Text(exportLabel)}
             }
             HorizontalDivider(color=StudioStroke)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {

@@ -413,34 +413,64 @@ class StudioIntegrationTest {
         java.io.File(java.io.File(context.cacheDir,"studio-visual").apply { mkdirs() },name).writeBytes(bytes)
     }
 
-    /** Real accessibility actions against Compose semantics, not direct calls to editor state. */
+    /** Real accessibility actions against Compose virtual nodes, not direct calls to editor state.
+     * Android's provider text-search shortcut need not enumerate all virtual descendants.
+     * Walk the current application window explicitly, keeping touch size and action assertions.
+     */
     private fun clickStudioText(labelId: Int) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val automation=instrumentation.uiAutomation
         val label=instrumentation.targetContext.getString(labelId)
-        val deadline=SystemClock.elapsedRealtime()+8_000L
-        while(SystemClock.elapsedRealtime()<deadline) {
-            val root=instrumentation.uiAutomation.rootInActiveWindow
-            for(node in root?.findAccessibilityNodeInfosByText(label).orEmpty()) {
-                if(node.text?.toString()!=label && node.contentDescription?.toString()!=label) continue
-                var item:android.view.accessibility.AccessibilityNodeInfo?=node
-                repeat(4) {
-                    val candidate=item ?: return@repeat
-                    if(candidate.isClickable && candidate.isEnabled && candidate.isVisibleToUser) {
-                        val bounds=android.graphics.Rect()
-                        candidate.getBoundsInScreen(bounds)
-                        val density=instrumentation.targetContext.resources.displayMetrics.density
-                        assertTrue("$label touch height: ${bounds.height()} px",bounds.height()>= (48*density).toInt()-1)
-                        if(candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
-                            instrumentation.waitForIdleSync()
-                            return
+        val packageName=instrumentation.targetContext.packageName
+        val service=requireNotNull(automation.serviceInfo)
+        val previousFlags=service.flags
+        service.flags=previousFlags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo=service
+        val seen=linkedSetOf<String>()
+        try {
+            val deadline=SystemClock.elapsedRealtime()+8_000L
+            while(SystemClock.elapsedRealtime()<deadline) {
+                val active=automation.rootInActiveWindow
+                val root=active?.takeIf { it.packageName?.toString()==packageName }
+                    ?: automation.windows.sortedByDescending { it.isActive || it.isFocused }
+                        .asSequence().mapNotNull { it.root }
+                        .firstOrNull { it.packageName?.toString()==packageName }
+                val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+                root?.let(queue::add)
+                var visited=0
+                while(queue.isNotEmpty() && visited++<512) {
+                    val node=queue.removeFirst()
+                    val name=node.text?.toString()
+                    val description=node.contentDescription?.toString()
+                    if(seen.size<40 && (name!=null || description!=null)) {
+                        seen.add("${name ?: ""}/${description ?: ""} visible=${node.isVisibleToUser} clickable=${node.isClickable}")
+                    }
+                    if(name==label || description==label) {
+                        var item:android.view.accessibility.AccessibilityNodeInfo?=node
+                        repeat(4) {
+                            val candidate=item ?: return@repeat
+                            if(candidate.isClickable && candidate.isEnabled && candidate.isVisibleToUser) {
+                                val bounds=android.graphics.Rect()
+                                candidate.getBoundsInScreen(bounds)
+                                val density=instrumentation.targetContext.resources.displayMetrics.density
+                                assertTrue("$label touch height: ${bounds.height()} px",bounds.height()>= (48*density).toInt()-1)
+                                if(candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                                    instrumentation.waitForIdleSync()
+                                    return
+                                }
+                            } else candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                            item=candidate.parent
                         }
-                    } else candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
-                    item=candidate.parent
+                    }
+                    for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
                 }
+                SystemClock.sleep(100)
             }
-            SystemClock.sleep(100)
+            throw AssertionError("Accessible editor action unavailable: $label; nodes=$seen")
+        } finally {
+            service.flags=previousFlags
+            automation.serviceInfo=service
         }
-        throw AssertionError("Accessible editor action unavailable: $label")
     }
 
     private fun studioBounds(scenario:ActivityScenario<MainActivity>): List<Int> {

@@ -2,6 +2,7 @@ package com.androidmocks.app
 
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -38,7 +39,7 @@ internal data class VerifiedVideoBytes(val length: Long, val sha256: String) {
             file.inputStream().use { input ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
-                    if (cancelled() || Thread.currentThread().isInterrupted) throw IOException("Video copy cancelled")
+                    if (cancelled() || Thread.currentThread().isInterrupted) throw InterruptedIOException("Video copy cancelled")
                     val n = input.read(buffer)
                     if (n < 0) break
                     if (n == 0 || n.toLong() > expectedLength - total) throw IOException("Staged video size changed")
@@ -47,7 +48,7 @@ internal data class VerifiedVideoBytes(val length: Long, val sha256: String) {
                     total += n
                 }
             }
-            if (cancelled() || Thread.currentThread().isInterrupted) throw IOException("Video copy cancelled")
+            if (cancelled() || Thread.currentThread().isInterrupted) throw InterruptedIOException("Video copy cancelled")
             check(total == expectedLength && file.length() == expectedLength) { "Staged video size changed" }
             return VerifiedVideoBytes(total, digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) })
         }

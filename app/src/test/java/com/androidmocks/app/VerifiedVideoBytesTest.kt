@@ -5,6 +5,7 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.nio.file.Files
 
@@ -47,12 +48,23 @@ class VerifiedVideoBytesTest {
         val token = VerifiedVideoBytes.identify(file)
         var checks = 0
         val pending = ByteArrayOutputStream()
-        assertTrue(runCatching { token.copyToPending(file, pending) { ++checks >= 2 } }.isFailure)
+        assertTrue(runCatching { token.copyToPending(file, pending) { ++checks >= 2 } }.exceptionOrNull() is InterruptedIOException)
         assertTrue(pending.size() in 1 until file.length().toInt())
         val broken = object : OutputStream() {
             override fun write(b: Int) { throw IOException("destination failed") }
         }
         assertTrue(runCatching { token.copyToPending(file, broken) }.isFailure)
+    }
+
+    @Test fun cancellationDuringHashIsExplicitAndLeavesSourceUnchanged() = withStage { file ->
+        val original = ByteArray(150_000) { (it % 251).toByte() }
+        file.writeBytes(original)
+        var checks = 0
+        val failure = runCatching { VerifiedVideoBytes.identify(file) { ++checks >= 2 } }.exceptionOrNull()
+        assertTrue(failure is InterruptedIOException)
+        assertEquals(2, checks)
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(original.size.toLong(), VerifiedVideoBytes.identify(file).length)
     }
 
     @Test fun symlinkIsNotAStage() = withStage { file ->

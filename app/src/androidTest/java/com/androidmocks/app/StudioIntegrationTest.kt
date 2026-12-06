@@ -156,7 +156,36 @@ class StudioIntegrationTest {
         } finally { original.recycle(); file.delete() }
     }
 
+
+    // Isolate the CPU conversion and Android PNG codec from GPU edge sampling.
+    private fun verifyPngAlphaRamp() {
+        val size = com.androidmocks.model.StillSize(256,2)
+        val rgba = java.nio.ByteBuffer.allocate(size.byteCount)
+        for (y in 0 until size.height) for (x in 0 until size.width) {
+            val a = if (y == 0) x else 255-x
+            rgba.put(a.toByte()); rgba.put((a/2).toByte()); rgba.put(0); rgba.put(a.toByte())
+        }
+        rgba.flip()
+        val png = StillPng.encode(size,rgba)
+        val decoded = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(png,0,png.size))
+        try {
+            assertEquals(size.width,decoded.width)
+            assertEquals(size.height,decoded.height)
+            for (y in 0 until size.height) for (x in 0 until size.width) {
+                val a = if (y == 0) x else 255-x
+                val color = decoded.getPixel(x,y)
+                assertEquals("PNG alpha ($x,$y)",a,Color.alpha(color))
+                assertEquals("PNG premultiplied red ($x,$y)",a,(Color.red(color)*a+127)/255)
+                assertTrue("PNG premultiplied green ($x,$y)",
+                    kotlin.math.abs((Color.green(color)*a+127)/255-a/2)<=1)
+                assertEquals("PNG blue ($x,$y)",0,Color.blue(color))
+                if (a==0) assertEquals("PNG clear pixel",0,color)
+            }
+        } finally { decoded.recycle() }
+    }
+
     @Test fun transparentStillHasAlphaAndPreservesViewport() {
+        verifyPngAlphaRamp()
         launchProject().use { scenario ->
             val before = frame(scenario,0)
             val latch = CountDownLatch(1)

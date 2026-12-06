@@ -26,4 +26,24 @@ class StillPixelsTest {
             StillPixels.rowToStraightArgb(ByteBuffer.allocate(15),size,0,row)
         }
     }
+
+    @Test fun everyValidPremultipliedChannelSurvivesStraightRoundTrip() {
+        val data = ByteBuffer.allocate(4)
+        val row = IntArray(1)
+        val size = StillSize(1,1)
+        for (a in 0..255) for (c in 0..a) {
+            data.put(0,c.toByte()); data.put(1,(a-c).toByte()); data.put(2,(a/2).toByte()); data.put(3,a.toByte())
+            StillPixels.rowToStraightArgb(data,size,0,row)
+            assertEquals(a,row[0] ushr 24)
+            for ((shift,expected) in listOf(16 to c,8 to a-c,0 to a/2)) {
+                val straight = (row[0] ushr shift) and 255
+                assertEquals("alpha=$a channel=$shift expected=$expected",expected,(straight*a+127)/255)
+            }
+        }
+        for (c in 0..255) {
+            data.put(0,c.toByte()); data.put(1,(255-c).toByte()); data.put(2,127.toByte()); data.put(3,0)
+            StillPixels.rowToStraightArgb(data,size,0,row)
+            assertEquals(0,row[0])
+        }
+    }
 }

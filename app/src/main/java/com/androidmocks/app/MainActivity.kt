@@ -103,6 +103,75 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Recording export is initially a transient operation; never replace the
+    // active photo project or persist an unpreviewable recording scene.
+    private var pendingRecording by mutableStateOf<ProjectStore.ImportedRecording?>(null)
+    private var recordingDraft by mutableStateOf<ProjectDocument?>(null)
+    private var recordingError by mutableStateOf(false)
+    private val recordingPicker=registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if(uri!=null && Build.VERSION.SDK_INT>=29 && document!=null && !projectLoading &&
+            !exportBusy && !importing && pendingRecording==null) {
+            val generation=++photoGeneration
+            importing=true
+            recordingError=false
+            val future=projectStore.importRecording(uri)
+            photoWorker.execute {
+                val result=runCatching { future.get() }.getOrNull()
+                runOnUiThread {
+                    if(isDestroyed || generation!=photoGeneration) result?.close()
+                    else {
+                        importing=false
+                        recordingError=result==null
+                        pendingRecording=result
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pickRecording() {
+        if(Build.VERSION.SDK_INT>=29 && !exportBusy && !importing && !projectLoading &&
+            document!=null && editor.activeGestureId==null && pendingRecording==null) {
+            pauseMotion()
+            recordingError=false
+            recordingPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        }
+    }
+
+    private fun dismissRecording() {
+        recordingDraft=null
+        pendingRecording?.close()
+        pendingRecording=null
+    }
+
+    @Composable private fun RecordingDialogs() {
+        val imported=pendingRecording
+        val draft=recordingDraft
+        if(imported!=null && draft==null) RecordingTrimDialog(imported.media,editor.scene,screenFit,
+            ::dismissRecording) { selected -> recordingDraft=selected }
+        if(imported!=null && draft!=null && !exportBusy) VideoExportOptions(::dismissRecording) { selected ->
+            if(Build.VERSION.SDK_INT>=29) {
+                try {
+                    val plan=RecordingExportPlan.from(draft,selected)
+                    videoHolder.startRecording(applicationContext,plan,imported)
+                    // Controller owns the import lease after accepted start.
+                    pendingRecording=null
+                    recordingDraft=null
+                } catch(_: IllegalArgumentException) {
+                    recordingError=true
+                    dismissRecording()
+                } catch(_: IllegalStateException) {
+                    recordingError=true
+                    dismissRecording()
+                }
+            }
+        }
+        if(recordingError) AlertDialog(onDismissRequest={recordingError=false},
+            title={Text(stringResource(R.string.recording_import))},
+            text={Text(stringResource(R.string.recording_error))},
+            confirmButton={TextButton(onClick={recordingError=false}){Text(stringResource(android.R.string.ok))}})
+    }
+
     internal fun acceptImported(result: ProjectStore.ImportedPhoto) {
         val current = document
         if (current == null || isDestroyed) { projectStore.release(result); return }
@@ -380,6 +449,7 @@ class MainActivity : ComponentActivity() {
         setContent { StudioTheme {
             LaunchedEffect(exportHolder.revision) { launchReadyExport() }
             ProjectDialogs()
+            RecordingDialogs()
             VideoExportStatus(videoHolder)
             if (projectLoading || projectOpenFailed) {
                 Surface(Modifier.fillMaxSize()) {
@@ -397,7 +467,7 @@ class MainActivity : ComponentActivity() {
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
-                OutputTools(exportBusy,exportMessage,::exportStill,::exportVideo),
+                OutputTools(exportBusy,exportMessage,::exportStill,::exportVideo,::pickRecording),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } }
     }
 
@@ -573,6 +643,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
+        dismissRecording()
         // Pending imports/restores still own results; let their stale callbacks dispose safely.
         photoWorker.shutdown()
         pendingPreview?.recycle(); pendingPreview = null
@@ -661,7 +732,8 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,
-    val exportStill:(Boolean,Boolean,StillAspect,Int,StillFormat)->Unit,val exportVideo:(VideoOutput)->Unit)
+    val exportStill:(Boolean,Boolean,StillAspect,Int,StillFormat)->Unit,val exportVideo:(VideoOutput)->Unit,
+    val pickRecording:()->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
@@ -766,6 +838,13 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         }
                     }
                     else -> {
+                        if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) {
+                            OutlinedButton(onClick=output.pickRecording,
+                                enabled=!output.exportBusy && !device.importing && state.activeGestureId==null,
+                                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                                Text(stringResource(R.string.recording_import))
+                            }
+                        }
                         if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q && (state.scene.motion?.durationUs ?: 0L)>0L) {
                             Button(onClick={showVideo=true},enabled=!output.exportBusy && !device.importing &&
                                 !device.photoError && !project.missingMedia && state.activeGestureId==null && status==R.string.fixture_ready,

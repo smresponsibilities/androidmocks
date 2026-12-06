@@ -155,4 +155,16 @@
     <string name="video_advertised_profiles">Available options are based on advertised encoder support. Actual export may still fail.</string>
     <string name="video_profile_label">%1$s · %2$s</string>
     <string name="video_profile_unavailable">Not supported by the advertised encoder</string>
+    <string name="recording_import">Export screen recording</string>
+    <string name="recording_trim">Trim recording</string>
+    <string name="recording_transient_note">Use this recording for one export. Your current project and screenshot are unchanged. Live preview is not available.</string>
+    <string name="recording_source_duration">Source duration: %1$s s</string>
+    <string name="recording_start">Start (seconds)</string>
+    <string name="recording_end">End (seconds)</string>
+    <string name="recording_static_camera">Hold current camera</string>
+    <string name="recording_authored_camera">Use authored camera motion</string>
+    <string name="recording_camera_duration">Camera timeline: %1$s s</string>
+    <string name="recording_invalid_trim">Enter a valid trim. For authored motion, trim duration must equal the camera timeline.</string>
+    <string name="recording_next">Choose output</string>
+    <string name="recording_error">Could not prepare the recording. Use a supported AVC recording and try again.</string>
 </resources>

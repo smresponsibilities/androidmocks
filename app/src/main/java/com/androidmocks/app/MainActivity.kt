@@ -414,7 +414,7 @@ class MainActivity : ComponentActivity() {
             document = next
             enqueueProject(next,immediate=true)
         }
-        studioViewport?.showPhoto(null,screenFit)
+        studioViewport?.showDemo(editor.scene.device)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -478,7 +478,9 @@ class MainActivity : ComponentActivity() {
         showStudioScene(displayScene())
         screenStatusListener = { ok -> photoError = !ok }
         changeScreenFit(screenFit)
-        pendingPreview?.let { showPhoto(it,screenFit); pendingPreview = null }
+        val imported=pendingPreview
+        if(imported!=null) {showPhoto(imported,screenFit);pendingPreview=null}
+        else if(!hasPhoto && !missingMedia) showDemo(editor.scene.device)
         setActive(started)
         studioViewport = this
     }
@@ -853,20 +855,16 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             PanPad(editable,pose.begin,pose.pan,pose.end,pose.resetPan,pose.nudgePan)
                         }
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            if(maxWidth<300.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f) {
+                            if(maxWidth<270.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f) {
                                 Column { rulers();movePad() }
                             } else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                 Column(Modifier.weight(1f)) { rulers() }
                                 movePad()
                             }
                         }
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(onClick = pose.zoomIn) { Text(stringResource(R.string.fixture_zoom_in)) }
-                            TextButton(onClick = pose.zoomOut) { Text(stringResource(R.string.fixture_zoom_out)) }
-                            TextButton(onClick = pose.reset) { Text(stringResource(R.string.fixture_reset)) }
-                        }
                         val compositions = listOf(R.string.pose_front,R.string.pose_hero,R.string.pose_side,R.string.pose_detail)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StudioToolButton(R.string.fixture_reset,8,editable,pose.reset)
                             StudioComposition.entries.forEachIndexed { index, preset ->
                                 OutlinedButton(onClick = { pose.chooseComposition(preset) }) { Text(stringResource(compositions[index])) }
                             }

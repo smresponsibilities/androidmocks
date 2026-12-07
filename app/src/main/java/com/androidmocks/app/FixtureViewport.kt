@@ -59,6 +59,13 @@ internal class FixtureViewport(
     var studioTouch: ((MotionEvent) -> Boolean)? = null
     private var loadedDevice: StudioDevice? = null
     private var photo: Bitmap? = null
+    internal var demoScreenActive=false
+        private set
+
+    fun showDemo(device:StudioDevice) {
+        showPhoto(FieldNotesDemo.create(device),ScreenFit.CONTAIN)
+        demoScreenActive=true
+    }
     private var fit = ScreenFit.CONTAIN
     private val screenWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val screenGeneration = java.util.concurrent.atomic.AtomicLong()
@@ -83,6 +90,7 @@ internal class FixtureViewport(
 
     /** Transfers bitmap ownership; all CPU reads and recycling share one FIFO worker. */
     fun showPhoto(value: Bitmap?, mode: ScreenFit) {
+        demoScreenActive=false
         if (disposed) { value?.recycle(); return }
         if (photo === value && fit == mode) return
         val previous = photo
@@ -145,7 +153,9 @@ internal class FixtureViewport(
                 ready = false
                 statusListener?.invoke(R.string.fixture_waiting)
             }
-            if (previous?.device != value.device && photo != null) prepareScreen()
+            if (previous?.device != value.device && photo != null) {
+                if(demoScreenActive) showDemo(value.device) else prepareScreen()
+            }
             if (previous?.device != value.device || previous?.finish != value.finish) current?.finish(value.finish)
             if (previous?.device != value.device || previous?.glare != value.glare) current?.glare(value.glare)
             if (previous?.background != value.background || previous?.customBackgroundRgb != value.customBackgroundRgb)
@@ -503,6 +513,8 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var focusRig = CameraRig.Default
     private var backdrop: FilamentAsset? = null
     private var floorShadow: FilamentAsset? = null
+    private var behindShadow: FilamentAsset? = null
+    private var floorLightY = StudioLighting.NEUTRAL.y
     private var floorLightX = StudioLighting.NEUTRAL.x
     private var floorLightZ = StudioLighting.NEUTRAL.z
     private var gradientActive = false
@@ -611,6 +623,11 @@ internal class RenderSession private constructor(private val engine: Engine) {
                 world.removeEntities(owned.entities)
                 loader.destroyAsset(owned)
             }
+        }
+        lifetime.register(Slot.BEHIND_SHADOW) {
+            val owned=behindShadow
+            behindShadow=null
+            if(owned!=null) {world.removeEntities(owned.entities);loader.destroyAsset(owned)}
         }
         loadModel(bytes)
     }
@@ -826,6 +843,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         check(instance != 0)
         if (enabled) {
             ensureFloorShadow()
+            if(behindShadow==null) behindShadow=createShadowAsset()
             val options = LightManager.ShadowOptions().apply {
                 mapSize = 1024
                 shadowFar = 4f
@@ -841,7 +859,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         manager.setShadowCaster(instance,enabled)
         model?.let(::configureModelShadows)
         view?.let(::configureViewShadows)
-        if(!enabled) floorShadow?.let { asset ->
+        if(!enabled) listOfNotNull(floorShadow,behindShadow).forEach { asset ->
             val rm=engine.renderableManager
             rm.setLayerMask(rm.getInstance(asset.renderableEntities.single()),0xff,0)
         }
@@ -849,8 +867,13 @@ internal class RenderSession private constructor(private val engine: Engine) {
 
     private fun ensureFloorShadow() {
         if(floorShadow!=null) return
+        floorShadow=createShadowAsset()
+    }
+
+    private fun createShadowAsset():FilamentAsset {
         val asset=requireNotNull(requireNotNull(assets).createAsset(SoftContactShadow.glb()))
-        floorShadow=asset
+        // Register ownership immediately, including partial resource-load failure.
+        if(floorShadow==null) floorShadow=asset else behindShadow=asset
         requireNotNull(resources).loadResources(asset)
         asset.releaseSourceData()
         val rm=engine.renderableManager
@@ -860,6 +883,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         rm.setCulling(instance,false)
         rm.setLayerMask(instance,0xff,0)
         requireNotNull(scene).addEntities(asset.entities)
+        return asset
     }
 
     private fun updateFloorShadow(rig:CameraRig) {
@@ -872,6 +896,16 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val floorY=center[1]-half[1]-.002f
         val opacity=if(contactShadowsEnabled) SoftContactShadow.opacity(rig.position.y,floorY.toDouble()) else 0f
         rm.setLayerMask(instance,0xff,if(opacity>0f) 1 else 0)
+        behindShadow?.let { behind ->
+            val bi=rm.getInstance(behind.renderableEntities.single())
+            val a=if(contactShadowsEnabled) SoftContactShadow.behindOpacity(rig,floorY.toDouble()) else 0f
+            rm.setLayerMask(bi,0xff,if(a>0f) 1 else 0)
+            if(a>0f) {
+                val tm=engine.transformManager
+                tm.setTransform(tm.getInstance(behind.root),SoftContactShadow.behindTransform(rig,center,half,floorLightX,floorLightY,floorLightZ))
+                requireNotNull(rm.getMaterialInstanceAt(bi,0)).setParameter("baseColorFactor",1f,1f,1f,a)
+            }
+        }
         if(opacity==0f) return
         val tm=engine.transformManager
         tm.setTransform(tm.getInstance(asset.root),SoftContactShadow.transform(
@@ -891,6 +925,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val x=ray?.x?.toFloat() ?: preset.x
         val y=ray?.y?.toFloat() ?: preset.y
         val z=ray?.z?.toFloat() ?: preset.z
+        floorLightY=y
         floorLightX=x
         floorLightZ=z
         val manager = engine.lightManager

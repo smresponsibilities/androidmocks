@@ -595,7 +595,7 @@ for attempt in 1 2; do
        adb_cmd shell cat /sdcard/mocks-release-window.xml > "$release_dir/window-$attempt.xml" &&
        grep -Fq 'Export' "$release_dir/window-$attempt.xml" &&
        adb_cmd exec-out screencap -p > "$release_dir/screen-$attempt-$poll.png" &&
-       /usr/bin/python3 scripts/fixture_smoke.py pixels "$release_dir/screen-$attempt-$poll.png" "$release_dir/window-$attempt.xml"; then
+       /usr/bin/python3 scripts/fixture_smoke.py demo_pixels "$release_dir/screen-$attempt-$poll.png" "$release_dir/window-$attempt.xml"; then
       found=1
       break
     fi

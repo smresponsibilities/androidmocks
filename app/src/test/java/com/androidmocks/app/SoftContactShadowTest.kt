@@ -23,6 +23,16 @@ class SoftContactShadowTest {
         assertEquals(0,SoftContactShadow.alpha(.92,0.0))
     }
 
+    @Test fun behindMatteFadesAndStaysBehindModel() {
+        val rig=com.androidmocks.model.CameraRig.Default
+        val m=SoftContactShadow.behindTransform(rig,floatArrayOf(0f,0f,0f),floatArrayOf(.04f,.08f,.005f),-1f,-.5f,-1f)
+        assertTrue(m[14]<-.005f)
+        assertTrue(m[0]>.04f && m[9]>.08f)
+        assertTrue(SoftContactShadow.behindOpacity(rig,-.08)>.5f)
+        assertEquals(0f,SoftContactShadow.behindOpacity(rig.orbit(0.0,45.0),-.08),0f)
+        assertEquals(0f,SoftContactShadow.behindOpacity(rig.orbit(0.0,-45.0),-.08),0f)
+    }
+
     @Test fun floorAndFadeAreWorldSpaceAndBounded() {
         val m=SoftContactShadow.transform(0f,-.0814f,0f,.0388f,.005f,-.8f,-.8f)
         assertEquals(-.0834f,m[13],.000001f)

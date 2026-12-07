@@ -112,7 +112,7 @@
     <string name="focus_subtle">Subtle</string>
     <string name="focus_portrait">Portrait</string>
     <string name="focus_transparent_export_note">Transparent PNG uses sharp focus to preserve transparency. Choose a background to keep lens blur.</string>
-    <string name="studio_contact_shadows_help">Soft shadows around device details and a subtle floor shadow. The floor shadow fades at low camera angles.</string>
+    <string name="studio_contact_shadows_help">Soft shadows around device details, a floor contact matte, and a shallow-angle behind matte. Both mattes fade below the floor.</string>
     <string name="light_neutral">Neutral</string>
     <string name="light_warm">Warm</string>
     <string name="light_edge">Edge</string>

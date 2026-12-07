@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from scripts.fixture_smoke import crashes, pixels, ready, viewport_bounds
+from scripts.fixture_smoke import crashes, demo_pixels, pixels, ready, viewport_bounds
 
 
 class FixtureSmokeTest(unittest.TestCase):
@@ -43,6 +43,17 @@ class FixtureSmokeTest(unittest.TestCase):
         self.colored((0, 0))
         with self.assertRaisesRegex(ValueError, "Missing visible"):
             pixels(self.png, self.xml)
+
+    def test_consumer_demo_distinguishes_diagnostic_quadrants(self):
+        self.colored((55, 55))
+        with self.assertRaisesRegex(ValueError, "Field Notes"):
+            demo_pixels(self.png, self.xml)
+        image = Image.new("RGB", (160, 160), (25, 25, 25))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((60, 46, 99, 114), fill=(244, 241, 232))
+        draw.rectangle((64, 70, 95, 94), fill=(32, 83, 66))
+        image.save(self.png)
+        demo_pixels(self.png, self.xml)
 
     def test_flipped_screen_fails(self):
         self.colored((55, 55), flip=True)

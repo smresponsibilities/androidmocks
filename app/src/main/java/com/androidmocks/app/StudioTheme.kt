@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.Color
 internal val StudioInk = Color(0xFFF2F5F9)
 internal val StudioMuted = Color(0xFF96A0B0)
 internal val StudioSurround = Color(0xFF0D0F12)
-internal val StudioDock = Color(0xFF15181E)
+internal val StudioDock = Color(0xFF12151B)
 internal val StudioChip = Color(0xFF1F242E)
 internal val StudioStroke = Color(0xFF282E3B)
 internal val StudioAccent = Color(0xFF5CE1C6)

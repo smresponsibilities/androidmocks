@@ -94,6 +94,25 @@ def pixels(path, hierarchy):
         raise ValueError(f"Unexpected screen orientation: {centers}")
     print("PASS: visible original GLB screen, four correctly oriented color regions", groups)
 
+def demo_pixels(path, hierarchy):
+    """Consumer launch must display the original cream/forest demo, not the RGBY fixture."""
+    from PIL import Image
+    with Image.open(path) as source:
+        img = source.convert("RGB")
+    x0, y0, x1, y1 = viewport_bounds(hierarchy)
+    if x1 > img.width or y1 > img.height:
+        raise ValueError("Viewport outside screenshot")
+    img = img.crop((x0, y0, x1, y1)).resize((256, 256))
+    paper = forest = 0
+    for r, g, b in img.getdata():
+        if r > 145 and g > 140 and b > 115 and r >= g >= b and r-b < 65:
+            paper += 1
+        if g > 45 and g > 1.22*r and g > 1.06*b:
+            forest += 1
+    if paper <= 120 or forest <= 80:
+        raise ValueError(f"Field Notes not visible: paper={paper}, forest={forest}")
+    print(f"PASS: Field Notes screen: paper={paper}, forest={forest}")
+
 
 if __name__ == "__main__":
-    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels}[sys.argv[1]](*sys.argv[2:])
+    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels, "demo_pixels": demo_pixels}[sys.argv[1]](*sys.argv[2:])

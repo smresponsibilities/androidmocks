@@ -40,9 +40,10 @@ import kotlin.math.roundToInt
 
 @Composable internal fun DeviceCards(selected:StudioDevice,labels:List<Int>,choose:(StudioDevice)->Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        StudioDevice.entries.forEachIndexed { i,device ->
+        listOf(StudioDevice.PHONE,StudioDevice.SLAB,StudioDevice.TABLET).forEach { device ->
+            val i=device.ordinal
             FilterChip(selected==device,onClick={choose(device)},modifier=Modifier.heightIn(min=64.dp),label={
-                Column(Modifier.widthIn(min=64.dp).padding(vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                Column(Modifier.widthIn(min=58.dp).padding(vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                     Canvas(Modifier.size(46.dp,38.dp)) {
                         val height=size.height-4.dp.toPx()
                         val width=height*(if(device==StudioDevice.TABLET) .72f else if(device==StudioDevice.SLAB) .54f else .46f)
@@ -85,7 +86,8 @@ import kotlin.math.roundToInt
                 Box(Modifier.size(26.dp).background(Brush.radialGradient(listOf(
                     if(customRgb==null) StudioAccent else Color(customRgb or 0xff000000.toInt()),StudioSurround)),CircleShape))
             })
-        StudioBackground.entries.forEachIndexed { i,bg ->
+        StudioBackground.entries.sortedByDescending { it.gradient }.forEach { bg ->
+            val i=bg.ordinal
             val tint=Color(bg.red,bg.green,bg.blue)
             FilterChip(!transparent && customRgb==null && selected==bg,onClick={choose(bg)},modifier=Modifier.heightIn(min=48.dp),
                 label={Text(stringResource(labels[i]))},leadingIcon={

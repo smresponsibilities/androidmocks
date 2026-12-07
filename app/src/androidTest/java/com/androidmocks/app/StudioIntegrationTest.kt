@@ -38,15 +38,19 @@ class StudioIntegrationTest {
                     latch.countDown()
                 } else {
                     count = view.submittedFrameCount
+                    val demo=view.demoScreenActive
                     val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
                     PixelCopy.request(view, bitmap, { code ->
                         try {
                             if (code == PixelCopy.SUCCESS) {
                                 val groups = IntArray(4)
+                                var paper=0;var forest=0
                                 val pixels = IntArray(256*256)
                                 bitmap.getPixels(pixels,0,256,0,0,256,256)
                                 for (p in pixels) {
                                     val r=Color.red(p); val g=Color.green(p); val b=Color.blue(p)
+                                    if(r>145 && g>140 && b>115 && r>=g && g>=b && r-b<65) paper++
+                                    if(g>45 && g>1.22*r && g>1.06*b) forest++
                                     when {
                                         r>60 && 100*r>135*g && 100*r>135*b -> groups[0]++
                                         g>60 && 100*g>135*r && 100*g>135*b -> groups[1]++
@@ -54,7 +58,7 @@ class StudioIntegrationTest {
                                         minOf(r,g)>80 && 100*minOf(r,g)>145*b && 100*maxOf(r,g)<145*minOf(r,g) -> groups[3]++
                                     }
                                 }
-                                valid.set(groups.all { it > 30 })
+                                valid.set(if(demo) paper>120 && forest>80 else groups.all { it > 30 })
                             }
                         } finally { bitmap.recycle(); latch.countDown() }
                     }, Handler(Looper.getMainLooper()))

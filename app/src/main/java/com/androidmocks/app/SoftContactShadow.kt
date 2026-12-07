@@ -6,6 +6,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.DeflaterOutputStream
+import com.androidmocks.model.CameraRig
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -35,6 +37,26 @@ internal object SoftContactShadow {
         // The directional-light vector points in the direction rays travel.
         return floatArrayOf(rx,0f,0f,0f, 0f,1f,0f,0f, 0f,0f,rz,0f,
             centerX+lightX*.012f,minY-.002f,centerZ+lightZ*.012f,1f)
+    }
+
+    /** Camera-facing ambient matte, faded out below the floor and above shallow views. */
+    fun behindOpacity(rig:CameraRig,floorY:Double):Float {
+        val elevation=(rig.position.y-rig.target.y)/rig.distanceMeters
+        return (.65*(1-abs(elevation)/.309).coerceIn(0.0,1.0)*opacity(rig.position.y,floorY)).toFloat()
+    }
+    fun behindTransform(rig:CameraRig,center:FloatArray,half:FloatArray,lx:Float,ly:Float,lz:Float):FloatArray {
+        val eye=rig.position;val up=rig.up
+        val bx=(eye.x-rig.target.x)/rig.distanceMeters
+        val by=(eye.y-rig.target.y)/rig.distanceMeters
+        val bz=(eye.z-rig.target.z)/rig.distanceMeters
+        val rx=up.y*bz-up.z*by;val ry=up.z*bx-up.x*bz;val rz=up.x*by-up.y*bx
+        fun extent(x:Double,y:Double,z:Double)=abs(x)*half[0]+abs(y)*half[1]+abs(z)*half[2]
+        val depth=extent(bx,by,bz)+.012
+        val sx=extent(rx,ry,rz)*1.9;val sz=extent(up.x,up.y,up.z)*1.45
+        val dot=lx*bx+ly*by+lz*bz
+        return doubleArrayOf(rx*sx,ry*sx,rz*sx,0.0,bx,by,bz,0.0,up.x*sz,up.y*sz,up.z*sz,0.0,
+            center[0]-bx*depth+(lx-dot*bx)*.012,center[1]-by*depth+(ly-dot*by)*.012,
+            center[2]-bz*depth+(lz-dot*bz)*.012,1.0).map {it.toFloat()}.toFloatArray()
     }
 
     /** PNG with black straight RGB and bounded alpha; generated once per asset. */

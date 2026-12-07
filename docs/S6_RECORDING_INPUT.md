@@ -47,3 +47,5 @@ Run 47693080684 on b9a47eb: Android compilation, unit tests, R8, debug/release l
 ## Wave 2 staging — not yet publishable
 
 Draft implements pure JVM crop/stride extraction, explicit BT.601 matrix and primary conversion, strict HEVC Main SDR admission, and cooperative producer notification of drain failure. Remaining before any branch push: independently verify color reference values, add patterned VFR + CRC clip and native oracle, real synthetic HEVC acceptance/rejection, ENOSPC fault injection and bounded native retirement evidence, live preview/thumbnail cache ownership. The existing native green checkpoint remains unchanged.
+
+Second staging object adds 1080x1920 quadrants, 1px border and CRC32 frame/PTS payload (not a false pixel-exact CRC claim), host AVC/HEVC Main and Main10/PQ generator, native source decode tests, and a drain-side injected ENOSPC callback with a <2s assertion and private stage directory cleanup. This is not a real filesystem ENOSPC syscall nor a MediaStore orphan-row oracle yet. B4 preview still open. Do not push incomplete staging or assert tests passed until exercised.

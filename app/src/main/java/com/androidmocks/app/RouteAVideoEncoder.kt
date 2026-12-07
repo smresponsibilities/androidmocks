@@ -59,13 +59,14 @@ internal object RouteAVideoEncoder {
     fun encodeRecording(context: Context, snapshot: RecordingExportPlan,
                         source: ProjectStore.PinnedRecording,
                         cancelled: () -> Boolean = { false },
-                        progress: (VideoJobState) -> Unit = {}): StagedVideo {
+                        progress: (VideoJobState) -> Unit = {},
+                        sampleWritten:(Long,Long)->Unit={_,_->}): StagedVideo {
         checkActive(cancelled)
         require(snapshot.media==source.media) { "Pinned recording differs from export snapshot" }
         val trim=source.inspection.timeline.trim(snapshot.media.trimStartUs,snapshot.media.trimEndUs)
         require(trim.durationUs==snapshot.video.durationUs)
         return encodeInternal(context,snapshot.video,null,RecordingInput(snapshot,source),
-            cancelled,progress)
+            cancelled,progress,sampleWritten)
     }
 
     private data class RecordingInput(val snapshot: RecordingExportPlan,
@@ -73,7 +74,8 @@ internal object RouteAVideoEncoder {
 
     private fun encodeInternal(context: Context, plan: VideoExportPlan, screen: FrozenVideoScreen?,
                                recording: RecordingInput?, cancelled: () -> Boolean,
-                               progress: (VideoJobState) -> Unit): StagedVideo {
+                               progress: (VideoJobState) -> Unit,
+                               sampleWritten:(Long,Long)->Unit={_,_->}): StagedVideo {
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             "Video export requires Android 10 or later"
         }
@@ -113,7 +115,7 @@ internal object RouteAVideoEncoder {
                     try {
                         AvcMuxDrain.drain(codec, file, size.width, size.height,
                             plan.output.rate, plan.durationUs, 1L, DRAIN_TIMEOUT_MS,
-                            cancelled = { abortDrain.get() })
+                            cancelled = { abortDrain.get() },sampleWritten=sampleWritten)
                     } catch(failure:Throwable) {
                         drainFailure.compareAndSet(null,failure)
                         throw failure

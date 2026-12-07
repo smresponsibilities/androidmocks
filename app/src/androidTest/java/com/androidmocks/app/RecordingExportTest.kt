@@ -18,6 +18,54 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=29)
 class RecordingExportTest {
+    @Test fun patternedAvcAndHevcSdrWithHdrRejection() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val folder=File(context.cacheDir,"recording-vfr-evidence")
+        val store=ProjectStore.get(context)
+        for(name in listOf("pattern.mp4","pattern-hevc.mp4")) {
+            val file=File(folder,name)
+            assertTrue(file.isFile)
+            store.importRecordingStream { file.inputStream() }.get(60,TimeUnit.SECONDS).use { imported ->
+                assertEquals(1080,imported.media.width);assertEquals(1920,imported.media.height)
+                store.pinRecording(imported.media).get(60,TimeUnit.SECONDS).use { source ->
+                    var count=0
+                    RecordingDecoder.decode(source) { frame ->
+                        assertEquals(1080,frame.width);assertEquals(1920,frame.height)
+                        val converter=RecordingColor.Converter(RecordingColor.Range.LIMITED)
+                        fun marker(x:Int,y:Int):Int {
+                            val rgb=converter.argb(frame.luma(x,y),frame.chromaU(x/2,y/2),frame.chromaV(x/2,y/2))
+                            val r=rgb ushr 16 and 255;val g=rgb ushr 8 and 255;val b=rgb and 255
+                            return when {
+                                r>g+60 && r>b+60 -> 0
+                                g>r+60 && g>b+60 -> 1
+                                b>r+60 && b>g+60 -> 2
+                                r>b+60 && g>b+60 -> 3
+                                else -> error("Ambiguous pattern")
+                            }
+                        }
+                        for(q in 0..3) assertEquals((q+count)%4,marker(if(q%2==0)270 else 810,if(q/2==0)480 else 1440))
+                        val payload=ByteArray(8)
+                        for(bit in 0 until 64) {
+                            val y=frame.luma(60+bit*12+6,72)
+                            assertTrue("Ambiguous barcode",y<=70 || y>=185)
+                            if(y>=185) payload[bit/8]=(payload[bit/8].toInt() or (1 shl (7-bit%8))).toByte()
+                        }
+                        val bytes=java.nio.ByteBuffer.wrap(payload)
+                        assertEquals(count,bytes.int)
+                        val crc=java.util.zip.CRC32()
+                        crc.update(java.nio.ByteBuffer.allocate(8).putInt(count).putInt(frame.ptsUs.toInt()).array())
+                        assertEquals(crc.value,bytes.int.toLong() and 0xffffffffL)
+                        count++
+                    }
+                    assertEquals(4,count)
+                }
+            }
+        }
+        val hdr=File(folder,"pattern-hdr.mp4")
+        assertTrue(hdr.isFile)
+        assertThrows(IllegalArgumentException::class.java){RecordingImport.inspect(hdr)}
+    }
+
     @Test fun importedVfrRecordingPreservesSelectedFrameIdentity() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val evidence=File(context.cacheDir,"recording-vfr-evidence").apply { mkdirs() }
@@ -74,6 +122,15 @@ class RecordingExportTest {
                 stage.file.copyTo(output,overwrite=true)
                 assertEquals(stage.report.identity,VerifiedVideoBytes.identify(output))
             }
+            val before=context.cacheDir.listFiles()?.filter {it.name.startsWith("video-export-")}?.map {it.name}?.toSet().orEmpty()
+            val injected=android.system.ErrnoException("writeSampleData",android.system.OsConstants.ENOSPC)
+            val failureStart=android.os.SystemClock.elapsedRealtime()
+            val diskFailure=runCatching {
+                RouteAVideoEncoder.encodeRecording(context,plan,source,sampleWritten={_,_->throw injected}).close()
+            }.exceptionOrNull()
+            assertSame(injected,diskFailure)
+            assertTrue("Cooperative drain abort exceeded 2 s",android.os.SystemClock.elapsedRealtime()-failureStart<2000L)
+            assertEquals(before,context.cacheDir.listFiles()?.filter {it.name.startsWith("video-export-")}?.map {it.name}?.toSet().orEmpty())
             var cancel=false
             val failure=runCatching {
                 RouteAVideoEncoder.encodeRecording(context,plan,source,

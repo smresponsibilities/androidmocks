@@ -100,8 +100,20 @@ class GenericDeviceTest(unittest.TestCase):
         for name,d in PRESETS.items():
             doc,binary=unpack(make_glb(d,24))
             meshes={m["name"]:m["primitives"][0] for m in doc["meshes"]}
-            lenses=1 if name=="tablet" else 2
-            self.assertEqual(6+2*lenses,len(meshes))
+            lenses={"phone":5,"tablet":1,"slab":3}[name]
+            self.assertIn("front-selfie-glass",meshes)
+            self.assertIn("front-selfie-surround",meshes)
+            self.assertIn("rear-flash",meshes)
+            if name=="phone":
+                self.assertNotIn("rear-camera-plate",meshes)
+            if name=="slab":
+                self.assertIn("rear-camera-visor",meshes)
+                self.assertIn("rear-visor-window",meshes)
+            if name!="tablet":
+                for detail in ("front-earpiece","bottom-usbc","side-antenna-1","side-antenna-2"):
+                    self.assertIn(detail,meshes)
+            self.assertEqual(lenses,sum(key.startswith("rear-lens-rim-") for key in meshes))
+            self.assertEqual(lenses,sum(key.startswith("rear-lens-glass-") for key in meshes))
             for key,p in meshes.items():
                 if key in ("enclosure","screen","screen-glare"):
                     continue
@@ -116,14 +128,23 @@ class GenericDeviceTest(unittest.TestCase):
                     v=[pos[c][i]-pos[a][i] for i in range(3)]
                     cross=(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])
                     self.assertGreater(sum(x*y for x,y in zip(cross,norm[a])),0)
-                self.assertIn(p["material"],(2,3,4))
+                self.assertIn(p["material"],(2,3,4,7))
                 if key.startswith("rear-"):
                     self.assertLess(min(z for x,y,z in pos),-d.thickness/2)
                     self.assertLess(max(abs(x) for x,y,z in pos),d.width/2)
                     self.assertLess(max(abs(y) for x,y,z in pos),d.height/2)
-                else:
+                elif key.startswith("side-"):
                     self.assertGreater(max(x for x,y,z in pos),d.width/2)
                     self.assertLess(max(abs(z) for x,y,z in pos),d.thickness/2)
+                elif key.startswith("front-"):
+                    self.assertGreater(max(z for x,y,z in pos),d.thickness/2)
+                    self.assertLess(max(abs(x) for x,y,z in pos),d.width/2)
+                    self.assertLess(max(abs(y) for x,y,z in pos),d.height/2)
+                elif key.startswith("bottom-"):
+                    self.assertLess(min(y for x,y,z in pos),-d.height/2)
+                    self.assertLess(max(abs(z) for x,y,z in pos),d.thickness/2)
+                else:
+                    self.fail(f"Unclassified detail {key}")
             self.assertEqual(1,meshes["screen"]["material"])
             self.assertEqual(9987,doc["samplers"][0]["minFilter"])
             for j in range(1,lenses+1):
@@ -179,3 +200,16 @@ class GenericDeviceTest(unittest.TestCase):
         for n in (0,3,33,4.5,True):
             with self.assertRaises(ValueError):
                 make_glb(PRESETS["phone"],n)
+
+    def test_flagship_dimensions_and_camera_bounds(self):
+        expected={"phone":(.0776,.1628,.0082,.0045,.0015,.094),
+                  "slab":(.072,.1528,.0085,.0105,.0017,.09),
+                  "tablet":(.178,.246,.0058,.013,.0058,.16)}
+        for name,d in PRESETS.items():
+            w,h,z,r,b,radius=expected[name]
+            self.assertEqual((d.width,d.height,d.thickness,d.radius,d.bezel),(w,h,z,r,b))
+            doc,binary=unpack(make_glb(d,24))
+            for mesh in doc["meshes"]:
+                for p in mesh["primitives"]:
+                    for point in values(doc,binary,p["attributes"]["POSITION"]):
+                        self.assertLess(math.sqrt(sum(v*v for v in point)),radius)

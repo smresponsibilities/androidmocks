@@ -32,9 +32,10 @@ class Device:
 
 
 PRESETS = {
-    "phone": Device(.074, .154, .008, .012, .0012, .0028),
-    "tablet": Device(.178, .246, .007, .016, .0011, .006),
-    "slab": Device(.082, .146, .011, .007, .0015, .004),
+    # Stable asset/project IDs; original industrial design studies in meters.
+    "phone": Device(.0776, .1628, .0082, .0045, .00070, .0015),
+    "tablet": Device(.178, .246, .0058, .013, .00075, .0058),
+    "slab": Device(.072, .1528, .0085, .0105, .00075, .0017),
 }
 
 
@@ -151,29 +152,74 @@ def detail_mesh(part, center, side, segments, hollow=False):
             return -x,y,-z
         if side == "right":
             return z,y,-x
+        if side == "front":
+            return x,y,z
+        if side == "bottom":
+            return x,-z,y
         raise ValueError("Unsupported detail orientation")
     transformed=[tuple(a+b for a,b in zip(rotate(p),center)) for p in positions]
     return transformed,[rotate(n) for n in normals],indices
 
 
 def device_details(d):
-    """Independent generic hardware accents, no manufacturer likeness or trademarks."""
+    """Original industrial archetypes, no branded CAD, logo or model downloads.
+
+    Front optics and port inserts are independent dark surface geometry, not
+    Boolean holes through the screen or chassis. Open rear rings remain actual
+    annuli, with lens glass below the outward rim. Distances in meters.
+    """
     rear=-d.thickness/2
-    tablet=d.width > .12
-    lens_radius=.0042 if tablet else .0038
-    gap=.002
-    lens_count=1 if tablet else 2
-    plate_width=2*lens_radius+.005
-    plate_height=lens_count*2*lens_radius+(lens_count-1)*gap+.005
-    cx=-d.width/2+max(d.radius,.010)+plate_width/2
-    cy=d.height/2-max(d.radius,.010)-plate_height/2
-    # Each rear piece is partially embedded in its support, not coplanar with it.
-    yield "rear-camera-plate", Detail(plate_width,plate_height,.0016,.003,.00035), (cx,cy,rear-.0006), "rear",2
-    for i in range(lens_count):
-        y=cy+(lens_count-1)*(.5)*(2*lens_radius+gap)-i*(2*lens_radius+gap)
-        yield f"rear-lens-rim-{i+1}", Detail(2*lens_radius,2*lens_radius,.0011,lens_radius*.95,.00025), (cx,y,rear-.00185),"rear",3
-        diameter=2*lens_radius-.0018
-        yield f"rear-lens-glass-{i+1}", Detail(diameter,diameter,.00105,diameter*.48,.00018), (cx,y,rear-.001795),"rear",4
+    front=d.thickness/2
+    tablet=d.width>.12
+    ultra=d==PRESETS["phone"]
+    def disc(diameter,thickness,bevel):
+        return Detail(diameter,diameter,thickness,diameter*.48,bevel)
+    def optics(i,x,y,diameter,base):
+        rim_t=.0011
+        center=base-.00045
+        glass_d=diameter-.0018
+        yield f"rear-lens-rim-{i}",disc(diameter,rim_t,.00025),(x,y,center),"rear",3
+        yield f"rear-lens-glass-{i}",disc(glass_d,.00105,.00018),(x,y,center+.000055),"rear",4
+    if ultra:
+        # Individual rings: three large vertical optics, two smaller offset
+        # optics. The arrangement is an original generic product study.
+        x=-d.width/2+.013
+        y=d.height/2-.014
+        for i in range(3):
+            yield from optics(i+1,x,y-i*.015,.0116,rear)
+        for i in range(2):
+            yield from optics(i+4,x+.015,y-.007-i*.015,.0072,rear)
+        flash=(x+.015,y-.039,rear-.00018)
+        yield "rear-flash",disc(.0036,.0004,.00008),flash,"rear",7
+    elif tablet:
+        x=-d.width/2+.017
+        y=d.height/2-.017
+        yield "rear-camera-plate",Detail(.022,.023,.0016,.005,.00035),(x,y,rear-.00055),"rear",3
+        yield from optics(1,x-.003,y+.002,.009,rear-.00135)
+        yield "rear-flash",disc(.0035,.0004,.00008),(x+.005,y-.004,rear-.00145),"rear",7
+    else:
+        # Horizontal capsule module with dark optical window.
+        y=d.height/2-.022
+        yield "rear-camera-visor",Detail(d.width-.005,.018,.0025,.0088,.0005),(0,y,rear-.00085),"rear",3
+        yield "rear-visor-window",Detail(.052,.013,.0008,.0062,.00018),(-.005,y,rear-.00205),"rear",2
+        for i,x in enumerate((-.022,-.008,.006),1):
+            yield from optics(i,x,y,.0098,rear-.0024)
+        yield "rear-flash",disc(.0036,.00045,.00008),(.024,y,rear-.00205),"rear",7
+    # Keep the front screen UV surface and glare contract unchanged. Optical
+    # inset sits above the transparent glare plane and does not alter texture UV.
+    cx=d.width/2-d.bezel-.003 if tablet else 0.
+    cy=0. if tablet else d.height/2-d.bezel-.0038
+    yield "front-selfie-surround",disc(.0028,.00025,.00006),(cx,cy,front+.00043),"front",2
+    yield "front-selfie-glass",disc(.0015,.00022,.00005),(cx,cy,front+.00057),"front",4
+    if not tablet:
+        yield "front-earpiece",Detail(.013,.00054,.00018,.00025,.00004),(0,d.height/2-.00075,front+.00006),"front",2
+        # Dark decorative rail inlays and connector/speaker inserts, not
+        # simulated through-holes. Avoid coplanar surfaces.
+        for i,y in enumerate((d.height*.30,-d.height*.33),1):
+            yield f"side-antenna-{i}",Detail(d.thickness*.68,.00065,.00022,.00030,.00005),(d.width/2+.00006,y,0),"right",2
+        yield "bottom-usbc",Detail(.0084,.0025,.00028,.00120,.00006),(0,-d.height/2-.00007,0),"bottom",2
+        for i,x in enumerate((.010,.013,.016),1):
+            yield f"bottom-speaker-{i}",disc(.0014,.00024,.00005),(x,-d.height/2-.00006,0),"bottom",2
     for i,y in enumerate((d.height*.23,d.height*.06)):
         width=d.thickness*.46
         height=min(.014,d.height*.115)
@@ -196,7 +242,8 @@ def make_glb(device, segments=12):
                       {"name":"machined-detail","pbrMetallicRoughness":{"baseColorFactor":[.30,.32,.36,1],"metallicFactor":.8,"roughnessFactor":.24}},
                       {"name":"lens-glass","pbrMetallicRoughness":{"baseColorFactor":[.012,.018,.035,1],"metallicFactor":0,"roughnessFactor":.04}},
                       {"name":"front-bezel","pbrMetallicRoughness":{"baseColorFactor":[.012,.014,.018,1],"metallicFactor":0,"roughnessFactor":.05}},
-                      {"name":"rear-back","pbrMetallicRoughness":{"baseColorFactor":[.11,.13,.16,1],"metallicFactor":0,"roughnessFactor":.42}}],
+                      {"name":"rear-back","pbrMetallicRoughness":{"baseColorFactor":[.11,.13,.16,1],"metallicFactor":0,"roughnessFactor":.42}},
+                      {"name":"flash-diffuser","pbrMetallicRoughness":{"baseColorFactor":[.82,.78,.65,1],"metallicFactor":0,"roughnessFactor":.35}}],
          "images":[],"textures":[{"source":0,"sampler":0}],
          "samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":33071,"wrapT":33071}]}
     binary=bytearray()
@@ -238,7 +285,8 @@ def make_glb(device, segments=12):
     p,n,i,uv=screen(device,segments)
     mesh("screen",p,n,i,1,uv)
     for name,part,center,side,material in device_details(device):
-        p,n,i=detail_mesh(part,center,side,min(segments,8),hollow=name.startswith("rear-lens-rim-"))
+        detail_segments=min(segments,6 if name.startswith("rear-lens-rim-") else 4)
+        p,n,i=detail_mesh(part,center,side,detail_segments,hollow=name.startswith("rear-lens-rim-"))
         index=len(doc["meshes"])
         mesh(name,p,n,i,material)
         doc["nodes"].append({"name":name,"mesh":index})

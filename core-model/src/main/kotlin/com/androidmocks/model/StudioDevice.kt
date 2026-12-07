@@ -2,9 +2,10 @@ package com.androidmocks.model
 
 enum class StudioDevice(val assetName: String, val legacyHomeDistance: Double,
     val legacyMinDistance: Double, val boundingRadius: Double, val screenAspect: Double) {
-    PHONE("phone-high.glb", 0.4, 0.18, 0.09, .0684/.1484),
-    TABLET("tablet-high.glb", 0.65, 0.30, 0.16, .166/.234),
-    SLAB("slab-high.glb", 0.4, 0.18, 0.09, .074/.138);
+    // Preserve serialized IDs and filenames across the original archetype refresh.
+    PHONE("phone-high.glb", 0.4, 0.18, 0.094, .0746/.1598),
+    TABLET("tablet-high.glb", 0.65, 0.30, 0.16, .1664/.2344),
+    SLAB("slab-high.glb", 0.4, 0.18, 0.09, .0686/.1494);
 
     companion object {
         const val MAX_DISTANCE = 3.0

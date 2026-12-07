@@ -39,7 +39,7 @@ import kotlin.math.*
         stringResource(R.string.studio_pan_down) to (0.0 to -.05))
     Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(2.dp)) {
         Canvas(Modifier.size(88.dp).background(StudioChip,RoundedCornerShape(12.dp))
-            .border(1.dp,StudioStroke,RoundedCornerShape(12.dp)).semantics {
+            .border(1.dp,StudioStroke,RoundedCornerShape(12.dp)).clearAndSetSemantics {
                 contentDescription=label
                 if(!enabled) disabled()
                 customActions=if(enabled) actions.map { (name,delta) ->
@@ -89,7 +89,7 @@ import kotlin.math.*
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             Canvas(Modifier.size(88.dp).background(StudioChip,RoundedCornerShape(12.dp))
-                .border(1.dp,StudioStroke,RoundedCornerShape(12.dp)).semantics {
+                .border(1.dp,StudioStroke,RoundedCornerShape(12.dp)).clearAndSetSemantics {
                     contentDescription=label
                     if(!enabled) disabled()
                     customActions=if(enabled) listOf(

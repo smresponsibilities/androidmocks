@@ -19,7 +19,8 @@ internal object SoftContactShadow {
         val r=sqrt(x*x+z*z)
         // Smooth taper to exact zero before reaching any edge.
         val taper=((.92-r)/.20).coerceIn(0.0,1.0)
-        return (255*.24*exp(-4.5*r*r)*taper*taper*(3-2*taper)).roundToInt()
+        val profile=.30*exp(-12*r*r)+.18*exp(-3*r*r)
+        return (255*profile*taper*taper*(3-2*taper)).roundToInt()
     }
 
     fun opacity(eyeY:Double,floorY:Double):Float =

@@ -11,7 +11,9 @@ class SoftContactShadowTest {
         assertEquals(64,image.width)
         assertEquals(64,image.height)
         val center=image.getRGB(31,31) ushr 24
-        assertTrue(center in 59..62)
+        assertTrue(center in 120..123)
+        assertTrue(SoftContactShadow.alpha(.2,0.0)>SoftContactShadow.alpha(.5,0.0))
+        assertTrue(SoftContactShadow.alpha(.5,0.0)>SoftContactShadow.alpha(.8,0.0))
         for(y in 0 until 64) for(x in 0 until 64) {
             val pixel=image.getRGB(x,y)
             assertEquals(0,pixel and 0xffffff)

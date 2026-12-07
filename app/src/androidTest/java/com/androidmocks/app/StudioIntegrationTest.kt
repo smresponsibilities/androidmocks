@@ -491,27 +491,50 @@ class StudioIntegrationTest {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=instrumentation.uiAutomation
         val label=instrumentation.targetContext.getString(labelId)
-        val deadline=SystemClock.elapsedRealtime()+8_000L
+        val packageName=instrumentation.targetContext.packageName
+        val minimum=(48*instrumentation.targetContext.resources.displayMetrics.density).toInt()-1
+        val service=requireNotNull(automation.serviceInfo)
+        val previousFlags=service.flags
+        service.flags=previousFlags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo=service
+        val seen=linkedSetOf<String>()
         var bounds:android.graphics.Rect?=null
-        while(bounds==null && SystemClock.elapsedRealtime()<deadline) {
-            val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
-            automation.rootInActiveWindow?.let(queue::add)
-            var visited=0
-            while(queue.isNotEmpty() && visited++<512) {
-                val node=queue.removeFirst()
-                if(node.isVisibleToUser && node.isEnabled && node.contentDescription?.toString()==label) {
-                    val candidate=android.graphics.Rect()
-                    node.getBoundsInScreen(candidate)
-                    if(candidate.width()>=32 && candidate.height()>=32) {
-                        bounds=candidate
-                        break
+        try {
+            val deadline=SystemClock.elapsedRealtime()+3_000L
+            while(bounds==null && SystemClock.elapsedRealtime()<deadline) {
+                instrumentation.waitForIdleSync()
+                val active=automation.rootInActiveWindow
+                val root=active?.takeIf { it.packageName?.toString()==packageName }
+                    ?: automation.windows.sortedByDescending { it.isActive || it.isFocused }
+                        .asSequence().mapNotNull { it.root }
+                        .firstOrNull { it.packageName?.toString()==packageName }
+                val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+                root?.let(queue::add)
+                var visited=0
+                while(queue.isNotEmpty() && visited++<512) {
+                    val node=queue.removeFirst()
+                    if(node.contentDescription?.toString()==label) {
+                        val candidate=android.graphics.Rect()
+                        node.getBoundsInScreen(candidate)
+                        seen.add("$label visible=${node.isVisibleToUser} enabled=${node.isEnabled} bounds=$candidate")
+                        if(node.isVisibleToUser && node.isEnabled &&
+                            candidate.width()>=minimum && candidate.height()>=minimum) {
+                            bounds=candidate
+                            break
+                        }
+                        // A compact inspector may scroll its lower pad, but the
+                        // actual injection still requires a fully visible touch surface.
+                        if(node.isEnabled) node.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
                     }
+                    for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
                 }
-                for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+                if(bounds==null) SystemClock.sleep(100)
             }
-            if(bounds==null) SystemClock.sleep(100)
+        } finally {
+            service.flags=previousFlags
+            automation.serviceInfo=service
         }
-        val area=requireNotNull(bounds) { "Drag control unavailable: $label" }
+        val area=requireNotNull(bounds) { "Drag control unavailable: $label; required=$minimum px; nodes=$seen" }
         val down=SystemClock.uptimeMillis()
         fun send(action:Int,fraction:Float) {
             val x=area.left+area.width()*(fromX+(toX-fromX)*fraction)

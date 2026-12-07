@@ -8,7 +8,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.disabled
 import kotlin.math.abs
@@ -107,7 +109,8 @@ import kotlin.math.roundToInt
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
             Text(label,Modifier.widthIn(min=54.dp,max=96.dp),style=MaterialTheme.typography.labelMedium)
             TactileRulerScrubber(label,value,range,axis,enabled,Modifier.weight(1f),
-                begin,{token,v->preview(token,axis,v)},end,{apply(axis,it)})
+                begin,{token,v->preview(token,axis,v)},end,{apply(axis,it)},
+                {apply(axis,axis.value(device.homeRig(),device))})
             Text(if(axis==PoseAxis.ZOOM) stringResource(R.string.pose_percent,value.roundToInt()) else stringResource(R.string.pose_degrees,value.roundToInt()),
                 Modifier.widthIn(min=60.dp).heightIn(min=48.dp).combinedClickable(enabled=enabled,onClick={numeric=axis},
                     onDoubleClick={apply(axis,axis.value(device.homeRig(),device))}).padding(10.dp),color=StudioAccent,
@@ -130,7 +133,7 @@ import kotlin.math.roundToInt
  */
 @Composable private fun TactileRulerScrubber(label:String,value:Double,range:ClosedFloatingPointRange<Double>,
     axis:PoseAxis,enabled:Boolean,modifier:Modifier,begin:()->Long?,preview:(Long,Double)->Unit,
-    end:(Long,Boolean)->Unit,apply:(Double)->Unit) {
+    end:(Long,Boolean)->Unit,apply:(Double)->Unit,reset:()->Unit) {
     val haptic=LocalHapticFeedback.current
     val current by rememberUpdatedState(value)
     val beginLatest by rememberUpdatedState(begin)
@@ -138,10 +141,13 @@ import kotlin.math.roundToInt
     val endLatest by rememberUpdatedState(end)
     val applyLatest by rememberUpdatedState(apply)
     val deltaPerDp=if(axis==PoseAxis.ZOOM) .55 else .65
-    Canvas(modifier.heightIn(min=48.dp).semantics {
+    val resetLabel=stringResource(R.string.fixture_reset)
+    val resetLatest by rememberUpdatedState(reset)
+    Canvas(modifier.widthIn(min=48.dp).height(48.dp).clearAndSetSemantics {
         contentDescription=label
         progressBarRangeInfo=ProgressBarRangeInfo(value.toFloat(),range.start.toFloat()..range.endInclusive.toFloat())
         if(!enabled) disabled()
+        customActions=if(enabled) listOf(CustomAccessibilityAction(resetLabel) {resetLatest();true}) else emptyList()
         setProgress { requested ->
             if(!enabled) false else {
                 applyLatest(requested.toDouble().coerceIn(range));true

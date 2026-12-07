@@ -852,11 +852,13 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         val movePad: @Composable ()->Unit = {
                             PanPad(editable,pose.begin,pose.pan,pose.end,pose.resetPan,pose.nudgePan)
                         }
-                        if(androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f) {
-                            rulers();movePad()
-                        } else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            Column(Modifier.weight(1f)) { rulers() }
-                            movePad()
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            if(maxWidth<300.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f) {
+                                Column { rulers();movePad() }
+                            } else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                Column(Modifier.weight(1f)) { rulers() }
+                                movePad()
+                            }
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = pose.zoomIn) { Text(stringResource(R.string.fixture_zoom_in)) }

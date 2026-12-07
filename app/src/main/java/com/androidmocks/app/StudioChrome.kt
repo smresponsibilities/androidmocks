@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -44,7 +45,7 @@ import com.androidmocks.model.StillAspect
     val aspectLabel=stringResource(AspectLabels[aspect.ordinal])
     val largeText=LocalDensity.current.fontScale>=1.5f
     var actionsOpen by remember { mutableStateOf(false) }
-    val dockAlpha by animateFloatAsState(if(dragging) .2f else 1f,
+    val dockAlpha by animateFloatAsState(if(dragging) .15f else 1f,
         spring(dampingRatio=.82f,stiffness=Spring.StiffnessMediumLow),label="dock alpha")
     val dock: @Composable (Modifier)->Unit = { modifier ->
         Surface(modifier.alpha(dockAlpha),color=StudioDock) {
@@ -54,7 +55,8 @@ import com.androidmocks.model.StillAspect
                         fadeIn(spring(dampingRatio=.82f,stiffness=Spring.StiffnessMediumLow)) togetherWith
                             fadeOut(spring(dampingRatio=.82f,stiffness=Spring.StiffnessMediumLow))
                     },label="inspector") { visibleTab ->
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+                        Column(Modifier.fillMaxSize().then(if(visibleTab!=tab) Modifier.clearAndSetSemantics {} else Modifier)
+                            .verticalScroll(rememberScrollState()).padding(14.dp),
                             verticalArrangement=Arrangement.spacedBy(10.dp)) { tools(visibleTab) }
                     }
                 }

@@ -91,7 +91,7 @@ internal class VideoSceneRenderer private constructor(
             try {
                 render.studioDevice = scene.device
                 render.background(scene.background, scene.customBackgroundRgb)
-                render.lighting(scene.lighting)
+                render.lighting(scene.lighting,scene.lightAim)
                 render.contactShadows(scene.contactShadows)
                 val size = plan.output.size
                 render.resize(size.width, size.height)

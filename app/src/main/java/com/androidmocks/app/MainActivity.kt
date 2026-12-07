@@ -355,7 +355,7 @@ class MainActivity : ComponentActivity() {
         catch (_: RuntimeException) { holder.finish(holder.session.generation,R.string.still_error) }
     }
     private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int, format: StillFormat) {
-        if (document == null || missingMedia || importing || projectLoading || exportBusy || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
+        if (document == null || missingMedia || importing || projectLoading || exportBusy || editor.activeGestureId!=null || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
         pauseMotion()
         val holder = exportHolder
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
@@ -461,10 +461,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-            } else StudioScreen(editor,status,::viewport,
+            } else StudioScreen(editor,status,::viewport,touch.dragging,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
-                PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::beginPoseGesture,::previewPoseGesture,::endPoseGesture),
-                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare,::autoMatchBackground),
+                PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::beginPoseGesture,::previewPoseGesture,::endPoseGesture,::previewPanGesture,::resetPan,::nudgePan),
+                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare,::autoMatchBackground,::previewLightGesture,::setLightAim),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
                 OutputTools(exportBusy,exportMessage,::exportStill,::exportVideo,::pickRecording),
@@ -612,7 +612,7 @@ class MainActivity : ComponentActivity() {
             customBackgroundRgb=tint)))
     }
     internal fun selectLighting(lighting: StudioLighting) =
-        dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting)))
+        dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting,lightAim=null)))
     internal fun setContactShadows(enabled: Boolean) =
         dispatch(EditorAction.Edit(editor.scene.copy(contactShadows = enabled)))
     internal fun selectGlare(glare: StudioGlare) =
@@ -643,6 +643,29 @@ class MainActivity : ComponentActivity() {
         val rig=axis.adjust(currentRig(),value,editor.scene.device)
         val next=editor.scene.withStudioRig(rig)
         dispatch(EditorAction.PreviewCamera(token,next.camera,rig))
+    }
+    private fun previewPanGesture(token:Long,dx:Double,dy:Double) {
+        if(editor.activeGestureId!=token || exportBusy || !dx.isFinite() || !dy.isFinite()) return
+        val rig=panRig(dx,dy)
+        val next=editor.scene.withStudioRig(rig)
+        dispatch(EditorAction.PreviewCamera(token,next.camera,rig))
+    }
+    private fun panRig(dx:Double,dy:Double):CameraRig {
+        val rig=currentRig()
+        val scale=2*rig.distanceMeters*kotlin.math.tan(Math.toRadians(rig.verticalFovDegrees/2))
+        return rig.pan(dx.coerceIn(-1.0,1.0)*scale,dy.coerceIn(-1.0,1.0)*scale)
+    }
+    private fun nudgePan(dx:Double,dy:Double) {
+        if(!exportBusy) dispatch(EditorAction.Edit(editor.scene.withStudioRig(panRig(dx,dy))))
+    }
+    private fun resetPan() {
+        if(!exportBusy) dispatch(EditorAction.Edit(editor.scene.withStudioRig(currentRig().copy(target=Vec3(0.0,0.0,0.0)))))
+    }
+    private fun previewLightGesture(token:Long,aim:LightAim) {
+        if(editor.activeGestureId==token && !exportBusy) dispatch(EditorAction.PreviewLight(token,aim))
+    }
+    private fun setLightAim(aim:LightAim?) {
+        if(!exportBusy) dispatch(EditorAction.Edit(editor.scene.copy(lightAim=aim)))
     }
     private fun endPoseGesture(token:Long,commit:Boolean) {
         dispatch(if(commit) EditorAction.CommitGesture(token) else EditorAction.CancelGesture(token))
@@ -680,6 +703,7 @@ class MainActivity : ComponentActivity() {
 
     private inner class StudioTouch {
         private var id: Long? = null
+        val dragging:Boolean get()=id!=null
         private var points = emptyMap<Int, Pair<Float, Float>>()
         private val twist = StudioTwist()
         fun cancel() { id?.let { dispatch(EditorAction.CancelGesture(it)) }; id = null; points = emptyMap(); twist.reset() }
@@ -748,9 +772,10 @@ private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseF
     val pickPhoto:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
-    val begin:()->Long?,val preview:(Long,PoseAxis,Double)->Unit,val end:(Long,Boolean)->Unit)
+    val begin:()->Long?,val preview:(Long,PoseAxis,Double)->Unit,val end:(Long,Boolean)->Unit,
+    val pan:(Long,Double,Double)->Unit,val resetPan:()->Unit,val nudgePan:(Double,Double)->Unit)
 private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val chooseLighting:(StudioLighting)->Unit,
-    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,val chooseGlare:(StudioGlare)->Unit,val autoMatch:()->Unit)
+    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,val chooseGlare:(StudioGlare)->Unit,val autoMatch:()->Unit,val previewAim:(Long,LightAim)->Unit,val setAim:(LightAim?)->Unit)
 private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
     val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
@@ -762,7 +787,7 @@ private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecover
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
 @Composable
-private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewport,device:DeviceTools,
+private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewport,viewportDragging:Boolean,device:DeviceTools,
     pose:PoseTools,look:LookTools,motion:MotionTools,output:OutputTools,project:ProjectTools) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var transparent by rememberSaveable { mutableStateOf(true) }
@@ -773,7 +798,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     var longEdge by rememberSaveable { mutableIntStateOf(1440) }
     var showExport by rememberSaveable { mutableStateOf(false) }
     var showVideo by rememberSaveable { mutableStateOf(false) }
-    StudioChrome(tab, { tab=it }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
+    StudioChrome(tab, { tab=it }, aspect, viewportDragging, status, state.canUndo, state.canRedo,
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,{showExport=true},viewport,longEdge,
         project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave) {
             when (tab) {
@@ -812,6 +837,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                     1 -> {
                         PoseRulers(state.scene.studioRig ?: state.scene.device.homeRig(),state.scene.device,pose.adjustPose,
                             pose.begin,pose.preview,pose.end,!output.exportBusy && !device.importing)
+                        PanPad(!output.exportBusy && !device.importing,pose.begin,pose.pan,pose.end,pose.resetPan,pose.nudgePan)
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = pose.zoomIn) { Text(stringResource(R.string.fixture_zoom_in)) }
                             TextButton(onClick = pose.zoomOut) { Text(stringResource(R.string.fixture_zoom_out)) }
@@ -827,6 +853,8 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         Text(stringResource(R.string.studio_camera_help))
                     }
                     2 -> {
+                        val aim=state.scene.lightAim ?: LightAim.fromPreset(state.scene.lighting)
+                        LightAimControls(aim,!output.exportBusy && !device.importing,pose.begin,look.previewAim,pose.end,look.setAim)
                         val lights = listOf(R.string.light_neutral,R.string.light_warm,R.string.light_edge,R.string.light_rear)
                         LightCards(state.scene.lighting,lights,look.chooseLighting)
                         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -185,7 +185,7 @@ if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(7 tests\)$' "$out/studio-instrum
   studio_failed=1
 fi
 mkdir -p "$out/studio-visual"
-for name in phone-editor.png phone-pose-rulers.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png landscape-first.png landscape-presentation.txt phone-opaque-focus.jpg phone-rear-studio.png phone-rear-oblique.png phone-glare-subtle.png phone-glare-crisp.png; do
+for name in phone-editor.png phone-pose-rulers.png phone-light-aim.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png landscape-first.png landscape-presentation.txt phone-opaque-focus.jpg phone-rear-studio.png phone-rear-oblique.png phone-glare-subtle.png phone-glare-crisp.png; do
   if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/$name" ||
      ! test -s "$out/studio-visual/$name"; then
     studio_failed=1

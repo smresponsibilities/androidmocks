@@ -43,6 +43,7 @@ import com.androidmocks.model.CameraRig
 import com.androidmocks.model.Scene as EditorScene
 import com.androidmocks.model.StudioBackground
 import com.androidmocks.model.StudioLighting
+import com.androidmocks.model.LightAim
 import com.androidmocks.model.StudioFocus
 import com.androidmocks.model.StudioFinish
 import com.androidmocks.model.StudioDevice
@@ -149,7 +150,7 @@ internal class FixtureViewport(
             if (previous?.device != value.device || previous?.glare != value.glare) current?.glare(value.glare)
             if (previous?.background != value.background || previous?.customBackgroundRgb != value.customBackgroundRgb)
                 current?.background(value.background,value.customBackgroundRgb)
-            if (previous?.lighting != value.lighting) current?.lighting(value.lighting)
+            if (previous?.lighting != value.lighting || previous.lightAim != value.lightAim) current?.lighting(value.lighting,value.lightAim)
             if (previous?.contactShadows != value.contactShadows) current?.contactShadows(value.contactShadows)
             if (previous?.focus != value.focus) current?.focus(value.focus)
             requestRender()
@@ -318,7 +319,7 @@ internal class FixtureViewport(
                     editing?.let { scene ->
                         it.studioDevice = scene.device
                         it.background(scene.background,scene.customBackgroundRgb)
-                        it.lighting(scene.lighting)
+                        it.lighting(scene.lighting,scene.lightAim)
                         it.contactShadows(scene.contactShadows)
                         it.focus(scene.focus)
                         it.finish(scene.finish)
@@ -502,7 +503,8 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var focusRig = CameraRig.Default
     private var backdrop: FilamentAsset? = null
     private var floorShadow: FilamentAsset? = null
-    private var floorLight = StudioLighting.NEUTRAL
+    private var floorLightX = StudioLighting.NEUTRAL.x
+    private var floorLightZ = StudioLighting.NEUTRAL.z
     private var gradientActive = false
     private var studioSession = false
     private var contactShadowsEnabled = false
@@ -873,7 +875,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         if(opacity==0f) return
         val tm=engine.transformManager
         tm.setTransform(tm.getInstance(asset.root),SoftContactShadow.transform(
-            center[0],center[1]-half[1],center[2],half[0],half[2],floorLight.x,floorLight.z))
+            center[0],center[1]-half[1],center[2],half[0],half[2],floorLightX,floorLightZ))
         requireNotNull(rm.getMaterialInstanceAt(instance,0))
             .setParameter("baseColorFactor",1f,1f,1f,opacity)
     }
@@ -883,25 +885,34 @@ internal class RenderSession private constructor(private val engine: Engine) {
         target.setShadowingEnabled(contactShadowsEnabled)
     }
 
-    fun lighting(preset: StudioLighting) {
+    fun lighting(preset: StudioLighting,aim:LightAim?=null) {
         lifetime.requireReady()
-        floorLight=preset
+        val ray=aim?.ray()
+        val x=ray?.x?.toFloat() ?: preset.x
+        val y=ray?.y?.toFloat() ?: preset.y
+        val z=ray?.z?.toFloat() ?: preset.z
+        floorLightX=x
+        floorLightZ=z
         val manager = engine.lightManager
         val instance = manager.getInstance(lightEntity)
         check(instance != 0)
-        manager.setDirection(instance,preset.x,preset.y,preset.z)
+        manager.setDirection(instance,x,y,z)
         manager.setColor(instance,preset.red,preset.green,preset.blue)
         manager.setIntensity(instance,preset.lux)
         scene?.indirectLight?.let { ibl ->
-            val yaw = when (preset) {
+            val baseYaw = when (preset) {
                 StudioLighting.NEUTRAL -> 0.0
                 StudioLighting.WARM -> -30.0
                 StudioLighting.EDGE -> 55.0
                 StudioLighting.REAR -> 180.0
-            } * Math.PI / 180.0
-            val c = kotlin.math.cos(yaw).toFloat()
-            val s = kotlin.math.sin(yaw).toFloat()
-            ibl.setRotation(floatArrayOf(c,0f,-s,0f,1f,0f,s,0f,c))
+            }
+            val base=LightAim.fromPreset(preset)
+            val yaw=Math.toRadians(baseYaw+(aim?.azimuth?.minus(base.azimuth) ?: 0))
+            val pitch=Math.toRadians((aim?.elevation?.minus(base.elevation) ?: 0).toDouble())
+            val c=cos(yaw).toFloat();val s=sin(yaw).toFloat()
+            val cp=cos(pitch).toFloat();val sp=sin(pitch).toFloat()
+            // Column-major R_y * R_x. Preserve the original preset when aim is null.
+            ibl.setRotation(floatArrayOf(c,0f,-s,s*sp,cp,c*sp,s*cp,-sp,c*cp))
             ibl.setIntensity(26_000f)
         }
     }

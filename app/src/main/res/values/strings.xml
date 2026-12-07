@@ -43,6 +43,17 @@
     <string name="motion_export_frame">Still at playhead: %1$.2f s</string>
     <string name="studio_undo">Undo</string>
     <string name="studio_redo">Redo</string>
+    <string name="studio_pan_pad">Move</string>
+    <string name="studio_pan_left">Move left</string>
+    <string name="studio_pan_right">Move right</string>
+    <string name="studio_pan_up">Move up</string>
+    <string name="studio_pan_down">Move down</string>
+    <string name="studio_reset_pad">Reset</string>
+    <string name="studio_light_aim">Light aim</string>
+    <string name="studio_light_up">Raise light</string>
+    <string name="studio_light_down">Lower light</string>
+    <string name="studio_light_azimuth">Light azimuth</string>
+    <string name="studio_light_angles">%1$d° / %2$d°</string>
     <string name="studio_auto_match">Auto-Match</string>
     <string name="studio_phone">Ultra Titanium</string>
     <string name="studio_tablet">Pro Tablet</string>

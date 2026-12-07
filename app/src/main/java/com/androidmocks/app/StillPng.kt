@@ -1,11 +1,9 @@
 package com.androidmocks.app
 
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
 import com.androidmocks.model.StillPixels
@@ -59,24 +57,11 @@ internal object StillPng {
     fun writeGallery(context: Context, name: String, bytes: ByteArray, format: StillFormat = StillFormat.PNG) {
         require(name.endsWith(".${format.extension}",ignoreCase=true))
         val resolver = context.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME,name)
-            put(MediaStore.Images.Media.MIME_TYPE,format.mimeType)
-            put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/AndroidMocks")
-            put(MediaStore.Images.Media.IS_PENDING,1)
-        }
-        val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values))
-        try {
+        GalleryPublicationJournal.publish(context,name,format.mimeType) { uri ->
             requireNotNull(resolver.openOutputStream(uri,"w")).use { it.write(bytes) }
-            check(resolver.update(uri,ContentValues().apply {
-                put(MediaStore.Images.Media.IS_PENDING,0)
+            check(resolver.update(uri,android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING,0)
             },null,null) == 1)
-        } catch (failure: IOException) {
-            runCatching { PendingGalleryRows.deleteIfPending(resolver,uri) }
-            throw failure
-        } catch (failure: RuntimeException) {
-            runCatching { PendingGalleryRows.deleteIfPending(resolver,uri) }
-            throw failure
         }
     }
 }

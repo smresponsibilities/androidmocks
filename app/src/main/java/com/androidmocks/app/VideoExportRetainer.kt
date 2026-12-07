@@ -105,7 +105,7 @@ internal class VideoExportRetainer {
                 try {
                     if (!job.beginPublication()) throw InterruptedIOException("Video export cancelled")
                     update(staged.state.publish())
-                    GalleryVideoPublication.publish(app.contentResolver,staged.file,staged.report.identity,
+                    GalleryVideoPublication.publish(app,staged.file,staged.report.identity,
                         "AndroidMocks-${UUID.randomUUID()}.mp4")
                     published = true
                     update(current.published())

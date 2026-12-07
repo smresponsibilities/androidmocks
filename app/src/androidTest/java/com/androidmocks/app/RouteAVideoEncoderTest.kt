@@ -88,7 +88,7 @@ class RouteAVideoEncoderTest {
         val resolver=context.contentResolver
         val plan=plan(VideoQuality.HD,VideoFraming.PORTRAIT)
         RouteAVideoEncoder.encode(context,plan,null).use { stage ->
-            val uri=GalleryVideoPublication.publish(resolver,stage.file,stage.report.identity,
+            val uri=GalleryVideoPublication.publish(context,stage.file,stage.report.identity,
                 "AndroidMocks-test-${java.util.UUID.randomUUID()}.mp4")
             try {
                 val pending=android.provider.MediaStore.MediaColumns.IS_PENDING

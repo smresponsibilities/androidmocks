@@ -446,10 +446,10 @@ else
   adb_cmd shell am force-stop com.androidmocks.app
   gallery_rc=0
   timeout -k 5s 120s adb -s "$serial" shell am instrument -w -r \
-    -e class com.androidmocks.app.PendingGalleryRowsTest \
+    -e class com.androidmocks.app.PendingGalleryRowsTest,com.androidmocks.app.GalleryPublicationJournalTest \
     com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$gallery_dir/instrumentation.txt" || gallery_rc=$?
   [[ "$gallery_rc" == 0 ]]
-  grep -Eq '^OK \(1 test\)$' "$gallery_dir/instrumentation.txt"
+  grep -Eq '^OK \(2 tests\)$' "$gallery_dir/instrumentation.txt"
   grep -q '^INSTRUMENTATION_CODE: -1' "$gallery_dir/instrumentation.txt"
   adb_cmd logcat -b crash -d -v brief > "$gallery_dir/crashes.txt"
   python3 scripts/fixture_smoke.py crashes "$gallery_dir/crashes.txt"

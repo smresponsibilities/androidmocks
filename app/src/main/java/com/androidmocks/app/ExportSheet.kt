@@ -26,7 +26,7 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
     motionTime:Long?,focus:StudioFocus,message:Int,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
     chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,save:(Boolean)->Unit,
     play:PlayPreset?,choosePlay:(PlayPreset)->Unit,previewWidth:Int,previewHeight:Int,
-    videoAvailable:Boolean,openVideo:(()->Unit)?) {
+    videoAvailable:Boolean,pickBatch:()->Unit,openVideo:(()->Unit)?) {
     ModalBottomSheet(onDismissRequest=dismiss,containerColor=StudioDock,
         sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
@@ -91,6 +91,8 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             Button(onClick={save(false)},enabled=!busy && status==R.string.fixture_ready,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(if(format==StillFormat.PNG) R.string.still_save else R.string.still_save_jpeg)) }
             if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) OutlinedButton(onClick={save(true)},enabled=!busy && status==R.string.fixture_ready,
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_gallery)) }
+            if(Build.VERSION.SDK_INT>=29) OutlinedButton(onClick=pickBatch,enabled=!busy && status==R.string.fixture_ready,
+                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {Text(stringResource(R.string.batch_still_export))}
             if(message!=0) Text(stringResource(message))
         }
     }

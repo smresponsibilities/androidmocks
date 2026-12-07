@@ -459,6 +459,18 @@ else
   grep -q '^INSTRUMENTATION_CODE: -1' "$gallery_dir/instrumentation.txt"
   adb_cmd logcat -b crash -d -v brief > "$gallery_dir/crashes.txt"
   python3 scripts/fixture_smoke.py crashes "$gallery_dir/crashes.txt"
+  batch_dir="$out/batch-still"
+  mkdir -p "$batch_dir"
+  adb_cmd shell am force-stop com.androidmocks.app
+  batch_rc=0
+  timeout -k 5s 150s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.BatchStillExportTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$batch_dir/instrumentation.txt" || batch_rc=$?
+  [[ "$batch_rc" == 0 ]]
+  grep -Eq '^OK \(1 test\)$' "$batch_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$batch_dir/instrumentation.txt"
+  adb_cmd logcat -b crash -d -v brief > "$batch_dir/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$batch_dir/crashes.txt"
 # S5 production-path gate: actual full-resolution encode, in-flight cancellation,
 # and Gallery round trip on API29+. Preserve independent decoder evidence.
 adb_cmd shell am force-stop com.androidmocks.app

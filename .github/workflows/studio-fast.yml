@@ -169,3 +169,59 @@ jobs:
     with:
       fast_artifact_id: ${{ needs.build.outputs.artifact_id }}
       fast_artifact_digest: ${{ needs.build.outputs.artifact_digest }}
+  sideload-preview:
+    if: github.ref == 'refs/heads/feat/studio-s4-validation'
+    needs: [build, candidate-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Sign verified R8 build for one-off sideload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAST_ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          FAST_ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$FAST_ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          digest="${FAST_ARTIFACT_DIGEST#sha256:}"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          sha="$(git rev-parse HEAD)"
+          [[ "$sha" == "$GITHUB_SHA" ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$FAST_ARTIFACT_ID" > "$RUNNER_TEMP/fast-artifact.json"
+          jq -e --argjson id "$FAST_ARTIFACT_ID" --argjson run "$GITHUB_RUN_ID" --arg sha "$sha" --arg digest "sha256:$digest" \
+            '.id==$id and .name=="studio-fast-evidence" and .expired==false and .digest==$digest and .workflow_run.id==$run and .workflow_run.head_sha==$sha' "$RUNNER_TEMP/fast-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$FAST_ARTIFACT_ID/zip" > "$RUNNER_TEMP/studio-fast.zip"
+          printf '%s  %s\n' "$digest" "$RUNNER_TEMP/studio-fast.zip" | sha256sum -c -
+          python3 -m scripts.extract_studio_build "$RUNNER_TEMP/studio-fast.zip" "$sha"
+          sha256sum -c evidence/apk-SHA256SUMS
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          tools="$sdk/build-tools/36.0.0"
+          keydir="$(mktemp -d)"
+          trap 'rm -rf -- "$keydir"' EXIT
+          pass="$(openssl rand -hex 24)"
+          echo "::add-mask::$pass"
+          keytool -genkeypair -keystore "$keydir/preview.p12" -storetype PKCS12 -storepass "$pass" -keypass "$pass" \
+            -alias preview -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=AndroidMocks One-off Sideload Preview"
+          mkdir -p sideload
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/apksigner" sign --ks "$keydir/preview.p12" --ks-key-alias preview --ks-pass "pass:$pass" --key-pass "pass:$pass" \
+            --out sideload/AndroidMocks-preview.apk "$APK"
+          "$tools/apksigner" verify --verbose --print-certs sideload/AndroidMocks-preview.apk | tee sideload/signature.txt
+          "$tools/zipalign" -c -P 16 -v 4 sideload/AndroidMocks-preview.apk > sideload/alignment.txt
+          (cd sideload && sha256sum AndroidMocks-preview.apk > SHA256SUMS && sha256sum -c SHA256SUMS)
+          sha256sum "$APK" > sideload/unsigned-source-sha256.txt
+          printf '%s\n' "$sha" > sideload/source-commit.txt
+          printf '%s\n' 'One-off preview signature, not production or update-compatible. The original native tests used the identical unsigned R8 build, signed separately for isolated test devices. Future previews may require uninstalling this version. No signing key retained.' > sideload/README.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: AndroidMocks-sideload-preview
+          path: sideload/
+          if-no-files-found: error
+          retention-days: 7

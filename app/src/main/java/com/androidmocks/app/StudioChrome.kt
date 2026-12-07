@@ -1,6 +1,8 @@
 package com.androidmocks.app
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -46,7 +48,7 @@ import androidx.compose.ui.zIndex
 import com.androidmocks.model.StillAspect
 
 /** The editor canvas is independent of tools, warnings and the export sheet. */
-@Composable internal fun StudioChrome(tab: Int, changeTab: (Int)->Unit, aspect: StillAspect, dragging: Boolean,
+@Composable internal fun StudioChrome(tab: Int, changeTab: (Int)->Unit, aspect: StillAspect, chooseAspect:(StillAspect)->Unit, dragging: Boolean,
     status: Int, canUndo: Boolean, canRedo: Boolean, undo:()->Unit, redo:()->Unit,
     projects:()->Unit, enabled:Boolean, export:()->Unit, viewport:()->FixtureViewport, longEdge:Int,
     saveFailed:Boolean,recovered:Boolean,missing:Boolean,actionFailed:Boolean,retry:()->Unit,
@@ -56,6 +58,7 @@ import com.androidmocks.model.StillAspect
     val aspectLabel=stringResource(AspectLabels[aspect.ordinal])
     val largeText=LocalDensity.current.fontScale>=1.5f
     var actionsOpen by remember { mutableStateOf(false) }
+    var aspectOpen by remember { mutableStateOf(false) }
     val dockAlpha by animateFloatAsState(if(dragging) .15f else 1f,
         spring(dampingRatio=.82f,stiffness=Spring.StiffnessMediumLow),label="dock alpha")
     val dock: @Composable (Modifier)->Unit = { modifier ->
@@ -126,9 +129,13 @@ import com.androidmocks.model.StillAspect
     Surface(color=StudioSurround,modifier=Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().fillMaxSize()) {
             // Paint the opaque toolbar after the preview on older SurfaceView compositors.
-            Row(Modifier.zIndex(1f).background(StudioSurround).fillMaxWidth().heightIn(min=48.dp).padding(horizontal=4.dp),
+            BoxWithConstraints(Modifier.fillMaxWidth().zIndex(1f)) {
+            val narrowActions=largeText || maxWidth<320.dp
+            val fullModes=maxWidth>=376.dp
+            val aspectWidth=if(maxWidth>=328.dp) 56.dp else 48.dp
+            Row(Modifier.background(StudioSurround).fillMaxWidth().heightIn(min=48.dp).padding(horizontal=4.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)) {
-                if(largeText) {
+                if(narrowActions) {
                     // Keep both primary affordances visible instead of clipping a long
                     // action strip. Secondary controls retain their actual callbacks.
                     Box(Modifier.weight(1f)) {
@@ -149,7 +156,7 @@ import com.androidmocks.model.StillAspect
                             DropdownMenuItem(text={Text(stringResource(R.string.studio_redo))},enabled=canRedo,
                                 onClick={actionsOpen=false;redo()},modifier=Modifier.heightIn(min=48.dp))
                             DropdownMenuItem(text={Text(aspectLabel)},enabled=enabled,
-                                onClick={actionsOpen=false;export()},modifier=Modifier.heightIn(min=48.dp))
+                                onClick={actionsOpen=false;aspectOpen=true},modifier=Modifier.heightIn(min=48.dp))
                         }
                     }
                 } else {
@@ -158,13 +165,38 @@ import com.androidmocks.model.StillAspect
                     StudioToolButton(R.string.studio_redo,7,canRedo,redo)
                     if(videoAvailable) {
                         Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
-                            StudioModeButton(R.string.studio_mode_photo,!videoMode,enabled,{changeMode(false)},Modifier.weight(1f))
-                            StudioModeButton(R.string.studio_mode_video,videoMode,enabled,{changeMode(true)},Modifier.weight(1f))
+                            if(fullModes) {
+                                StudioModeButton(R.string.studio_mode_photo,!videoMode,enabled,{changeMode(false)},Modifier.weight(1f))
+                                StudioModeButton(R.string.studio_mode_video,videoMode,enabled,{changeMode(true)},Modifier.weight(1f))
+                            } else {
+                                // On 320dp keep each action at least 48dp; the
+                                // compact switch exposes the destination mode.
+                                StudioModeButton(if(videoMode) R.string.studio_mode_photo else R.string.studio_mode_video,
+                                    true,enabled,{changeMode(!videoMode)},Modifier.weight(1f))
+                            }
                         }
                     } else Spacer(Modifier.weight(1f))
                 }
+                val aspectTitle=stringResource(R.string.still_aspect)
+                Box {
+                    if(!narrowActions) Box(Modifier.width(aspectWidth).height(48.dp)
+                        .clickable(enabled=enabled,role=Role.Button,onClick={aspectOpen=true})
+                        .semantics {contentDescription="$aspectTitle: $aspectLabel"},contentAlignment=Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().height(30.dp).padding(horizontal=1.dp)
+                            .background(StudioChip,RoundedCornerShape(15.dp)),contentAlignment=Alignment.Center) {
+                            Text((if(aspect==StillAspect.MATCH) stringResource(R.string.aspect_fit_short) else aspectLabel)+" ▾",
+                                color=StudioInk,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
+                    DropdownMenu(expanded=aspectOpen,onDismissRequest={aspectOpen=false}) {
+                        StillAspect.entries.forEachIndexed { index,item ->
+                            DropdownMenuItem(text={Text(stringResource(AspectLabels[index]))},enabled=enabled,
+                                onClick={aspectOpen=false;chooseAspect(item)},modifier=Modifier.heightIn(min=48.dp))
+                        }
+                    }
+                }
                 val exportLabel=stringResource(R.string.studio_export)
-                if(largeText) Button(onClick=export,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)
+                if(narrowActions) Button(onClick=export,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)
                     .semantics { contentDescription=exportLabel }){Text(exportLabel)}
                 else Box(Modifier.width(68.dp).height(48.dp)
                     .clickable(enabled=enabled,role=Role.Button,onClick=export)
@@ -176,6 +208,7 @@ import com.androidmocks.model.StillAspect
                             fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold,maxLines=1)
                     }
                 }
+            }
             }
             HorizontalDivider(color=StudioStroke)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -236,12 +269,16 @@ import com.androidmocks.model.StillAspect
 }
 @Composable private fun StudioModeButton(label:Int,selected:Boolean,enabled:Boolean,onClick:()->Unit,modifier:Modifier) {
     val name=stringResource(label)
+    val fill by animateColorAsState(if(selected) StudioChip else Color.Transparent,
+        spring(stiffness=Spring.StiffnessMediumLow),label="mode fill")
+    val ink by animateColorAsState(if(selected) StudioAccent else StudioMuted,
+        spring(stiffness=Spring.StiffnessMediumLow),label="mode ink")
     Box(modifier.height(48.dp).selectable(selected,enabled=enabled,onClick=onClick,role=Role.Tab)
         .semantics { contentDescription=name },contentAlignment=Alignment.Center) {
         Box(Modifier.fillMaxWidth().height(30.dp).padding(horizontal=1.dp)
-            .background(if(selected) StudioChip else Color.Transparent,RoundedCornerShape(15.dp)),
+            .background(fill,RoundedCornerShape(15.dp)),
             contentAlignment=Alignment.Center) {
-            Text(name,color=if(selected) StudioAccent else StudioMuted,fontSize=11.sp,maxLines=1)
+            Text(name,color=ink,fontSize=11.sp,maxLines=1)
         }
     }
 }

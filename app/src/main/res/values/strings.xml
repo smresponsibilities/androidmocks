@@ -206,4 +206,9 @@
     <string name="recording_preview_play">Preview on device</string>
     <string name="recording_preview_stop">Stop preview</string>
     <string name="recording_thumbnail">Trim start at %1$s seconds</string>
+    <string name="tap_screen_import">Tap screen to import</string>
+    <string name="batch_still_export">Batch still export (up to 10)</string>
+    <string name="batch_still_progress">%1$d of %2$d saved to Gallery</string>
+    <string name="aspect_fit_short">Fit</string>
+    <string name="batch_still_limit">Select no more than 10 images.</string>
 </resources>

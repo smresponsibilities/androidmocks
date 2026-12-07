@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.core.content.edit
 import androidx.activity.result.contract.ActivityResultContracts
 import java.util.concurrent.Executors
 import android.content.Intent
@@ -78,6 +79,94 @@ class MainActivity : ComponentActivity() {
     internal val activeDocument: ProjectDocument? get() = document
     private var pendingPreview: Bitmap? = null
     private var hasPhoto by mutableStateOf(false)
+    private var tapScreenImport by mutableStateOf(false)
+    private fun toggleTapScreenImport(value:Boolean) {
+        tapScreenImport=value
+        getSharedPreferences("studio-settings",MODE_PRIVATE).edit {putBoolean("tap-screen-import",value)}
+    }
+    internal data class BatchOptions(val transparent:Boolean,val aspect:StillAspect,val longEdge:Int,val format:StillFormat,val play:PlayPreset?)
+    private var batchRequest:BatchOptions?=null
+    private var batchBusy by mutableStateOf(false)
+    private var batchCompleted by mutableIntStateOf(0)
+    private var batchTotal by mutableIntStateOf(0)
+    private var batchGeneration=0L
+    private var batchCancelled by mutableStateOf(false)
+    internal val batchProgress:Pair<Int,Int> get()=batchCompleted to batchTotal
+    internal val batchRunning:Boolean get()=batchBusy
+    private val batchPicker=registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        val options=batchRequest
+        batchRequest=null
+        if(options!=null && uris.isNotEmpty() && Build.VERSION.SDK_INT>=29 && !exportBusy) {
+            if(uris.size<=10) startBatch(uris,options) else exportHolder.message=R.string.batch_still_limit
+        }
+    }
+
+    private fun pickBatch(transparent:Boolean,aspect:StillAspect,longEdge:Int,format:StillFormat,play:PlayPreset?) {
+        if(Build.VERSION.SDK_INT<29 || exportBusy || importing || projectLoading || missingMedia ||
+            editor.activeGestureId!=null || status!=R.string.fixture_ready || batchRequest!=null) return
+        batchRequest=BatchOptions(transparent,aspect,longEdge,format,play)
+        try {batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))}
+        catch(_:RuntimeException) {batchRequest=null;exportHolder.message=R.string.still_error}
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    internal fun startBatch(uris:List<android.net.Uri>,options:BatchOptions) {
+        require(uris.size in 1..10 && uris.all {it.scheme=="content"})
+        require(options.play==null || (options.aspect==options.play.aspect && options.longEdge==options.play.longEdge))
+        if(document==null || studioViewport==null || importing || exportBusy || projectLoading || missingMedia ||
+            editor.activeGestureId!=null || !started) return
+        pauseMotion()
+        batchBusy=true;batchCancelled=false;batchTotal=uris.size;batchCompleted=0
+        val token=++batchGeneration
+        val frozenDevice=editor.scene.device
+        val frozenFit=screenFit
+        val context=applicationContext
+        fun current()=batchBusy && batchGeneration==token && !isDestroyed
+        fun finish() {
+            if(!current())return
+            studioViewport?.clearRecordingPreview()
+            batchBusy=false
+            exportHolder.message=if(batchCompleted==batchTotal) R.string.still_saved else R.string.still_error
+        }
+        fun next(index:Int) {
+            if(!current())return
+            if(batchCancelled || !started || index==uris.size) {finish();return}
+            val uri=uris[index]
+            photoWorker.execute {
+                val pixels=runCatching {
+                    projectStore.importPhoto(uri).get().use { item ->
+                        val bitmap=item.takeBitmap()
+                        try {screenPixels(bitmap,frozenDevice,frozenFit)} finally {bitmap.recycle()}
+                    }
+                }.getOrNull()
+                runOnUiThread {
+                    if(!current())return@runOnUiThread
+                    val view=studioViewport
+                    if(pixels==null || view==null || batchCancelled || !started) {finish();return@runOnUiThread}
+                    view.showRecordingPreview(pixels)
+                    val accepted=view.captureStill(options.play==null && options.format.allowsTransparency(options.transparent),
+                        options.longEdge,options.aspect.size(options.longEdge),onFailure={finish()}) { size,rgba ->
+                        if(!current())return@captureStill
+                        if(batchCancelled || !started) {finish();return@captureStill}
+                        photoWorker.execute {
+                            val ok=runCatching {
+                                val bytes=StillPng.encode(size,rgba,options.format,requireOpaque=options.play!=null)
+                                val name="AndroidMocks-Batch-${System.currentTimeMillis()}-${index+1}.${options.format.extension}"
+                                StillPng.writeGallery(context,name,bytes,options.format)
+                            }.isSuccess
+                            runOnUiThread {
+                                if(current()) {
+                                    if(ok) {batchCompleted++;next(index+1)} else finish()
+                                }
+                            }
+                        }
+                    }
+                    if(!accepted)finish()
+                }
+            }
+        }
+        next(0)
+    }
     private var photoPalette by mutableStateOf<List<Int>>(emptyList())
     private var importing by mutableStateOf(false)
     private var photoError by mutableStateOf(false)
@@ -350,7 +439,7 @@ class MainActivity : ComponentActivity() {
     private var videoHolder = VideoExportRetainer()
     private val exportHandler = Handler(Looper.getMainLooper())
     private var resumed = false
-    private val exportBusy: Boolean get() { exportHolder.revision; return recordingStartingExport || exportHolder.session.stage != StillExportSession.Stage.IDLE || videoHolder.busy }
+    private val exportBusy: Boolean get() { exportHolder.revision; return batchBusy || recordingStartingExport || exportHolder.session.stage != StillExportSession.Stage.IDLE || videoHolder.busy }
     private val exportMessage: Int get() = exportHolder.message
     private val savePngDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.PNG.mimeType)) { uri ->
         onStillDocument(StillFormat.PNG,uri)
@@ -429,20 +518,23 @@ class MainActivity : ComponentActivity() {
         val view=studioViewport ?: return
         if(status!=R.string.fixture_ready || view.screenPreparationPending || view.screenPreparationFailed) return
         val pixels=view.videoScreenPixels()
-        if(hasPhoto != (pixels!=null)) return
+        // Built-in Field Notes also owns prepared pixels; it is not an imported photo.
+        if(hasPhoto && pixels==null) return
         pauseMotion()
         videoHolder.start(applicationContext,editor.scene,output,pixels)
     }
 
     private fun pickPhoto() {
-        if(!exportBusy) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        if(!exportBusy && !importing && !projectLoading && pendingRecording==null) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
     internal fun changeFit(mode: ScreenFit) {
+        if(batchBusy || recordingStartingExport) return
         screenFit = mode
         studioViewport?.changeScreenFit(mode)
         saveEditor()
     }
     private fun clearPhoto() {
+        if(batchBusy || recordingStartingExport) return
         photoGeneration++
         importing = false
         photoError = false
@@ -459,6 +551,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        tapScreenImport=getSharedPreferences("studio-settings",MODE_PRIVATE).getBoolean("tap-screen-import",false)
         val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         if (debug && intent.getBooleanExtra("fixture_diagnostics", false)) {
             setContent { MaterialTheme { FoundationScreen(Scene()) { startActivity(Intent(this, FixtureActivity::class.java)) } } }
@@ -492,6 +585,13 @@ class MainActivity : ComponentActivity() {
             ProjectDialogs()
             RecordingDialogs()
             VideoExportStatus(videoHolder)
+            if(batchBusy) AlertDialog(onDismissRequest={},title={Text(stringResource(R.string.batch_still_export))},
+                text={Column {
+                    Text(stringResource(R.string.batch_still_progress,batchCompleted,batchTotal))
+                    LinearProgressIndicator(progress={batchCompleted.toFloat()/batchTotal.coerceAtLeast(1)},modifier=Modifier.fillMaxWidth())
+                }},confirmButton={TextButton(onClick={batchCancelled=true},enabled=!batchCancelled) {
+                    Text(stringResource(android.R.string.cancel))
+                }})
             if (projectLoading || projectOpenFailed) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
@@ -503,12 +603,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else StudioScreen(editor,status,::viewport,touch.dragging,
-                DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
+                DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit,tapScreenImport,::toggleTapScreenImport),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::beginPoseGesture,::previewPoseGesture,::endPoseGesture,::previewPanGesture,::resetPan,::nudgePan),
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectShadowPlacement,::selectFocus,::setFocusDistance,photoPalette,::selectPaletteBackground,::selectGlare,::autoMatchBackground,::previewLightGesture,::setLightAim),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
-                OutputTools(exportBusy,exportMessage,::exportStill,::exportVideo,::pickRecording),
+                OutputTools(exportBusy,exportMessage,::exportStill,::exportVideo,::pickRecording,::pickBatch),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } }
     }
 
@@ -533,7 +633,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun dispatch(action: EditorAction) {
-        if(videoHolder.busy && action !is EditorAction.CancelGesture) return
+        if((videoHolder.busy || batchBusy || recordingStartingExport) && action !is EditorAction.CancelGesture) return
         pauseMotion()
         motionPreviewUs = null
         val previous = editor.scene
@@ -736,10 +836,11 @@ class MainActivity : ComponentActivity() {
         if(Build.VERSION.SDK_INT>=29 && !recordingStartingExport && recordingDraft==null && recordingThumbnails.isEmpty())
             pendingRecording?.let {loadRecordingThumbnails(it.media)}
     }
-    override fun onStop() { stopRecordingPreview(); pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onStop() { if(batchBusy) batchCancelled=true; stopRecordingPreview(); pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
+        batchCancelled=true;batchGeneration++;batchBusy=false
         dismissRecording()
         recordingPreview.close()
         // Pending imports/restores still own results; let their stale callbacks dispose safely.
@@ -758,7 +859,13 @@ class MainActivity : ComponentActivity() {
         val dragging:Boolean get()=id!=null
         private var points = emptyMap<Int, Pair<Float, Float>>()
         private val twist = StudioTwist()
-        fun cancel() { id?.let { dispatch(EditorAction.CancelGesture(it)) }; id = null; points = emptyMap(); twist.reset() }
+        private var screenTap:ScreenImportTap?=null
+        private fun hit(e:MotionEvent):Boolean {
+            val view=studioViewport ?: return false
+            if(view.width<=0 || view.height<=0)return false
+            return StudioScreenHit.contains(currentRig(),editor.scene.device,CanvasSize(view.width,view.height),e.x.toDouble(),e.y.toDouble())
+        }
+        fun cancel() { id?.let { dispatch(EditorAction.CancelGesture(it)) }; id = null; points = emptyMap(); twist.reset();screenTap=null }
         private fun sample(e: MotionEvent, excluded: Int = -1) =
             (0 until e.pointerCount).filter { it != excluded }.associate { e.getPointerId(it) to (e.getX(it) to e.getY(it)) }
         fun handle(e: MotionEvent): Boolean {
@@ -774,11 +881,18 @@ class MainActivity : ComponentActivity() {
                     id = gestureId
                     dispatch(EditorAction.BeginGesture(gestureId))
                     points = sample(e)
+                    if(tapScreenImport && !importing && !projectLoading && pendingRecording==null && hit(e)) {
+                        screenTap=ScreenImportTap(android.view.ViewConfiguration.get(this@MainActivity).scaledTouchSlop.toDouble()).also {
+                            it.down(e.x.toDouble(),e.y.toDouble(),e.eventTime,true)
+                        }
+                    }
                 }
-                MotionEvent.ACTION_POINTER_DOWN -> { points = sample(e); twist.reset() }
+                MotionEvent.ACTION_POINTER_DOWN -> { screenTap=null; points = sample(e); twist.reset() }
                 MotionEvent.ACTION_POINTER_UP -> { points = sample(e, e.actionIndex); twist.reset() }
                 MotionEvent.ACTION_MOVE -> {
                     val token = id ?: return true
+                    if(screenTap?.move(e.x.toDouble(),e.y.toDouble(),e.eventTime)==true) return true
+                    screenTap=null
                     val next = sample(e)
                     val common = points.keys.intersect(next.keys).sorted()
                     var rig = currentRig()
@@ -808,8 +922,10 @@ class MainActivity : ComponentActivity() {
                     dispatch(EditorAction.PreviewCamera(token, nextScene.camera, rig))
                 }
                 MotionEvent.ACTION_UP -> {
-                    id?.let { dispatch(EditorAction.CommitGesture(it)) }
-                    id = null; points = emptyMap(); twist.reset(); studioViewport?.performClick()
+                    val open=screenTap?.up(e.x.toDouble(),e.y.toDouble(),e.eventTime,hit(e))==true
+                    id?.let { dispatch(if(open) EditorAction.CancelGesture(it) else EditorAction.CommitGesture(it)) }
+                    id = null; points = emptyMap(); twist.reset();screenTap=null;studioViewport?.performClick()
+                    if(open)pickPhoto()
                 }
                 MotionEvent.ACTION_CANCEL -> cancel()
             }
@@ -821,7 +937,8 @@ class MainActivity : ComponentActivity() {
 // UI state and actions are grouped by inspector domain rather than passed as a flat screen signature.
 private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseFinish:(StudioFinish)->Unit,
     val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val fit:ScreenFit,
-    val pickPhoto:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit)
+    val pickPhoto:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit,
+    val tapScreenImport:Boolean,val toggleTapScreenImport:(Boolean)->Unit)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
     val begin:()->Long?,val preview:(Long,PoseAxis,Double)->Unit,val end:(Long,Boolean)->Unit,
@@ -834,7 +951,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,
     val exportStill:(Boolean,Boolean,StillAspect,Int,StillFormat,PlayPreset?)->Unit,val exportVideo:(VideoOutput)->Unit,
-    val pickRecording:()->Unit)
+    val pickRecording:()->Unit,val pickBatch:(Boolean,StillAspect,Int,StillFormat,PlayPreset?)->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
@@ -854,7 +971,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     var longEdge by rememberSaveable { mutableIntStateOf(1440) }
     var showExport by rememberSaveable { mutableStateOf(false) }
     var showVideo by rememberSaveable { mutableStateOf(false) }
-    StudioChrome(tab, { tab=it }, aspect, viewportDragging, status, state.canUndo, state.canRedo,
+    StudioChrome(tab, { tab=it }, aspect,{playName=null;aspectName=it.name}, viewportDragging, status, state.canUndo, state.canRedo,
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,{showExport=true},viewport,longEdge,
         project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave,
         videoAvailable,videoMode,{ selected ->
@@ -885,6 +1002,10 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         DeviceCards(state.scene.device,labels,device.chooseDevice)
                         FinishSwatches(state.scene.finish,device.chooseFinish)
                         if(!largeText) photoActions()
+                        Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text(stringResource(R.string.tap_screen_import),Modifier.weight(1f))
+                            Switch(checked=device.tapScreenImport,onCheckedChange=device.toggleTapScreenImport,enabled=!output.exportBusy && !device.importing)
+                        }
                         if (device.importing) Text(stringResource(R.string.photo_loading))
                         if (device.photoError) Text(stringResource(R.string.photo_error))
                         if (device.hasPhoto) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1006,6 +1127,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
             play,{ selected ->
                 playName=selected.name;aspectName=selected.aspect.name;longEdge=selected.longEdge;transparent=false
             },view.width,view.height,videoAvailable,
+            {showExport=false;output.pickBatch(transparent,aspect,longEdge,format,play)},
             if(videoAvailable && (state.scene.motion?.durationUs ?: 0L)>0L && !output.exportBusy &&
                 !device.importing && !device.photoError && !project.missingMedia && state.activeGestureId==null &&
                 status==R.string.fixture_ready) ({showExport=false;showVideo=true}) else null)

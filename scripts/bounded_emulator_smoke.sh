@@ -399,7 +399,7 @@ timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
 for name in patches.csv device.txt; do
   adb_cmd exec-out run-as com.androidmocks.app cat "cache/screen-color-probe/$name" > "$color_dir/$name" || true
 done
-for patch in red green blue yellow gray white; do
+for patch in red green blue yellow gray white teal; do
   for mode in source default agx linear pbr_neutral; do
     adb_cmd exec-out run-as com.androidmocks.app cat "cache/screen-color-probe/$mode-$patch.png" > "$color_dir/$mode-$patch.png" || true
   done
@@ -409,8 +409,8 @@ adb_cmd logcat -b crash -d -v brief > "$color_dir/crashes.txt"
 grep -Eq '^OK \(1 test\)$' "$color_dir/instrumentation.txt"
 grep -q '^INSTRUMENTATION_CODE: -1' "$color_dir/instrumentation.txt"
 python3 scripts/fixture_smoke.py crashes "$color_dir/crashes.txt"
-test "$(wc -l < "$color_dir/patches.csv")" -eq 25
-for patch in red green blue yellow gray white; do
+test "$(wc -l < "$color_dir/patches.csv")" -eq 29
+for patch in red green blue yellow gray white teal; do
   for mode in source default agx linear pbr_neutral; do
     test -s "$color_dir/$mode-$patch.png"
   done

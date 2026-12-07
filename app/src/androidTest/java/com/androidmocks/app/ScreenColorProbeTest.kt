@@ -19,20 +19,19 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
-/** Compare only the tone mapper using actual still output, not MediaCodec.
- * No production defaults or pass/fail color-fidelity threshold are changed.
- */
+/** Compare explicit alternatives against the actual production grade, using PNG. */
 @RunWith(AndroidJUnit4::class)
 class ScreenColorProbeTest {
     @Test fun compareStillToneMappers() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val dir=File(context.cacheDir,"screen-color-probe").apply { mkdirs() }
         val colors=linkedMapOf("red" to 0xe62020,"green" to 0x20e620,
-            "blue" to 0x2020e6,"yellow" to 0xe6e620,"gray" to 0x808080,"white" to 0xffffff)
+            "blue" to 0x2020e6,"yellow" to 0xe6e620,"gray" to 0x808080,"white" to 0xffffff,
+            "teal" to 0x205342)
         Filament.init()
         Gltfio.init()
-        val modes=linkedMapOf<String,ToneMapper?>("default" to null,
-            "agx" to ToneMapper.Agx(),"linear" to ToneMapper.Linear(),
+        val modes=linkedMapOf<String,ToneMapper?>("default" to ToneMapper.ACESLegacy(),
+            "agx" to ToneMapper.Agx(),"linear" to null,
             "pbr_neutral" to ToneMapper.PBRNeutral())
         val device=StudioDevice.PHONE
         val model=context.assets.open(device.assetName).use { it.readBytes() }
@@ -81,11 +80,12 @@ class ScreenColorProbeTest {
                         val measured=sums.map { (it+512)/1024 }
                         val source=listOf(rgb shr 16 and 255,rgb shr 8 and 255,rgb and 255)
                         val error=source.zip(measured).maxOf { (a,b)->abs(a-b) }
+                        if(mode=="linear") assertTrue("Production screen color $label: $measured",error<=12)
                         rows.add("$mode,$label,${source.joinToString(",")},${measured.joinToString(",")},$error")
                     } finally { bitmap.recycle() }
                 }
             }
-            assertEquals(25,rows.size)
+            assertEquals(29,rows.size)
             File(dir,"patches.csv").writeText(rows.joinToString("\n",postfix="\n"))
             File(dir,"device.txt").writeText("sdk=${Build.VERSION.SDK_INT}\nfingerprint=${Build.FINGERPRINT}\n")
         } catch(failure: Throwable) {

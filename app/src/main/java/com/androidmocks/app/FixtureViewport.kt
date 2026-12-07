@@ -473,6 +473,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var renderer: Renderer? = null
     private var scene: Scene? = null
     private var view: View? = null
+    private var studioGrade: ColorGrading? = null
     private var camera: Camera? = null
     private var cameraEntity = 0
     private var lightEntity = 0
@@ -562,7 +563,16 @@ internal class RenderSession private constructor(private val engine: Engine) {
             .direction(-0.3f, -0.5f, -1f).build(engine, lightEntity)
         world.addEntity(lightEntity)
         studioSession = probe != null
-        if (probe != null) installEnvironment(world,probe)
+        if (probe != null) {
+            installEnvironment(world,probe)
+            // Run #50: Linear preserves display-referred unlit screen colors.
+            // Grade must outlive every view referencing it, including still capture.
+            val grade = lifetime.acquire(Slot.COLOR_GRADING, {
+                ColorGrading.Builder().toneMapper(ToneMapper.Linear()).build(engine)
+            }, engine::destroyColorGrading)
+            studioGrade = grade
+            renderView.setColorGrading(grade)
+        }
         val provider = lifetime.acquire(Slot.MATERIALS, { UbershaderProvider(engine) }) {
             it.destroyMaterials()
             it.destroy()
@@ -1039,6 +1049,8 @@ internal class RenderSession private constructor(private val engine: Engine) {
             if (diagnosticToneMapper != null) {
                 diagnosticGrade = ColorGrading.Builder().toneMapper(diagnosticToneMapper).build(engine)
                 offscreen.setColorGrading(diagnosticGrade)
+            } else {
+                studioGrade?.let(offscreen::setColorGrading)
             }
             if (studioSession) {
                 configureViewShadows(offscreen)
@@ -1093,6 +1105,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         materials = null
         sky = null
         view = null
+        studioGrade = null
         renderer = null
         scene = null
         camera = null

@@ -3,6 +3,7 @@ package com.androidmocks.app
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.os.Build
 import com.androidmocks.model.RecordingTimeline
 import java.io.File
 import java.io.InterruptedIOException
@@ -87,11 +88,13 @@ internal object RecordingImport {
                 "HEVC requires a verified 8-bit Main profile"
             }
         } else if(profile!=null) {
-            require(profile in setOf(MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
+            val standard=profile in setOf(MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
                 MediaCodecInfo.CodecProfileLevel.AVCProfileMain,MediaCodecInfo.CodecProfileLevel.AVCProfileExtended,
-                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
-                MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline,
-                MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedHigh)) { "Unsupported AVC profile" }
+                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
+            val constrained=Build.VERSION.SDK_INT>=27 &&
+                (profile==MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline ||
+                 profile==MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedHigh)
+            require(standard || constrained) { "Unsupported AVC profile" }
         }
         val transfer=if(format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null
         require(transfer==null || transfer==0 || transfer==MediaFormat.COLOR_TRANSFER_SDR_VIDEO) { "Non-SDR transfer unsupported" }

@@ -147,7 +147,7 @@ class MainActivity : ComponentActivity() {
                         importing=false
                         recordingError=result==null
                         pendingRecording=result
-                        if(result!=null && Build.VERSION.SDK_INT>=29) loadRecordingThumbnails(result.media)
+                        if(result!=null) loadRecordingThumbnails(result.media)
                     }
                 }
             }
@@ -188,7 +188,7 @@ class MainActivity : ComponentActivity() {
                     recordingPreview.stop {
                         if(!isDestroyed && pendingRecording===imported && recordingStartingExport) {
                             try {
-                                if(Build.VERSION.SDK_INT>=29) videoHolder.startRecording(applicationContext,plan,imported)
+                                videoHolder.startRecording(applicationContext,plan,imported)
                                 pendingRecording=null
                                 recordingDraft=null
                                 recordingThumbnails=emptyList()

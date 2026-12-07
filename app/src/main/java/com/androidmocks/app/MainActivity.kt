@@ -810,6 +810,8 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         }
                     }
                     1 -> {
+                        PoseRulers(state.scene.studioRig ?: state.scene.device.homeRig(),state.scene.device,pose.adjustPose,
+                            pose.begin,pose.preview,pose.end,!output.exportBusy && !device.importing)
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = pose.zoomIn) { Text(stringResource(R.string.fixture_zoom_in)) }
                             TextButton(onClick = pose.zoomOut) { Text(stringResource(R.string.fixture_zoom_out)) }
@@ -822,8 +824,6 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             }
                         }
                         TextButton(onClick=motion.addPose,enabled=!output.exportBusy && motion.motionTime==null && (state.scene.motion?.keyframes?.size ?: 0)<MotionTimeline.MAX_KEYFRAMES) { Text(stringResource(R.string.save_pose)) }
-                        PoseRulers(state.scene.studioRig ?: state.scene.device.homeRig(),state.scene.device,pose.adjustPose,
-                            pose.begin,pose.preview,pose.end,!output.exportBusy && !device.importing)
                         Text(stringResource(R.string.studio_camera_help))
                     }
                     2 -> {

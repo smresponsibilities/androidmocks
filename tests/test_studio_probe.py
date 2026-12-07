@@ -42,3 +42,10 @@ class StudioProbeTest(unittest.TestCase):
         self.assertLess(max(radiance(right[0])),16)
         self.assertGreater(min(radiance(left[0])),2)
         self.assertLess(max(radiance(left[0])),5)
+
+    def test_rear_fill_is_broad_and_bounded(self):
+        rear=SOFTBOXES[-1]
+        self.assertLess(rear[0][2],-.9)
+        self.assertGreater(rear[3],.4)
+        self.assertGreater(rear[4],.4)
+        self.assertTrue(all(2.5<v<4.5 for v in radiance(rear[0])))

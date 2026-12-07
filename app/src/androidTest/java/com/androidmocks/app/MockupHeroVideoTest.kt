@@ -27,8 +27,9 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=29)
 class MockupHeroVideoTest {
-    private fun source(file: File) {
-        val image=Bitmap.createBitmap(708,1536,Bitmap.Config.ARGB_8888)
+    private fun source(file: File,tablet:Boolean=false) {
+        val width=if(tablet) kotlin.math.round(1536*StudioDevice.TABLET.screenAspect).toInt() else 708
+        val image=Bitmap.createBitmap(width,1536,Bitmap.Config.ARGB_8888)
         try {
             val canvas=Canvas(image)
             val paint=Paint(Paint.ANTI_ALIAS_FLAG)
@@ -66,6 +67,19 @@ class MockupHeroVideoTest {
                 text(label,154f,y+68f,34f,ink,true)
             }
             text("Today       Notes       Library",85f,1490f,29f,muted,true)
+            if(tablet) {
+                rect(704f,136f,width-744f,1280f,Color.WHITE,28f)
+                text("THIS WEEK",732f,200f,23f,muted,true)
+                text("Small steps",732f,260f,31f,ink,true)
+                val notes=listOf("Monday","Tuesday","Wednesday","Thursday","Friday")
+                notes.forEachIndexed { i,label ->
+                    val y=310f+i*148f
+                    rect(728f,y,width-792f,118f,Color.rgb(229,235,219),18f)
+                    text(label,748f,y+43f,24f,ink,true)
+                    rect(748f,y+64f,(width-840f)*(i+1)/5,12f,green,6f)
+                }
+                text("Room to grow.",732f,1165f,24f,muted)
+            }
             file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it)) }
         } finally { image.recycle() }
     }
@@ -78,6 +92,8 @@ class MockupHeroVideoTest {
         val evidence=File(context.cacheDir,"hero-video-evidence").apply { mkdirs() }
         val input=File(evidence,"shared-screen.png")
         source(input)
+        val tabletInput=File(evidence,"tablet-screen.png")
+        source(tabletInput,tablet=true)
         Filament.init()
         Gltfio.init()
         val probe=context.assets.open("studio-reflections.amibl").use { it.readBytes() }
@@ -96,7 +112,7 @@ class MockupHeroVideoTest {
                 session.finish(StudioFinish.TITANIUM)
                 session.glare(StudioGlare.OFF)
                 session.resize(size.width,size.height)
-                val bitmap=PhotoImport.decode(input)
+                val bitmap=PhotoImport.decode(if(device==StudioDevice.TABLET) tabletInput else input)
                 try { session.setScreen(screenPixels(bitmap,device,ScreenFit.CONTAIN)) }
                 finally { bitmap.recycle() }
                 val front=device.bound(device.homeRig().dolly(.72))

@@ -511,7 +511,7 @@ if [[ "$api" -ge 29 ]]; then
   timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
     -e class com.androidmocks.app.MockupHeroVideoTest \
     com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$hero_dir/instrumentation.txt" || hero_rc=$?
-  for name in shared-screen.png hero-fhd-portrait.mp4 front.png middle.png hero.png capture.txt \
+  for name in shared-screen.png tablet-screen.png hero-fhd-portrait.mp4 front.png middle.png hero.png capture.txt \
       shadow-on.png shadow-off.png {phone,slab,tablet}-{front,middle,hero,rear}-still.png; do
     adb_cmd exec-out run-as com.androidmocks.app cat "cache/hero-video-evidence/$name" > "$hero_dir/$name" || true
   done
@@ -527,6 +527,9 @@ from PIL import Image
 import hashlib
 import sys
 root=Path(sys.argv[1])
+with Image.open(root/"tablet-screen.png") as im:
+    assert im.format=="PNG" and im.size==(1090,1536)
+    im.verify()
 for name in ("shadow-on.png","shadow-off.png"):
     with Image.open(root/name) as im:
         assert im.format=="PNG" and im.size==(720,1280),name

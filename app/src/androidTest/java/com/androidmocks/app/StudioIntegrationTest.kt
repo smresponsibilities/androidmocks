@@ -352,6 +352,11 @@ class StudioIntegrationTest {
     @Test fun contactShadowsKeepScreenAndTransparentExportAcrossDeviceReplacement() {
         launchProject().use { scenario ->
             var count = frame(scenario,0)
+            scenario.onActivity {
+                assertTrue(requireNotNull(it.activeDocument).scene.contactShadows)
+                it.setContactShadows(false)
+            }
+            count = frame(scenario,count)
             scenario.onActivity { it.setContactShadows(true) }
             count = frame(scenario,count)
             scenario.onActivity { it.selectDevice(StudioDevice.TABLET) }

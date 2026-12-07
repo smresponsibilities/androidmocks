@@ -43,6 +43,14 @@ class PendingGalleryRowsTest {
             val published=create()
             assertEquals(1,resolver.update(published,ContentValues().apply { put(pending,0) },null,null))
             val before=requireNotNull(resolver.openInputStream(published)).use { it.readBytes() }
+            // API36 permission enforcement may throw when the conditional
+            // predicate matches zero rows. Either rejection or zero is safe,
+            // but the real row and its exact bytes must still exist afterwards.
+            try {
+                assertEquals(0,resolver.delete(published,"$pending = ?",arrayOf("1")))
+            } catch (_: SecurityException) {
+                // No unconditional fallback.
+            }
             assertEquals(0,PendingGalleryRows.deleteIfPending(resolver,published))
             resolver.query(published,arrayOf(pending),null,null,null).use { cursor ->
                 assertTrue(requireNotNull(cursor).moveToFirst())

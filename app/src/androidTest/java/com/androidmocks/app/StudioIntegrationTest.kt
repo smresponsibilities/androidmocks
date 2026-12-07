@@ -329,16 +329,21 @@ class StudioIntegrationTest {
             }
             val opaque = capture(false)
             try {
-                val top = opaque.getPixel(2,2)
-                val bottom = opaque.getPixel(2,opaque.height-3)
-                assertEquals(255,Color.alpha(top))
-                assertEquals(255,Color.alpha(bottom))
-                assertTrue("Gradient should brighten toward the top",Color.red(top)>Color.red(bottom)+15)
+                // Sample away from the device silhouette; the new radial sweep
+                // brightens the middle relative to BOTH ends, not just the bottom.
+                for(x in listOf(opaque.width/5,opaque.width*4/5)) {
+                    val top = opaque.getPixel(x,2)
+                    val middle = opaque.getPixel(x,opaque.height/2)
+                    val bottom = opaque.getPixel(x,opaque.height-3)
+                    for(pixel in listOf(top,middle,bottom)) assertEquals(255,Color.alpha(pixel))
+                    assertTrue("Radial gradient should brighten toward center",
+                        Color.red(middle)>maxOf(Color.red(top),Color.red(bottom))+15)
+                }
             } finally { opaque.recycle() }
             val clear = capture(true)
             try {
-                assertEquals(0,Color.alpha(clear.getPixel(2,2)))
-                assertEquals(0,Color.alpha(clear.getPixel(2,clear.height-3)))
+                for(x in listOf(2,clear.width-3)) for(y in listOf(2,clear.height-3))
+                    assertEquals("Transparent corner",0,Color.alpha(clear.getPixel(x,y)))
             } finally { clear.recycle() }
             scenario.onActivity { assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount) }
         }
@@ -383,6 +388,8 @@ class StudioIntegrationTest {
             val home = StudioDevice.PHONE.homeRig()
             val hero = com.androidmocks.model.StudioComposition.HERO.rig(StudioDevice.PHONE)
             scenario.onActivity {
+                assertEquals(home.orbit(22.0,-8.0),requireNotNull(it.studioViewport).displayedStudioRig)
+                it.selectComposition(com.androidmocks.model.StudioComposition.FRONT)
                 it.addMotionPose()
                 it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
                 it.addMotionPose()

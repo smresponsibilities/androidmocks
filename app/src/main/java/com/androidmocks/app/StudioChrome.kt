@@ -186,7 +186,7 @@ import com.androidmocks.model.StillAspect
                         dock(Modifier.width(dockWidth).fillMaxHeight().border(1.dp,StudioStroke))
                     }
                 } else {
-                    val dockHeight=minOf(292.dp,maxHeight*.54f)
+                    val dockHeight=minOf(304.dp,maxHeight*.58f)
                     Column(Modifier.fillMaxSize()) {
                         preview(Modifier.weight(1f).fillMaxWidth())
                         dock(Modifier.fillMaxWidth().height(dockHeight))

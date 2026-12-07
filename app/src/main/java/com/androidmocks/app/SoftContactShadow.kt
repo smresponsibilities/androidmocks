@@ -40,9 +40,10 @@ internal object SoftContactShadow {
     }
 
     /** Camera-facing ambient matte, faded out below the floor and above shallow views. */
-    fun behindOpacity(rig:CameraRig,floorY:Double):Float {
+    fun behindOpacity(rig:CameraRig,floorY:Double,explicit:Boolean=false):Float {
         val elevation=(rig.position.y-rig.target.y)/rig.distanceMeters
-        return (.65*(1-abs(elevation)/.309).coerceIn(0.0,1.0)*opacity(rig.position.y,floorY)).toFloat()
+        val angleFade=if(explicit) 1.0 else (1-abs(elevation)/.309).coerceIn(0.0,1.0)
+        return (.65*angleFade*opacity(rig.position.y,floorY)).toFloat()
     }
     fun behindTransform(rig:CameraRig,center:FloatArray,half:FloatArray,lx:Float,ly:Float,lz:Float):FloatArray {
         val eye=rig.position;val up=rig.up

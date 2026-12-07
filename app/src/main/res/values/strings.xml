@@ -197,4 +197,10 @@
     <string name="recording_invalid_trim">Enter a valid trim. For authored motion, trim duration must equal the camera timeline.</string>
     <string name="recording_next">Choose output</string>
     <string name="recording_error">Could not prepare the recording. Use a supported AVC recording and try again.</string>
+    <string name="shadow_auto">Auto</string>
+    <string name="shadow_floor">Floor</string>
+    <string name="shadow_behind">Behind</string>
+    <string name="focus_distance">Focus distance</string>
+    <string name="focus_screen_center">Screen center</string>
+    <string name="focus_distance_value">%1$.2f m</string>
 </resources>

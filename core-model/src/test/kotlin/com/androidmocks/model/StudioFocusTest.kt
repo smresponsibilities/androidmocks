@@ -16,6 +16,20 @@ class StudioFocusTest {
         assertThrows(IllegalArgumentException::class.java) { StudioFocus.SUBTLE.distanceMeters(home,Double.NaN) }
     }
 
+    @Test fun screenCenterAndManualFocusAreBoundedAndUndoable() {
+        val rig=StudioDevice.PHONE.homeRig()
+        val center=Vec3(0.0,0.0,.005)
+        assertEquals((rig.distanceMeters-.005).toFloat(),StudioFocus.SUBTLE.screenDistanceMeters(rig,center,null,.029),1e-6f)
+        assertEquals(.4f,StudioFocus.SUBTLE.screenDistanceMeters(rig,center,.4,.029),1e-6f)
+        assertTrue(StudioFocus.SUBTLE.screenDistanceMeters(rig,center,.05,.2)>.2f)
+        assertThrows(IllegalArgumentException::class.java) { Scene(focusDistanceMeters=Double.NaN) }
+        val before=Scene()
+        val after=before.copy(focusDistanceMeters=.4,shadowPlacement=ShadowPlacement.BEHIND)
+        val edited=EditorState.create(before).reduce(EditorAction.Edit(after))
+        assertEquals(before,edited.reduce(EditorAction.Undo).scene)
+        assertEquals(after,edited.reduce(EditorAction.Undo).reduce(EditorAction.Redo).scene)
+    }
+
     @Test fun smallFramesDisableNativeDofAndHistoryRetainsMode() {
         assertFalse(StudioFocus.OFF.enabledFor(1080,1920))
         assertFalse(StudioFocus.PORTRAIT.enabledFor(63,256))

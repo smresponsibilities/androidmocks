@@ -603,7 +603,7 @@ class StudioIntegrationTest {
                 }
                 if(!java.io.File(folder,"landscape-first.png").exists()) save("landscape-first.png")
                 val x=bounds[0]; val y=bounds[1]; val width=bounds[2]; val height=bounds[3]
-                val groups=IntArray(4)
+                var paper=0;var forest=0
                 val inside=bitmap.width>bitmap.height && x>=0 && y>=0 && width>0 && height>0 &&
                     x.toLong()+width<=bitmap.width && y.toLong()+height<=bitmap.height
                 if(inside) {
@@ -615,19 +615,15 @@ class StudioIntegrationTest {
                             scaled.getPixels(pixels,0,256,0,0,256,256)
                             for(p in pixels) {
                                 val r=Color.red(p); val g=Color.green(p); val b=Color.blue(p)
-                                when {
-                                    r>60 && 100*r>135*g && 100*r>135*b -> groups[0]++
-                                    g>60 && 100*g>135*r && 100*g>135*b -> groups[1]++
-                                    b>60 && 100*b>135*r && 100*b>135*g -> groups[2]++
-                                    minOf(r,g)>80 && 100*minOf(r,g)>145*b && 100*maxOf(r,g)<145*minOf(r,g) -> groups[3]++
-                                }
+                                if(r>145 && g>140 && b>115 && r>=g && g>=b && r-b<65) paper++
+                                if(g>45 && g>1.22*r && g>1.06*b) forest++
                             }
                         } finally { if(scaled!==sample) scaled.recycle() }
                     } finally { if(sample!==bitmap) sample.recycle() }
                 }
-                val visible=inside && groups.all { it>30 }
+                val visible=inside && paper>120 && forest>80
                 consecutive=if(visible) consecutive+1 else 0
-                trace.appendText("elapsed=${SystemClock.elapsedRealtime()-start} attempt=$attempt bounds=$bounds groups=${groups.toList()} consecutive=$consecutive\n")
+                trace.appendText("elapsed=${SystemClock.elapsedRealtime()-start} attempt=$attempt bounds=$bounds paper=$paper forest=$forest consecutive=$consecutive\n")
                 if(consecutive>=2) {
                     save("tablet-landscape.png")
                     return
@@ -637,7 +633,7 @@ class StudioIntegrationTest {
             } finally { bitmap.recycle() }
             SystemClock.sleep(150)
         }
-        throw AssertionError("Landscape compositor did not present two visible fixture frames within 8s: ${trace.readText()}")
+        throw AssertionError("Landscape compositor did not present two visible Field Notes frames within 8s: ${trace.readText()}")
     }
 
     private fun captureTurntable(scenario: ActivityScenario<MainActivity>, name: String) {
@@ -852,6 +848,16 @@ class StudioIntegrationTest {
                 assertEquals("Light tab must not resize canvas",initialBounds,studioBounds(scenario))
                 captureStudioEvidence("phone-light-aim.png")
                 checkDrag(R.string.studio_light_aim,.2f,.8f,.45f,.55f)
+                scenario.onActivity {
+                    val prior=requireNotNull(it.activeDocument).scene
+                    it.selectShadowPlacement(com.androidmocks.model.ShadowPlacement.BEHIND)
+                    assertEquals(com.androidmocks.model.ShadowPlacement.BEHIND,it.activeDocument?.scene?.shadowPlacement)
+                    it.undo();assertEquals(prior,it.activeDocument?.scene)
+                    it.setFocusDistance(.4);assertEquals(.4,requireNotNull(it.activeDocument?.scene?.focusDistanceMeters),0.0)
+                    it.setFocusDistance(null);assertNull(it.activeDocument?.scene?.focusDistanceMeters)
+                    it.undo();assertEquals(.4,requireNotNull(it.activeDocument?.scene?.focusDistanceMeters),0.0)
+                    it.undo();assertEquals(prior,it.activeDocument?.scene)
+                }
                 count=frame(scenario,count)
                 if(android.os.Build.VERSION.SDK_INT>=29) {
                     clickStudioText(R.string.studio_mode_video)

@@ -18,6 +18,14 @@ enum class StudioFocus(val cocScale: Float) {
     fun enabledForStill(width: Int,height: Int,transparent: Boolean): Boolean =
         !transparent && enabledFor(width,height)
 
+    /** Screen-center focal plane, with optional user distance; never behind the thin lens. */
+    fun screenDistanceMeters(rig:CameraRig,center:Vec3,manual:Double?,focalLengthMeters:Double):Float {
+        require(manual==null || manual in .05..3.0)
+        require(focalLengthMeters.isFinite() && focalLengthMeters>0.0 && focalLengthMeters<=10.0)
+        val distance=manual ?: (-rig.cameraSpace(center).z).coerceAtLeast(.001)
+        return maxOf(distance,focalLengthMeters+maxOf(.01,focalLengthMeters*.05)).toFloat()
+    }
+
     /** Focus the orbit target. Ensure the thin-lens denominator stays positive even at narrow FOV. */
     fun distanceMeters(rig: CameraRig, focalLengthMeters: Double): Float {
         require(focalLengthMeters.isFinite() && focalLengthMeters > 0.0 && focalLengthMeters <= 10.0)

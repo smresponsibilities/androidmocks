@@ -7,11 +7,11 @@ import org.json.JSONTokener
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-/** Strict schema v1/v2/v3/v4/v5/v6. Android's built-in JSON reader; no external dependencies.
+/** Strict schema v1/v2/v3/v4/v5/v6/v7. Android's built-in JSON reader; no external dependencies.
  * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
  */
 internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
-    const val VERSION = 6
+    const val VERSION = 7
     override fun id(value: ProjectDocument) = value.projectId
     override fun revision(value: ProjectDocument) = value.revision
     override fun media(value: ProjectDocument) = value.mediaHashes
@@ -26,8 +26,9 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             JSONObject().put("sha256",it.sha256).put("mimeType",it.mimeType)
                 .put("width",it.width).put("height",it.height).put("byteSize",it.byteSize)
         } ?: JSONObject.NULL
-        val extended=s.lightAim!=null || (s.customBackgroundRgb!=null && s.background.gradient)
-        val version=if(extended) VERSION else if(value.recording==null) 4 else 5
+        val latest=s.shadowPlacement!=ShadowPlacement.AUTO || s.focusDistanceMeters!=null
+        val extended=latest || s.lightAim!=null || (s.customBackgroundRgb!=null && s.background.gradient)
+        val version=if(latest) VERSION else if(extended) 6 else if(value.recording==null) 4 else 5
         val manifest = JSONObject().put("schemaVersion",version).put("projectId",value.projectId)
             .put("revision",value.revision).put("device",s.device.name)
             .put("canvasWidth",s.canvas.width).put("canvasHeight",s.canvas.height).put("durationUs",s.durationUs)
@@ -50,6 +51,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
                 JSONObject().put("azimuth",it.azimuth).put("elevation",it.elevation)
             } ?: JSONObject.NULL)
         }
+        if(latest) manifest.put("shadowPlacement",s.shadowPlacement.name)
+            .put("focusDistanceMeters",s.focusDistanceMeters ?: JSONObject.NULL)
         return manifest.toString().toByteArray(Charsets.UTF_8)
     }
     private fun keys(obj: JSONObject, vararg expected: String) {
@@ -87,7 +90,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             3 -> fields + arrayOf("finish","customBackgroundRgb")
             4 -> fields + arrayOf("finish","customBackgroundRgb","glare")
             5 -> fields + arrayOf("finish","customBackgroundRgb","glare","recording")
-            else -> fields + arrayOf("finish","customBackgroundRgb","glare","recording","lightAim")
+            6 -> fields + arrayOf("finish","customBackgroundRgb","glare","recording","lightAim")
+            else -> fields + arrayOf("finish","customBackgroundRgb","glare","recording","lightAim","shadowPlacement","focusDistanceMeters")
         }))
         val a = array(o,"rig",9)
         require(a.size == 9)
@@ -98,7 +102,10 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             keys(value,"azimuth","elevation")
             LightAim(integer(value,"azimuth",0,359).toInt(),integer(value,"elevation",-15,75).toInt())
         }
-        val s = Scene(lightAim=aim,canvas=CanvasSize(integer(o,"canvasWidth",1,8192).toInt(),integer(o,"canvasHeight",1,8192).toInt()),
+        val focusDistance=if(version<7 || o.isNull("focusDistanceMeters")) null else {
+            (o.get("focusDistanceMeters") as? Number ?: error("Expected numeric focus distance")).toDouble().also {require(it in .05..3.0)}
+        }
+        val s = Scene(lightAim=aim,shadowPlacement=if(version<7) ShadowPlacement.AUTO else ShadowPlacement.valueOf(string(o,"shadowPlacement")),focusDistanceMeters=focusDistance,canvas=CanvasSize(integer(o,"canvasWidth",1,8192).toInt(),integer(o,"canvasHeight",1,8192).toInt()),
             durationUs=integer(o,"durationUs",0,MotionTimeline.MAX_DURATION_US),
             device=StudioDevice.valueOf(string(o,"device")),background=StudioBackground.valueOf(string(o,"background")),
             lighting=StudioLighting.valueOf(string(o,"lighting")),contactShadows=o.get("contactShadows") as? Boolean ?: error("Expected shadows boolean"),
@@ -112,7 +119,7 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             ProjectMedia(string(mo,"sha256"),string(mo,"mimeType"),integer(mo,"width",1,2048).toInt(),
                 integer(mo,"height",1,2048).toInt(),integer(mo,"byteSize",1,50L*1024*1024))
         }
-        val recording = if(version<5 || (version==6 && o.isNull("recording"))) null else {
+        val recording = if(version<5 || (version>=6 && o.isNull("recording"))) null else {
             val ro=o.get("recording") as? JSONObject ?: error("Expected recording object")
             keys(ro,"sha256","byteSize","width","height","rotation","colorTransfer","originUs",
                 "durationUs","sampleCount","trimStartUs","trimEndUs")

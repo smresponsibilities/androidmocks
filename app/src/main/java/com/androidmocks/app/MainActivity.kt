@@ -465,7 +465,7 @@ class MainActivity : ComponentActivity() {
             } else StudioScreen(editor,status,::viewport,touch.dragging,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::beginPoseGesture,::previewPoseGesture,::endPoseGesture,::previewPanGesture,::resetPan,::nudgePan),
-                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare,::autoMatchBackground,::previewLightGesture,::setLightAim),
+                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectShadowPlacement,::selectFocus,::setFocusDistance,photoPalette,::selectPaletteBackground,::selectGlare,::autoMatchBackground,::previewLightGesture,::setLightAim),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
                 OutputTools(exportBusy,exportMessage,::exportStill,::exportVideo,::pickRecording),
@@ -618,6 +618,10 @@ class MainActivity : ComponentActivity() {
         dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting,lightAim=null)))
     internal fun setContactShadows(enabled: Boolean) =
         dispatch(EditorAction.Edit(editor.scene.copy(contactShadows = enabled)))
+    internal fun selectShadowPlacement(placement:ShadowPlacement) =
+        dispatch(EditorAction.Edit(editor.scene.copy(shadowPlacement=placement,contactShadows=true)))
+    internal fun setFocusDistance(distance:Double?) =
+        dispatch(EditorAction.Edit(editor.scene.copy(focusDistanceMeters=distance)))
     internal fun selectGlare(glare: StudioGlare) =
         dispatch(EditorAction.Edit(editor.scene.copy(glare=glare)))
     internal fun selectFocus(focus: StudioFocus) =
@@ -778,7 +782,7 @@ private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val
     val begin:()->Long?,val preview:(Long,PoseAxis,Double)->Unit,val end:(Long,Boolean)->Unit,
     val pan:(Long,Double,Double)->Unit,val resetPan:()->Unit,val nudgePan:(Double,Double)->Unit)
 private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val chooseLighting:(StudioLighting)->Unit,
-    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,val chooseGlare:(StudioGlare)->Unit,val autoMatch:()->Unit,val previewAim:(Long,LightAim)->Unit,val setAim:(LightAim?)->Unit)
+    val setContactShadows:(Boolean)->Unit,val chooseShadowPlacement:(ShadowPlacement)->Unit,val chooseFocus:(StudioFocus)->Unit,val setFocusDistance:(Double?)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,val chooseGlare:(StudioGlare)->Unit,val autoMatch:()->Unit,val previewAim:(Long,LightAim)->Unit,val setAim:(LightAim?)->Unit)
 private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
     val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
@@ -881,6 +885,14 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             Text(stringResource(R.string.studio_contact_shadows), Modifier.weight(1f))
                             Switch(checked = state.scene.contactShadows, onCheckedChange = look.setContactShadows)
                         }
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            val shadowLabels=listOf(R.string.shadow_auto,R.string.shadow_floor,R.string.shadow_behind)
+                            ShadowPlacement.entries.forEachIndexed { i,placement ->
+                                FilterChip(selected=state.scene.shadowPlacement==placement && state.scene.contactShadows,
+                                    onClick={look.chooseShadowPlacement(placement)},enabled=!output.exportBusy,
+                                    modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(shadowLabels[i]))})
+                            }
+                        }
                         Text(stringResource(R.string.studio_contact_shadows_help),style = MaterialTheme.typography.bodySmall)
                         Text(stringResource(R.string.studio_focus),style = MaterialTheme.typography.labelMedium)
                         Text(stringResource(R.string.screen_glare),style=MaterialTheme.typography.labelMedium)
@@ -893,6 +905,9 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             }
                         }
                         Text(stringResource(R.string.glare_note),style=MaterialTheme.typography.bodySmall)
+                        FocusDistanceControl(state.scene.focusDistanceMeters,
+                            (state.scene.studioRig ?: state.scene.device.homeRig()).distanceMeters,
+                            !output.exportBusy && state.scene.focus!=StudioFocus.OFF,look.setFocusDistance)
                         val focusLabels = listOf(R.string.focus_off,R.string.focus_subtle,R.string.focus_portrait)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             StudioFocus.entries.forEachIndexed { i, mode ->

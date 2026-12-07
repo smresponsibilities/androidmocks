@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -32,19 +33,20 @@ import kotlin.math.*
     val latestEnd by rememberUpdatedState(end)
     val latestReset by rememberUpdatedState(reset)
     val label=stringResource(R.string.studio_pan_pad)
+    val resetLabel=stringResource(R.string.studio_reset_pad)
     val actions=listOf(
         stringResource(R.string.studio_pan_left) to (-.05 to 0.0),
         stringResource(R.string.studio_pan_right) to (.05 to 0.0),
         stringResource(R.string.studio_pan_up) to (0.0 to .05),
         stringResource(R.string.studio_pan_down) to (0.0 to -.05))
-    Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.width(88.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(2.dp)) {
         Canvas(Modifier.size(88.dp).background(StudioChip,RoundedCornerShape(12.dp))
             .border(1.dp,StudioStroke,RoundedCornerShape(12.dp)).clearAndSetSemantics {
                 contentDescription=label
                 if(!enabled) disabled()
                 customActions=if(enabled) actions.map { (name,delta) ->
                     CustomAccessibilityAction(name) { nudge(delta.first,delta.second);true }
-                } else emptyList()
+                }+CustomAccessibilityAction(resetLabel){latestReset();true} else emptyList()
             }.pointerInput(enabled) {
                 if(enabled) detectTapGestures(onDoubleTap={latestReset()})
             }.pointerInput(enabled) {
@@ -69,9 +71,7 @@ import kotlin.math.*
                 drawCircle(StudioAccent,6.dp.toPx(),Offset(puck.x*size.width,puck.y*size.height))
             }
         Text(label,style=MaterialTheme.typography.labelLarge)
-        TextButton(onClick=reset,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
-            Text(stringResource(R.string.studio_reset_pad))
-        }
+        StudioToolButton(R.string.studio_reset_pad,8,enabled,reset)
     }
 }
 
@@ -183,4 +183,29 @@ import kotlin.math.*
         drawLine(StudioAccent,center,pos,2.dp.toPx())
         drawCircle(StudioAccent,4.dp.toPx(),pos)
     }
+}
+
+/** Commit one undoable distance edit per completed slider gesture. Double tap the label to return to the screen plane. */
+@Composable internal fun FocusDistanceControl(manual:Double?,auto:Double,enabled:Boolean,commit:(Double?)->Unit) {
+    var draft by remember(manual,auto) {mutableFloatStateOf((manual?:auto).coerceIn(.05,3.0).toFloat())}
+    val latestCommit by rememberUpdatedState(commit)
+    val label=stringResource(R.string.focus_distance)
+    val reset=stringResource(R.string.focus_screen_center)
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).heightIn(min=48.dp)
+            .clearAndSetSemantics {
+                contentDescription=label
+                if(!enabled) disabled()
+                customActions=if(enabled) listOf(CustomAccessibilityAction(reset){latestCommit(null);true}) else emptyList()
+            }.pointerInput(enabled) {if(enabled) detectTapGestures(onDoubleTap={latestCommit(null)})},
+            verticalArrangement=Arrangement.Center) {
+            Text(label,style=MaterialTheme.typography.labelLarge)
+            Text(if(manual==null) reset else stringResource(R.string.focus_distance_value,draft),
+                style=MaterialTheme.typography.labelMedium,color=StudioMuted)
+        }
+        StudioToolButton(R.string.focus_screen_center,8,enabled){commit(null)}
+    }
+    Slider(draft,{draft=it},enabled=enabled,valueRange=.05f..3f,
+        onValueChangeFinished={commit(draft.toDouble())},
+        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp))
 }

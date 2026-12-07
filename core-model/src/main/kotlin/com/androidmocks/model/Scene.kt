@@ -49,9 +49,15 @@ data class Scene(
     val customBackgroundRgb: Int? = null,
     val glare: StudioGlare = StudioGlare.OFF,
     val lightAim: LightAim? = null,
+    val shadowPlacement: ShadowPlacement = ShadowPlacement.AUTO,
+    val focusDistanceMeters: Double? = null,
 ) {
     init {
         require(durationUs >= 0)
+        require(focusDistanceMeters==null || focusDistanceMeters in .05..3.0)
         require(customBackgroundRgb == null || (customBackgroundRgb in 0..0xffffff && (background == StudioBackground.CHARCOAL || background == StudioBackground.GRADIENT_SLATE)))
     }
 }
+
+/** AUTO combines floor and shallow ambient shadow; explicit modes isolate each matte. */
+enum class ShadowPlacement { AUTO, FLOOR, BEHIND }

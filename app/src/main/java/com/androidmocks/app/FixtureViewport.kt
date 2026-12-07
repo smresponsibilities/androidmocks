@@ -44,6 +44,8 @@ import com.androidmocks.model.Scene as EditorScene
 import com.androidmocks.model.StudioBackground
 import com.androidmocks.model.StudioLighting
 import com.androidmocks.model.LightAim
+import com.androidmocks.model.ShadowPlacement
+import com.androidmocks.model.Vec3
 import com.androidmocks.model.StudioFocus
 import com.androidmocks.model.StudioFinish
 import com.androidmocks.model.StudioDevice
@@ -161,8 +163,10 @@ internal class FixtureViewport(
             if (previous?.background != value.background || previous?.customBackgroundRgb != value.customBackgroundRgb)
                 current?.background(value.background,value.customBackgroundRgb)
             if (previous==null || previous.lighting != value.lighting || previous.lightAim != value.lightAim) current?.lighting(value.lighting,value.lightAim)
-            if (previous?.contactShadows != value.contactShadows) current?.contactShadows(value.contactShadows)
-            if (previous?.focus != value.focus) current?.focus(value.focus)
+            if (previous?.contactShadows != value.contactShadows || previous.shadowPlacement!=value.shadowPlacement)
+                current?.contactShadows(value.contactShadows,value.shadowPlacement)
+            if (previous?.focus != value.focus || previous.focusDistanceMeters!=value.focusDistanceMeters)
+                current?.focus(value.focus,value.focusDistanceMeters)
             requestRender()
         } catch (e: RuntimeException) { fail(e) }
         catch (e: java.io.IOException) { fail(e) }
@@ -330,8 +334,8 @@ internal class FixtureViewport(
                         it.studioDevice = scene.device
                         it.background(scene.background,scene.customBackgroundRgb)
                         it.lighting(scene.lighting,scene.lightAim)
-                        it.contactShadows(scene.contactShadows)
-                        it.focus(scene.focus)
+                        it.contactShadows(scene.contactShadows,scene.shadowPlacement)
+                        it.focus(scene.focus,scene.focusDistanceMeters)
                         it.finish(scene.finish)
                         it.glare(scene.glare)
                         preparedScreen?.let(it::setScreen)
@@ -520,6 +524,8 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var gradientActive = false
     private var studioSession = false
     private var contactShadowsEnabled = false
+    private var shadowPlacement=ShadowPlacement.AUTO
+    private var focusDistance:Double?=null
     private var focusMode = StudioFocus.OFF
     private var previewWidth = 0
     private var previewHeight = 0
@@ -833,9 +839,10 @@ internal class RenderSession private constructor(private val engine: Engine) {
         }
     }
 
-    fun contactShadows(enabled: Boolean) {
+    fun contactShadows(enabled: Boolean,placement:ShadowPlacement=ShadowPlacement.AUTO) {
         lifetime.requireReady()
         check(studioSession)
+        shadowPlacement=placement
         if (contactShadowsEnabled == enabled) return
         contactShadowsEnabled = enabled
         val manager = engine.lightManager
@@ -894,11 +901,12 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val center=bounds.center
         val half=bounds.halfExtent
         val floorY=center[1]-half[1]-.002f
-        val opacity=if(contactShadowsEnabled) SoftContactShadow.opacity(rig.position.y,floorY.toDouble()) else 0f
+        val opacity=if(contactShadowsEnabled && shadowPlacement!=ShadowPlacement.BEHIND) SoftContactShadow.opacity(rig.position.y,floorY.toDouble()) else 0f
         rm.setLayerMask(instance,0xff,if(opacity>0f) 1 else 0)
         behindShadow?.let { behind ->
             val bi=rm.getInstance(behind.renderableEntities.single())
-            val a=if(contactShadowsEnabled) SoftContactShadow.behindOpacity(rig,floorY.toDouble()) else 0f
+            val a=if(contactShadowsEnabled && shadowPlacement!=ShadowPlacement.FLOOR)
+                SoftContactShadow.behindOpacity(rig,floorY.toDouble(),shadowPlacement==ShadowPlacement.BEHIND) else 0f
             rm.setLayerMask(bi,0xff,if(a>0f) 1 else 0)
             if(a>0f) {
                 val tm=engine.transformManager
@@ -1025,9 +1033,11 @@ internal class RenderSession private constructor(private val engine: Engine) {
         manager.setLayerMask(instance,0xff,1)
     }
 
-    fun focus(mode: StudioFocus) {
+    fun focus(mode: StudioFocus,distance:Double?=null) {
         lifetime.requireReady()
         check(studioSession)
+        require(distance==null || distance in .05..3.0)
+        focusDistance=distance
         if (focusMode == mode) return
         focusMode = mode
         view?.let { configureFocus(it,previewWidth,previewHeight) }
@@ -1058,7 +1068,12 @@ internal class RenderSession private constructor(private val engine: Engine) {
             if (focusMode != StudioFocus.OFF) view?.let { configureFocus(it,previewWidth,previewHeight) }
         }
         lens.lookAt(eye.x, eye.y, eye.z, rig.target.x, rig.target.y, rig.target.z, up.x, up.y, up.z)
-        if (focusMode != StudioFocus.OFF) lens.setFocusDistance(focusMode.distanceMeters(rig,lens.focalLength))
+        if (focusMode != StudioFocus.OFF) {
+            val bounds=requireNotNull(model).boundingBox
+            val center=bounds.center;val half=bounds.halfExtent
+            lens.setFocusDistance(focusMode.screenDistanceMeters(rig,
+                Vec3(center[0].toDouble(),center[1].toDouble(),(center[2]+half[2]).toDouble()),focusDistance,lens.focalLength))
+        }
         if(studioSession) updateFloorShadow(rig)
         if (gradientActive && updateBackdrop) backdrop?.let {
             val manager = engine.transformManager

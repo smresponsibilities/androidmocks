@@ -1,5 +1,7 @@
 package com.androidmocks.app
 
+import android.annotation.SuppressLint
+import androidx.core.net.toUri
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
@@ -51,10 +53,13 @@ internal object GalleryPublicationJournal {
     }
 
     private fun prefs(context:Context,namespace:String)=context.getSharedPreferences(namespace,Context.MODE_PRIVATE)
+    // KTX edit(commit=true) discards the commit Boolean; durability requires checking it.
+    @SuppressLint("UseKtx")
     private fun save(context:Context,namespace:String,entry:Entry) {
         if(!prefs(context,namespace).edit().putString(entry.token,entry.json()).commit())
             throw IOException("Cannot persist Gallery recovery entry")
     }
+    @SuppressLint("UseKtx") // Check synchronous commit result, not KTX Unit.
     private fun forget(context:Context,namespace:String,entry:Entry) {
         if(!prefs(context,namespace).edit().remove(entry.token).commit())
             throw IOException("Cannot clear Gallery recovery entry")
@@ -121,7 +126,7 @@ internal object GalleryPublicationJournal {
         if(found==null) {
             // If the provider renamed a row, a known pending URI is unresolved,
             // not permission to delete a different row.
-            return entry.uri?.let { PendingGalleryRows.pendingState(resolver,Uri.parse(it))!=1 }?:true
+            return entry.uri?.let { PendingGalleryRows.pendingState(resolver,it.toUri())!=1 }?:true
         }
         val (uri,pending)=found
         if(pending==0) return true

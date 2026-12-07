@@ -16,6 +16,7 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=29)
 class GalleryPublicationJournalTest {
+    @android.annotation.SuppressLint("UseKtx") // Test cleanup must check synchronous commit.
     @Test fun recoveryAcrossInsertAndCommitBoundaries() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val resolver=context.contentResolver

@@ -72,10 +72,10 @@ internal object StillPng {
                 put(MediaStore.Images.Media.IS_PENDING,0)
             },null,null) == 1)
         } catch (failure: IOException) {
-            runCatching { resolver.delete(uri,null,null) }
+            runCatching { PendingGalleryRows.deleteIfPending(resolver,uri) }
             throw failure
         } catch (failure: RuntimeException) {
-            runCatching { resolver.delete(uri,null,null) }
+            runCatching { PendingGalleryRows.deleteIfPending(resolver,uri) }
             throw failure
         }
     }

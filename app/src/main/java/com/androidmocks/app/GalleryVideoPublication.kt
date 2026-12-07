@@ -37,7 +37,7 @@ internal object GalleryVideoPublication {
                     return uri
                 }
                 override fun rollback() {
-                    check(resolver.delete(uri, null, null) == 1) { "Pending video cleanup failed: $uri" }
+                    check(PendingGalleryRows.deleteIfPending(resolver, uri) == 1) { "Pending video cleanup did not delete a row: $uri" }
                 }
             }
         }

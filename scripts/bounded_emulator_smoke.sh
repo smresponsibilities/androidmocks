@@ -185,7 +185,7 @@ if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(7 tests\)$' "$out/studio-instrum
   studio_failed=1
 fi
 mkdir -p "$out/studio-visual"
-for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png landscape-first.png landscape-presentation.txt phone-opaque-focus.jpg phone-rear-studio.png phone-rear-oblique.png phone-glare-subtle.png phone-glare-crisp.png; do
+for name in phone-editor.png phone-pose-rulers.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png landscape-first.png landscape-presentation.txt phone-opaque-focus.jpg phone-rear-studio.png phone-rear-oblique.png phone-glare-subtle.png phone-glare-crisp.png; do
   if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/$name" ||
      ! test -s "$out/studio-visual/$name"; then
     studio_failed=1
@@ -512,7 +512,7 @@ if [[ "$api" -ge 29 ]]; then
     -e class com.androidmocks.app.MockupHeroVideoTest \
     com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$hero_dir/instrumentation.txt" || hero_rc=$?
   for name in shared-screen.png hero-fhd-portrait.mp4 front.png middle.png hero.png capture.txt \
-      {phone,slab,tablet}-{front,middle,hero,rear}-still.png; do
+      shadow-on.png shadow-off.png {phone,slab,tablet}-{front,middle,hero,rear}-still.png; do
     adb_cmd exec-out run-as com.androidmocks.app cat "cache/hero-video-evidence/$name" > "$hero_dir/$name" || true
   done
   adb_cmd logcat -b crash -d -v brief > "$hero_dir/crashes.txt"
@@ -527,6 +527,10 @@ from PIL import Image
 import hashlib
 import sys
 root=Path(sys.argv[1])
+for name in ("shadow-on.png","shadow-off.png"):
+    with Image.open(root/name) as im:
+        assert im.format=="PNG" and im.size==(720,1280),name
+        im.verify()
 for device in ("phone","slab","tablet"):
     hashes=set()
     for pose in ("front","middle","hero","rear"):

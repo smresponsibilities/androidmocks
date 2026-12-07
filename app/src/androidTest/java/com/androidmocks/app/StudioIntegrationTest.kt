@@ -746,6 +746,7 @@ class StudioIntegrationTest {
             val initialBounds=studioBounds(scenario)
             clickStudioText(R.string.studio_camera)
             assertEquals("Tab must not resize canvas",initialBounds,studioBounds(scenario))
+            captureStudioEvidence("phone-pose-rulers.png")
             if(font200) {
                 clickStudioText(R.string.studio_actions)
                 clickStudioText(R.string.still_match)

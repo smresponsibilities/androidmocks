@@ -43,6 +43,7 @@
     <string name="motion_export_frame">Still at playhead: %1$.2f s</string>
     <string name="studio_undo">Undo</string>
     <string name="studio_redo">Redo</string>
+    <string name="studio_auto_match">Auto-Match</string>
     <string name="studio_phone">Ultra Titanium</string>
     <string name="studio_tablet">Pro Tablet</string>
     <string name="studio_slab">Visor Pro</string>

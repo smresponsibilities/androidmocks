@@ -932,7 +932,12 @@ internal class RenderSession private constructor(private val engine: Engine) {
             val manager = engine.renderableManager
             val instance = manager.getInstance(asset.renderableEntities.single())
             val material = requireNotNull(manager.getMaterialInstanceAt(instance,0))
-            material.setParameter("baseColorFactor",color.red,color.green,color.blue,1f)
+            if(custom==null) material.setParameter("baseColorFactor",color.red,color.green,color.blue,1f)
+            else {
+                val linear=com.androidmocks.model.ScreenshotPalette::linear
+                material.setParameter("baseColorFactor",linear(custom ushr 16 and 255),
+                    linear(custom ushr 8 and 255),linear(custom and 255),1f)
+            }
         }
         gradientActive = color.gradient
         view?.setVisibleLayers(GradientBackdrop.LAYER,if (gradientActive) GradientBackdrop.LAYER else 0)

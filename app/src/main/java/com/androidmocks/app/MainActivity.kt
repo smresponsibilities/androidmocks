@@ -463,8 +463,8 @@ class MainActivity : ComponentActivity() {
                 }
             } else StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
-                PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose),
-                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare),
+                PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::beginPoseGesture,::previewPoseGesture,::endPoseGesture),
+                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare,::autoMatchBackground),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
                 OutputTools(exportBusy,exportMessage,::exportStill,::exportVideo,::pickRecording),
@@ -604,6 +604,13 @@ class MainActivity : ComponentActivity() {
         if(rgb !in photoPalette || importing || projectLoading || exportBusy) return
         dispatch(EditorAction.Edit(editor.scene.copy(background=StudioBackground.CHARCOAL,customBackgroundRgb=rgb)))
     }
+    private fun autoMatchBackground() {
+        if(importing || projectLoading || exportBusy || editor.activeGestureId!=null) return
+        val source=photoPalette.firstOrNull()?:return
+        val tint=BackdropPalette.studioTint(source,editor.scene.finish)
+        dispatch(EditorAction.Edit(editor.scene.copy(background=StudioBackground.GRADIENT_SLATE,
+            customBackgroundRgb=tint)))
+    }
     internal fun selectLighting(lighting: StudioLighting) =
         dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting)))
     internal fun setContactShadows(enabled: Boolean) =
@@ -625,11 +632,27 @@ class MainActivity : ComponentActivity() {
         val rig = axis.adjust(currentRig(), value,editor.scene.device)
         dispatch(EditorAction.Edit(editor.scene.withStudioRig(rig)))
     }
+    private fun beginPoseGesture():Long? {
+        if(exportBusy || importing || projectLoading || editor.activeGestureId!=null) return null
+        val token=++gestureId
+        dispatch(EditorAction.BeginGesture(token))
+        return token.takeIf { editor.activeGestureId==it }
+    }
+    private fun previewPoseGesture(token:Long,axis:PoseAxis,value:Double) {
+        if(editor.activeGestureId!=token || !value.isFinite() || exportBusy) return
+        val rig=axis.adjust(currentRig(),value,editor.scene.device)
+        val next=editor.scene.withStudioRig(rig)
+        dispatch(EditorAction.PreviewCamera(token,next.camera,rig))
+    }
+    private fun endPoseGesture(token:Long,commit:Boolean) {
+        dispatch(if(commit) EditorAction.CommitGesture(token) else EditorAction.CancelGesture(token))
+    }
     private fun currentRig() = editor.scene.studioRig ?: editor.scene.device.homeRig()
     private fun boundedRig(rig: CameraRig) = editor.scene.device.bound(rig)
 
     override fun onSaveInstanceState(outState: Bundle) {
         touch.cancel()
+        editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }
         saveEditor(immediate=true)
         outState.putString("studio.projectId",projectId)
         super.onSaveInstanceState(outState)
@@ -639,7 +662,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
     override fun onPause() { resumed=false; super.onPause() }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
-    override fun onStop() { pauseMotion(); touch.cancel(); saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onStop() { pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
@@ -724,9 +747,10 @@ private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseF
     val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val fit:ScreenFit,
     val pickPhoto:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
-    val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit)
+    val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
+    val begin:()->Long?,val preview:(Long,PoseAxis,Double)->Unit,val end:(Long,Boolean)->Unit)
 private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val chooseLighting:(StudioLighting)->Unit,
-    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,val chooseGlare:(StudioGlare)->Unit)
+    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,val chooseGlare:(StudioGlare)->Unit,val autoMatch:()->Unit)
 private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
     val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
@@ -798,7 +822,8 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             }
                         }
                         TextButton(onClick=motion.addPose,enabled=!output.exportBusy && motion.motionTime==null && (state.scene.motion?.keyframes?.size ?: 0)<MotionTimeline.MAX_KEYFRAMES) { Text(stringResource(R.string.save_pose)) }
-                        PoseRulers(state.scene.studioRig ?: state.scene.device.homeRig(),state.scene.device,pose.adjustPose)
+                        PoseRulers(state.scene.studioRig ?: state.scene.device.homeRig(),state.scene.device,pose.adjustPose,
+                            pose.begin,pose.preview,pose.end,!output.exportBusy && !device.importing)
                         Text(stringResource(R.string.studio_camera_help))
                     }
                     2 -> {
@@ -832,7 +857,10 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue,
                             R.string.studio_black,R.string.studio_sage,R.string.studio_sand,
                             R.string.gradient_slate,R.string.gradient_amber,R.string.gradient_mint)
-                        BackdropCards(state.scene.background,transparent,labels,{transparent=true; formatName=StillFormat.PNG.name},{transparent=false; look.chooseBackground(it)},state.scene.customBackgroundRgb)
+                        BackdropCards(state.scene.background,transparent,labels,{transparent=true; formatName=StillFormat.PNG.name},{transparent=false; look.chooseBackground(it)},state.scene.customBackgroundRgb,
+                            autoMatch=if(look.palette.isNotEmpty() && !output.exportBusy && !device.importing) {
+                                { transparent=false; look.autoMatch() }
+                            } else null)
                         PaletteCards(look.palette,state.scene.customBackgroundRgb,transparent,!device.importing && !output.exportBusy) {
                             transparent=false; look.choosePalette(it)
                         }

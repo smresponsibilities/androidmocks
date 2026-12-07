@@ -1,6 +1,17 @@
 package com.androidmocks.app
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.disabled
+import kotlin.math.abs
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -58,7 +69,7 @@ import kotlin.math.roundToInt
     }
 }
 
-@Composable internal fun BackdropCards(selected:StudioBackground,transparent:Boolean,labels:List<Int>,clear:()->Unit,choose:(StudioBackground)->Unit,customRgb:Int?=null) {
+@Composable internal fun BackdropCards(selected:StudioBackground,transparent:Boolean,labels:List<Int>,clear:()->Unit,choose:(StudioBackground)->Unit,customRgb:Int?=null,autoMatch:(()->Unit)?=null) {
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         FilterChip(transparent,onClick=clear,modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_transparent))},leadingIcon={
             Canvas(Modifier.size(22.dp)) {
@@ -66,6 +77,12 @@ import kotlin.math.roundToInt
                 for(y in 0 until 4) for(x in 0 until 4) drawRect(if((x+y)%2==0) StudioMuted else StudioChip,Offset(x*cell,y*cell),Size(cell,cell))
             }
         })
+        FilterChip(!transparent && customRgb!=null && selected.gradient,onClick={autoMatch?.invoke()},
+            enabled=autoMatch!=null,modifier=Modifier.heightIn(min=48.dp),
+            label={Text(stringResource(R.string.studio_auto_match))},leadingIcon={
+                Box(Modifier.size(26.dp).background(Brush.radialGradient(listOf(
+                    if(customRgb==null) StudioAccent else Color(customRgb or 0xff000000.toInt()),StudioSurround)),CircleShape))
+            })
         StudioBackground.entries.forEachIndexed { i,bg ->
             val tint=Color(bg.red,bg.green,bg.blue)
             FilterChip(!transparent && customRgb==null && selected==bg,onClick={choose(bg)},modifier=Modifier.heightIn(min=48.dp),
@@ -79,19 +96,22 @@ import kotlin.math.roundToInt
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable internal fun PoseRulers(rig:CameraRig,device:StudioDevice,apply:(PoseAxis,Double)->Unit) {
+@Composable internal fun PoseRulers(rig:CameraRig,device:StudioDevice,apply:(PoseAxis,Double)->Unit,
+    begin:()->Long?,preview:(Long,PoseAxis,Double)->Unit,end:(Long,Boolean)->Unit,enabled:Boolean) {
     val labels=listOf(R.string.pose_yaw,R.string.pose_pitch,R.string.pose_roll,R.string.pose_zoom)
     var numeric by remember { mutableStateOf<PoseAxis?>(null) }
     for(axis in PoseAxis.entries) {
         val label=stringResource(labels[axis.ordinal]);val range=axis.range(device,rig)
         val actual=axis.value(rig,device)
-        var value by remember(rig,axis,device) { mutableFloatStateOf(actual.coerceIn(range).toFloat()) }
+        val value=actual.coerceIn(range)
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
             Text(label,Modifier.widthIn(min=54.dp,max=96.dp),style=MaterialTheme.typography.labelMedium)
-            Slider(value=value,onValueChange={value=it},valueRange=range.start.toFloat()..range.endInclusive.toFloat(),
-                onValueChangeFinished={apply(axis,value.toDouble())},modifier=Modifier.weight(1f))
+            TactileRulerScrubber(label,value,range,axis,enabled,Modifier.weight(1f),
+                begin,{token,v->preview(token,axis,v)},end,{apply(axis,it)})
             Text(if(axis==PoseAxis.ZOOM) stringResource(R.string.pose_percent,value.roundToInt()) else stringResource(R.string.pose_degrees,value.roundToInt()),
-                Modifier.widthIn(min=60.dp).heightIn(min=48.dp).combinedClickable(onClick={numeric=axis},onDoubleClick={numeric=axis}).padding(10.dp),color=StudioAccent)
+                Modifier.widthIn(min=60.dp).heightIn(min=48.dp).combinedClickable(enabled=enabled,onClick={numeric=axis},
+                    onDoubleClick={apply(axis,axis.value(device.homeRig(),device))}).padding(10.dp),color=StudioAccent,
+                style=MaterialTheme.typography.labelLarge.copy(fontFeatureSettings="tnum"))
         }
     }
     numeric?.let { axis ->
@@ -102,6 +122,81 @@ import kotlin.math.roundToInt
             text={OutlinedTextField(input,{input=it.take(16)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Text),isError=parsed==null)},
             confirmButton={TextButton(onClick={parsed?.let { apply(axis,it);numeric=null }},enabled=parsed!=null){Text(stringResource(android.R.string.ok))}},
             dismissButton={TextButton(onClick={numeric=null}){Text(stringResource(android.R.string.cancel))}})
+    }
+}
+
+/** Absolute accessibility progress; relative ruler drag is a single reversible edit.
+ * Gesture detector keys exclude live values, so recomposition cannot restart a drag.
+ */
+@Composable private fun TactileRulerScrubber(label:String,value:Double,range:ClosedFloatingPointRange<Double>,
+    axis:PoseAxis,enabled:Boolean,modifier:Modifier,begin:()->Long?,preview:(Long,Double)->Unit,
+    end:(Long,Boolean)->Unit,apply:(Double)->Unit) {
+    val haptic=LocalHapticFeedback.current
+    val current by rememberUpdatedState(value)
+    val beginLatest by rememberUpdatedState(begin)
+    val previewLatest by rememberUpdatedState(preview)
+    val endLatest by rememberUpdatedState(end)
+    val applyLatest by rememberUpdatedState(apply)
+    val deltaPerDp=if(axis==PoseAxis.ZOOM) .55 else .65
+    Canvas(modifier.heightIn(min=48.dp).semantics {
+        contentDescription=label
+        progressBarRangeInfo=ProgressBarRangeInfo(value.toFloat(),range.start.toFloat()..range.endInclusive.toFloat())
+        if(!enabled) disabled()
+        setProgress { requested ->
+            if(!enabled) false else {
+                applyLatest(requested.toDouble().coerceIn(range));true
+            }
+        }
+    }.pointerInput(axis,range.start,range.endInclusive,enabled) {
+        if(!enabled) return@pointerInput
+        var token:Long?=null
+        var raw=0.0
+        var last=0
+        try {
+            detectHorizontalDragGestures(
+                onDragStart={
+                    token=beginLatest()
+                    raw=current
+                    last=raw.roundToInt()
+                },
+                onDragCancel={token?.let { endLatest(it,false) };token=null},
+                onDragEnd={token?.let { endLatest(it,true) };token=null},
+                onHorizontalDrag={_,dx->
+                    token?.let { id ->
+                        raw=(raw+dx/density*deltaPerDp).coerceIn(range)
+                        val snap=if(axis==PoseAxis.ZOOM) listOf(100.0) else listOf(-180.0,-90.0,-45.0,0.0,45.0,90.0,180.0)
+                        val nearest=snap.filter { it in range }.minByOrNull { abs(it-raw) }
+                        val next=if(nearest!=null && abs(nearest-raw)<=1.5) nearest else raw
+                        val step=next.roundToInt()
+                        if(step!=last) {
+                            haptic.performHapticFeedback(if(nearest!=null && next==nearest)
+                                HapticFeedbackType.SegmentTick else HapticFeedbackType.SegmentFrequentTick)
+                            last=step
+                        }
+                        previewLatest(id,next)
+                    }
+                }
+            )
+        } finally {
+            token?.let { endLatest(it,false) }
+        }
+    }) {
+        val spacing=6.dp.toPx()
+        val major=5
+        val center=size.width/2
+        val first=kotlin.math.floor(value).toInt()
+        val fraction=(value-first).toFloat()
+        for(offset in -((size.width/spacing).toInt()/2+2)..((size.width/spacing).toInt()/2+2)) {
+            val tick=first+offset
+            if(tick.toDouble() !in range) continue
+            val x=center+(offset-fraction)*spacing
+            if(x !in 0f..size.width) continue
+            val isMajor=tick%major==0
+            val length=(if(isMajor) 16.dp else 8.dp).toPx()
+            drawLine(if(isMajor) StudioMuted else StudioStroke,Offset(x,size.height/2-length/2),
+                Offset(x,size.height/2+length/2),1.dp.toPx())
+        }
+        drawLine(StudioAccent,Offset(center,8.dp.toPx()),Offset(center,size.height-8.dp.toPx()),2.dp.toPx())
     }
 }
 

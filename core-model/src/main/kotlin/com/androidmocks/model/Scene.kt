@@ -51,6 +51,6 @@ data class Scene(
 ) {
     init {
         require(durationUs >= 0)
-        require(customBackgroundRgb == null || (customBackgroundRgb in 0..0xffffff && background == StudioBackground.CHARCOAL))
+        require(customBackgroundRgb == null || (customBackgroundRgb in 0..0xffffff && (background == StudioBackground.CHARCOAL || background == StudioBackground.GRADIENT_SLATE)))
     }
 }

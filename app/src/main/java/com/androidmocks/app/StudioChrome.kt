@@ -1,5 +1,10 @@
 package com.androidmocks.app
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +36,7 @@ import com.androidmocks.model.StillAspect
     status: Int, canUndo: Boolean, canRedo: Boolean, undo:()->Unit, redo:()->Unit,
     projects:()->Unit, enabled:Boolean, export:()->Unit, viewport:()->FixtureViewport, longEdge:Int,
     saveFailed:Boolean,recovered:Boolean,missing:Boolean,actionFailed:Boolean,retry:()->Unit,
+    videoAvailable:Boolean,videoMode:Boolean,changeMode:(Boolean)->Unit,
     tools:@Composable ColumnScope.()->Unit) {
     val tabs=listOf(R.string.studio_device,R.string.studio_camera,R.string.studio_lighting,R.string.studio_background,R.string.studio_motion)
     val aspectLabel=stringResource(AspectLabels[aspect.ordinal])
@@ -46,10 +52,14 @@ import com.androidmocks.model.StillAspect
                 Row(Modifier.fillMaxWidth().heightIn(min=56.dp).horizontalScroll(rememberScrollState()),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                     tabs.forEachIndexed { index,label ->
-                        val name=stringResource(label)
-                        FilterChip(selected=tab==index,onClick={changeTab(index)},
-                            modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=name },
-                            label={Text(name,maxLines=1)})
+                        AnimatedVisibility(index!=4 || (videoAvailable && videoMode),
+                            enter=fadeIn(spring(stiffness=Spring.StiffnessMediumLow)),
+                            exit=fadeOut(spring(stiffness=Spring.StiffnessMediumLow))) {
+                            val name=stringResource(label)
+                            FilterChip(selected=tab==index,onClick={changeTab(index)},
+                                modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=name },
+                                label={Text(name,maxLines=1)})
+                        }
                     }
                 }
             }
@@ -86,6 +96,12 @@ import com.androidmocks.model.StillAspect
                             Text(stringResource(R.string.studio_actions))
                         }
                         DropdownMenu(expanded=actionsOpen,onDismissRequest={actionsOpen=false}) {
+                            if(videoAvailable) {
+                                DropdownMenuItem(text={Text(stringResource(R.string.studio_mode_photo))},enabled=enabled,
+                                    onClick={actionsOpen=false;changeMode(false)},modifier=Modifier.heightIn(min=48.dp))
+                                DropdownMenuItem(text={Text(stringResource(R.string.studio_mode_video))},enabled=enabled,
+                                    onClick={actionsOpen=false;changeMode(true)},modifier=Modifier.heightIn(min=48.dp))
+                            }
                             DropdownMenuItem(text={Text(stringResource(R.string.project_list))},enabled=enabled,
                                 onClick={actionsOpen=false;projects()},modifier=Modifier.heightIn(min=48.dp))
                             DropdownMenuItem(text={Text(stringResource(R.string.studio_undo))},enabled=canUndo,
@@ -97,6 +113,12 @@ import com.androidmocks.model.StillAspect
                         }
                     }
                 } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                if(videoAvailable) {
+                    FilterChip(!videoMode,onClick={changeMode(false)},enabled=enabled,modifier=Modifier.heightIn(min=48.dp),
+                        label={Text(stringResource(R.string.studio_mode_photo))})
+                    FilterChip(videoMode,onClick={changeMode(true)},enabled=enabled,modifier=Modifier.heightIn(min=48.dp),
+                        label={Text(stringResource(R.string.studio_mode_video))})
+                }
                 TextButton(onClick=projects,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.project_list))}
                 TextButton(onClick=undo,enabled=canUndo,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.studio_undo))}
                 TextButton(onClick=redo,enabled=canRedo,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.studio_redo))}

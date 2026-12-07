@@ -191,6 +191,12 @@ for name in phone-editor.png phone-pose-rulers.png phone-light-aim.png tablet-ed
     studio_failed=1
   fi
 done
+if [[ "$api" -ge 29 ]]; then
+  if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/phone-video-mode.png" > "$out/studio-visual/phone-video-mode.png" ||
+     ! test -s "$out/studio-visual/phone-video-mode.png"; then
+    studio_failed=1
+  fi
+fi
 # Failure-only evidence is optional when the journey passes. Preserve both invocations.
 for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-match.png landscape-first-invalid.png; do
   # API 26 run-as cannot reliably execute a shell test builtin; read the file

@@ -36,11 +36,13 @@ object StillPixels {
 /** Output frame ratio; MATCH preserves the existing unconstrained viewport. */
 enum class StillAspect(val x: Int, val y: Int) {
     MATCH(0,0), SQUARE(1,1), PORTRAIT(4,5), CLASSIC(3,4), STORY(9,16),
-    LANDSCAPE(16,9), CLASSIC_LANDSCAPE(4,3), WIDE_PORTRAIT(5,4);
+    LANDSCAPE(16,9), CLASSIC_LANDSCAPE(4,3), WIDE_PORTRAIT(5,4),
+    FEATURE(256,125), FOLD_OUTER(10,16), FOLD_OUTER_LANDSCAPE(16,10);
     val ratio: Float? get() = if (this == MATCH) null else x.toFloat()/y
     fun size(longEdge: Int): StillSize? {
         require(longEdge in 16..2048)
         if (this == MATCH) return null
+        require(longEdge >= maxOf(x,y))
         val scale = longEdge / maxOf(x,y)
         return StillSize(x*scale,y*scale)
     }

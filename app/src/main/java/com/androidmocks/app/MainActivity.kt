@@ -354,7 +354,7 @@ class MainActivity : ComponentActivity() {
         }
         catch (_: RuntimeException) { holder.finish(holder.session.generation,R.string.still_error) }
     }
-    private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int, format: StillFormat) {
+    private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int, format: StillFormat, play:PlayPreset?) {
         if (document == null || missingMedia || importing || projectLoading || exportBusy || editor.activeGestureId!=null || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
         pauseMotion()
         val holder = exportHolder
@@ -364,12 +364,13 @@ class MainActivity : ComponentActivity() {
         holder.changed()
         val handler=exportHandler
         val context=applicationContext
-        val accepted = studioViewport?.captureStill(format.allowsTransparency(transparent),longEdge,aspect.size(longEdge),
+        require(play==null || (aspect==play.aspect && longEdge==play.longEdge))
+        val accepted = studioViewport?.captureStill(play==null && format.allowsTransparency(transparent),longEdge,aspect.size(longEdge),
             onFailure = { holder.finish(token,R.string.still_error) }) { size, rgba ->
             if(holder.session.captured(token)) {
                 holder.changed()
                 holder.worker.execute {
-                    val bytes=runCatching { StillPng.encode(size,rgba,format) }.getOrNull()
+                    val bytes=runCatching { StillPng.encode(size,rgba,format,requireOpaque=play!=null) }.getOrNull()
                     val gallerySaved=if(bytes!=null && gallery && Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q)
                         runCatching { StillPng.writeGallery(context,name,bytes,format) }.isSuccess else false
                     handler.post {
@@ -781,7 +782,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,
-    val exportStill:(Boolean,Boolean,StillAspect,Int,StillFormat)->Unit,val exportVideo:(VideoOutput)->Unit,
+    val exportStill:(Boolean,Boolean,StillAspect,Int,StillFormat,PlayPreset?)->Unit,val exportVideo:(VideoOutput)->Unit,
     val pickRecording:()->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
@@ -790,6 +791,10 @@ private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecover
 private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewport,viewportDragging:Boolean,device:DeviceTools,
     pose:PoseTools,look:LookTools,motion:MotionTools,output:OutputTools,project:ProjectTools) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var videoMode by rememberSaveable { mutableStateOf(false) }
+    var playName by rememberSaveable { mutableStateOf<String?>(null) }
+    val play=playName?.let(PlayPreset::valueOf)
+    val videoAvailable=Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q
     var transparent by rememberSaveable { mutableStateOf(true) }
     var formatName by rememberSaveable { mutableStateOf(StillFormat.PNG.name) }
     val format = StillFormat.valueOf(formatName)
@@ -800,7 +805,11 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     var showVideo by rememberSaveable { mutableStateOf(false) }
     StudioChrome(tab, { tab=it }, aspect, viewportDragging, status, state.canUndo, state.canRedo,
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,{showExport=true},viewport,longEdge,
-        project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave) {
+        project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave,
+        videoAvailable,videoMode,{ selected ->
+            if(selected && videoAvailable) { videoMode=true;tab=4 }
+            else { videoMode=false;if(tab==4) { motion.exitPreview();tab=1 } }
+        }) {
             when (tab) {
                     0 -> {
                         val labels = listOf(R.string.studio_phone, R.string.studio_tablet, R.string.studio_slab)
@@ -885,7 +894,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue,
                             R.string.studio_black,R.string.studio_sage,R.string.studio_sand,
                             R.string.gradient_slate,R.string.gradient_amber,R.string.gradient_mint)
-                        BackdropCards(state.scene.background,transparent,labels,{transparent=true; formatName=StillFormat.PNG.name},{transparent=false; look.chooseBackground(it)},state.scene.customBackgroundRgb,
+                        BackdropCards(state.scene.background,transparent,labels,{playName=null;transparent=true; formatName=StillFormat.PNG.name},{transparent=false; look.chooseBackground(it)},state.scene.customBackgroundRgb,
                             autoMatch=if(look.palette.isNotEmpty() && !output.exportBusy && !device.importing) {
                                 { transparent=false; look.autoMatch() }
                             } else null)
@@ -916,11 +925,20 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
         showVideo=false
         output.exportVideo(selected)
     }
-    if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,
-        {aspectName=it.name},{longEdge=it},{transparent=it},
-        {selected -> formatName=selected.name; if(selected==StillFormat.JPEG) transparent=false },
-        {showExport=false},
-        {gallery -> output.exportStill(transparent,gallery,aspect,longEdge,format)})
+    if(showExport) {
+        val view=viewport()
+        ExportSheet(aspect,longEdge,play==null && format.allowsTransparency(transparent),format,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,
+            {playName=null;aspectName=it.name},{playName=null;longEdge=it},{transparent=play==null && it},
+            {selected -> formatName=selected.name; if(selected==StillFormat.JPEG) transparent=false },
+            {showExport=false},
+            {gallery -> output.exportStill(transparent,gallery,aspect,longEdge,format,play)},
+            play,{ selected ->
+                playName=selected.name;aspectName=selected.aspect.name;longEdge=selected.longEdge;transparent=false
+            },view.width,view.height,videoAvailable,
+            if(videoAvailable && (state.scene.motion?.durationUs ?: 0L)>0L && !output.exportBusy &&
+                !device.importing && !device.photoError && !project.missingMedia && state.activeGestureId==null &&
+                status==R.string.fixture_ready) ({showExport=false;showVideo=true}) else null)
+    }
 }
 
 @Composable

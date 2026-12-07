@@ -150,7 +150,7 @@ internal class FixtureViewport(
             if (previous?.device != value.device || previous?.glare != value.glare) current?.glare(value.glare)
             if (previous?.background != value.background || previous?.customBackgroundRgb != value.customBackgroundRgb)
                 current?.background(value.background,value.customBackgroundRgb)
-            if (previous?.lighting != value.lighting || previous.lightAim != value.lightAim) current?.lighting(value.lighting,value.lightAim)
+            if (previous==null || previous.lighting != value.lighting || previous.lightAim != value.lightAim) current?.lighting(value.lighting,value.lightAim)
             if (previous?.contactShadows != value.contactShadows) current?.contactShadows(value.contactShadows)
             if (previous?.focus != value.focus) current?.focus(value.focus)
             requestRender()

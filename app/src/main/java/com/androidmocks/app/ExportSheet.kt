@@ -14,19 +14,29 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StudioFocus
+import com.androidmocks.model.StillSize
+import com.androidmocks.model.PlayPreset
 
 internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.string.ratio_portrait,
-    R.string.ratio_classic,R.string.ratio_story,R.string.ratio_landscape,R.string.ratio_classic_landscape,R.string.ratio_wide_portrait)
+    R.string.ratio_classic,R.string.ratio_story,R.string.ratio_landscape,R.string.ratio_classic_landscape,R.string.ratio_wide_portrait,
+    R.string.ratio_feature,R.string.ratio_fold_outer,R.string.ratio_fold_outer_landscape)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ExportSheet(aspect:StillAspect,longEdge:Int,transparent:Boolean,format:StillFormat,busy:Boolean,status:Int,
     motionTime:Long?,focus:StudioFocus,message:Int,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
-    chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,save:(Boolean)->Unit) {
+    chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,save:(Boolean)->Unit,
+    play:PlayPreset?,choosePlay:(PlayPreset)->Unit,previewWidth:Int,previewHeight:Int,
+    videoAvailable:Boolean,openVideo:(()->Unit)?) {
     ModalBottomSheet(onDismissRequest=dismiss,containerColor=StudioDock,
         sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
             verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.studio_export),style=MaterialTheme.typography.headlineSmall)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.studio_current_frame),style=MaterialTheme.typography.headlineSmall,
+                    modifier=Modifier.weight(1f))
+                if(videoAvailable) OutlinedButton(onClick={openVideo?.invoke()},enabled=!busy && openVideo!=null,
+                    modifier=Modifier.heightIn(min=48.dp)) {Text(stringResource(R.string.studio_full_video))}
+            }
             Text(stringResource(R.string.still_aspect),style=MaterialTheme.typography.labelMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 StillAspect.entries.forEachIndexed { index,candidate ->
@@ -37,11 +47,33 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             }
             if(motionTime!=null) Text(stringResource(R.string.motion_export_frame,motionTime/1_000_000.0))
             Text(stringResource(R.string.still_resolution),style=MaterialTheme.typography.labelMedium)
+            fun dimensions(edge:Int):StillSize? = aspect.size(edge) ?: if(previewWidth>0 && previewHeight>0)
+                StillSize.fromViewport(previewWidth,previewHeight,edge) else null
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                for(edge in listOf(1080,1440,2048)) FilterChip(selected=longEdge==edge,enabled=!busy,onClick={chooseEdge(edge)},
+                for((index,edge) in listOf(640,1280,1920).withIndex()) {
+                    val actual=dimensions(edge)
+                    val label=if(actual!=null) stringResource(R.string.still_scale_label,index+1,actual.width,actual.height)
+                        else stringResource(R.string.still_edge,edge)
+                    FilterChip(selected=play==null && longEdge==edge,enabled=!busy && play==null,onClick={chooseEdge(edge)},
+                        modifier=Modifier.heightIn(min=48.dp),label={Text(label)})
+                }
+                for(edge in listOf(1080,1440,2048)) FilterChip(selected=play==null && longEdge==edge,enabled=!busy && play==null,onClick={chooseEdge(edge)},
                     modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_edge,edge))})
             }
-            aspect.size(longEdge)?.let { Text(stringResource(R.string.canvas_dimensions,it.width,it.height)) }
+            dimensions(longEdge)?.let { Text(stringResource(R.string.canvas_dimensions,it.width,it.height)) }
+            Text(stringResource(R.string.still_play_presets),style=MaterialTheme.typography.labelMedium)
+            val playLabels=listOf(R.string.play_phone,R.string.play_landscape,R.string.play_feature,R.string.play_fold_square,
+                R.string.play_fold_inner_landscape,R.string.play_fold_inner_portrait,R.string.play_fold_outer_portrait,R.string.play_fold_outer_landscape)
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                PlayPreset.entries.forEachIndexed { index,preset ->
+                    FilterChip(selected=play==preset,enabled=!busy,onClick={choosePlay(preset)},
+                        modifier=Modifier.heightIn(min=48.dp),label={
+                            Column {Text(stringResource(playLabels[index]));Text("${preset.size.width} × ${preset.size.height}",
+                                style=MaterialTheme.typography.labelSmall)}
+                        })
+                }
+            }
+            if(play!=null) Text(stringResource(R.string.still_play_opaque),style=MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.still_format),style=MaterialTheme.typography.labelMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected=format==StillFormat.PNG,enabled=!busy,onClick={chooseFormat(StillFormat.PNG)},
@@ -51,7 +83,7 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             }
             if(format==StillFormat.JPEG) Text(stringResource(R.string.still_jpeg_background_note),style=MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected=transparent,enabled=!busy && format==StillFormat.PNG,onClick={chooseTransparent(true)},modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_transparent))})
+                FilterChip(selected=transparent,enabled=!busy && play==null && format==StillFormat.PNG,onClick={chooseTransparent(true)},modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_transparent))})
                 FilterChip(selected=!transparent,enabled=!busy,onClick={chooseTransparent(false)},modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_background))})
             }
             if(transparent && focus!=StudioFocus.OFF) Text(stringResource(R.string.focus_transparent_export_note),style=MaterialTheme.typography.bodySmall)

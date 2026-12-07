@@ -69,6 +69,13 @@ class StudioIntegrationTest {
 
     @Test fun boundedPhotoDecodeFitAndLiveReplacement() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        // Actual 24-bit PNG, not merely an opaque RGBA pixel buffer.
+        val sample=java.nio.ByteBuffer.allocate(4*4*4)
+        repeat(16) { sample.put(30);sample.put(90);sample.put(120);sample.put((-1).toByte()) }
+        sample.flip()
+        val rgb=StillPng.encode(com.androidmocks.model.StillSize(4,4),sample,requireOpaque=true)
+        assertEquals(8,rgb[24].toInt())
+        assertEquals(2,rgb[25].toInt())
         val jsonRoot=java.io.File(context.cacheDir,"project-json-"+java.util.UUID.randomUUID())
         try { checkProjectJson(jsonRoot) } finally { jsonRoot.deleteRecursively() }
         val file = java.io.File.createTempFile("synthetic-photo-", ".png", context.cacheDir)
@@ -756,6 +763,13 @@ class StudioIntegrationTest {
                 clickStudioText(R.string.studio_lighting)
                 assertEquals("Light tab must not resize canvas",initialBounds,studioBounds(scenario))
                 captureStudioEvidence("phone-light-aim.png")
+                if(android.os.Build.VERSION.SDK_INT>=29) {
+                    clickStudioText(R.string.studio_mode_video)
+                    assertEquals("Video mode must not resize canvas",initialBounds,studioBounds(scenario))
+                    captureStudioEvidence("phone-video-mode.png")
+                    clickStudioText(R.string.studio_mode_photo)
+                    assertEquals("Photo mode must not resize canvas",initialBounds,studioBounds(scenario))
+                }
             }
             if(font200) {
                 clickStudioText(R.string.studio_actions)

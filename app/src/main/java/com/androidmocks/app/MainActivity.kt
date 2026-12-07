@@ -350,7 +350,7 @@ class MainActivity : ComponentActivity() {
     private var videoHolder = VideoExportRetainer()
     private val exportHandler = Handler(Looper.getMainLooper())
     private var resumed = false
-    private val exportBusy: Boolean get() { exportHolder.revision; return exportHolder.session.stage != StillExportSession.Stage.IDLE || videoHolder.busy }
+    private val exportBusy: Boolean get() { exportHolder.revision; return recordingStartingExport || exportHolder.session.stage != StillExportSession.Stage.IDLE || videoHolder.busy }
     private val exportMessage: Int get() = exportHolder.message
     private val savePngDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.PNG.mimeType)) { uri ->
         onStillDocument(StillFormat.PNG,uri)
@@ -731,7 +731,11 @@ class MainActivity : ComponentActivity() {
     override fun onRetainCustomNonConfigurationInstance(): Any = RetainedExports(exportHolder,videoHolder)
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
     override fun onPause() { resumed=false; super.onPause() }
-    override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
+    override fun onStart() {
+        super.onStart();started=true;studioViewport?.setActive(true)
+        if(Build.VERSION.SDK_INT>=29 && !recordingStartingExport && recordingDraft==null && recordingThumbnails.isEmpty())
+            pendingRecording?.let {loadRecordingThumbnails(it.media)}
+    }
     override fun onStop() { stopRecordingPreview(); pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
         pauseMotion()

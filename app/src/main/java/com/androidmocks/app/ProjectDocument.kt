@@ -14,7 +14,7 @@ internal data class ProjectMedia(val sha256: String, val mimeType: String,
     }
 }
 
-/** Persisted metadata for a hash-verified AVC recording. Rebuild the bounded
+/** Persisted metadata for a hash-verified admitted SDR recording. Rebuild the bounded
  * timestamp index from the pinned source; never trust persisted decoder state.
  */
 internal data class ProjectRecording(val sha256: String, val byteSize: Long,

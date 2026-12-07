@@ -50,12 +50,6 @@ internal object RecordingImport {
             require(rotation in setOf(0,90,180,270))
             val transfer=if(format.containsKey(MediaFormat.KEY_COLOR_TRANSFER))
                 format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null
-            require(transfer==null || transfer==0 || transfer==MediaFormat.COLOR_TRANSFER_SDR_VIDEO) {
-                "Non-SDR transfer unsupported"
-            }
-            require(!format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO)) { "HDR input unsupported" }
-            require(!format.containsKey(MediaFormat.KEY_COLOR_STANDARD) ||
-                format.getInteger(MediaFormat.KEY_COLOR_STANDARD)!=MediaFormat.COLOR_STANDARD_BT2020)
             val duration=format.getLong(MediaFormat.KEY_DURATION)
             require(duration in 1..RecordingTimeline.MAX_DURATION_US)
             extractor.selectTrack(track)

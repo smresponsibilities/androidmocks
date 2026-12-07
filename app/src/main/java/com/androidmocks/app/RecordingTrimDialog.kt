@@ -5,6 +5,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import android.view.Gravity
+import kotlin.math.roundToLong
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,6 +23,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.*
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun RecordingTrimDialog(media:ProjectRecording,scene:Scene,fit:ScreenFit,
     dismiss:()->Unit,thumbnails:List<RecordingThumbnail>,playing:Boolean,
     play:(ProjectRecording)->Unit,stop:()->Unit,next:(ProjectDocument)->Unit) {
@@ -28,6 +35,21 @@ import com.androidmocks.model.*
     val draft=if(s!=null && e!=null) runCatching {
         RecordingTrimDraft.build(media,scene,fit,s,e,staticCamera)
     }.getOrNull() else null
+    if(playing) {
+        Dialog(onDismissRequest=stop,properties=DialogProperties(usePlatformDefaultWidth=false)) {
+            val window=(LocalView.current.parent as? DialogWindowProvider)?.window
+            SideEffect {window?.setGravity(Gravity.BOTTOM);window?.setDimAmount(0f)}
+            Surface(Modifier.fillMaxWidth().padding(12.dp),shape=MaterialTheme.shapes.large) {
+                Row(Modifier.padding(8.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(stringResource(R.string.recording_preview_play),Modifier.weight(1f))
+                    TextButton(onClick=stop,modifier=Modifier.heightIn(min=48.dp)) {
+                        Text(stringResource(R.string.recording_preview_stop))
+                    }
+                }
+            }
+        }
+        return
+    }
     AlertDialog(onDismissRequest=dismiss,title={Text(stringResource(R.string.recording_trim))},
         text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -38,7 +60,7 @@ import com.androidmocks.model.*
                     thumbnails.forEach { thumbnail ->
                         val label=stringResource(R.string.recording_thumbnail,RecordingTrimDraft.seconds(thumbnail.timeUs))
                         Column(Modifier.width(64.dp).clickable {
-                            stop();start=RecordingTrimDraft.seconds(thumbnail.timeUs)
+                            start=RecordingTrimDraft.seconds(thumbnail.timeUs)
                         }) {
                             Image(thumbnail.bitmap.asImageBitmap(),label,Modifier.fillMaxWidth().height(86.dp))
                             Text(RecordingTrimDraft.seconds(thumbnail.timeUs),style=MaterialTheme.typography.labelSmall)
@@ -48,6 +70,17 @@ import com.androidmocks.model.*
                 TextButton(onClick={if(playing) stop() else draft?.recording?.let(play)},
                     enabled=playing || draft!=null,modifier=Modifier.heightIn(min=48.dp)) {
                     Text(stringResource(if(playing) R.string.recording_preview_stop else R.string.recording_preview_play))
+                }
+                if(s!=null && e!=null && s>=0 && s<e && e<=media.durationUs) {
+                    RangeSlider(
+                        value=(s.toFloat()/media.durationUs)..(e.toFloat()/media.durationUs),
+                        onValueChange={ range ->
+                            val from=(range.start.toDouble()*media.durationUs).roundToLong().coerceIn(0,media.durationUs-1)
+                            val to=(range.endInclusive.toDouble()*media.durationUs).roundToLong().coerceIn(from+1,media.durationUs)
+                            start=RecordingTrimDraft.seconds(from);end=RecordingTrimDraft.seconds(to)
+                        },
+                        modifier=Modifier.fillMaxWidth()
+                    )
                 }
                 OutlinedTextField(value=start,onValueChange={if(it.length<=10) {if(playing) stop();start=it}},
                     label={Text(stringResource(R.string.recording_start))},singleLine=true,

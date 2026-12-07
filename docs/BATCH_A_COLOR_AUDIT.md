@@ -75,3 +75,5 @@ Bundle compact 48 dp toolbar and borderless icon dock, phone-first cards, tighte
 ## Mega-batch 1 complete source candidate
 
 Run 59 API 26 advanced from Yaw to Move (6/7 normal, large font pass). Use 88dp fixed-width pan column and narrow-inspector side-by-side layout; no change to gesture bounds or actual pointer assertions. Added persisted Auto/Floor/Behind shadow selection, explicit shallow matte native ownership, editable focus distance and double-tap screen-plane reset, v7 opt-in project schema with earlier schema compatibility, matching preview/still/video renderer paths. Consumer landscape and release smoke explicitly validate Field Notes instead of diagnostic RGBY; fixture and synthetic import checks remain. All changes require real compile/runtime validation. No claims of a green run, no FD threshold changes.
+
+Both API 26 and 36 completed Run 59 with the same Move locator failure; Yaw no longer fails. API 36 still reports the unchanged FD diagnostic. Complete candidate includes the above fixes rather than initiating a standalone Move-only cycle.

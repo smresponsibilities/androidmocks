@@ -404,7 +404,7 @@ class StudioIntegrationTest {
             val home = StudioDevice.PHONE.homeRig()
             val hero = com.androidmocks.model.StudioComposition.HERO.rig(StudioDevice.PHONE)
             scenario.onActivity {
-                assertEquals(home.orbit(22.0,-8.0),requireNotNull(it.studioViewport).displayedStudioRig)
+                assertEquals(StudioDevice.PHONE.bound(home.orbit(22.0,-8.0).dolly(.76)),requireNotNull(it.studioViewport).displayedStudioRig)
                 it.selectComposition(com.androidmocks.model.StudioComposition.FRONT)
                 it.addMotionPose()
                 it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
@@ -824,6 +824,7 @@ class StudioIntegrationTest {
                 clickStudioText(R.string.studio_actions,performClick=false)
                 clickStudioText(R.string.studio_export,performClick=false)
             }
+            scenario.onActivity { assertTrue("Consumer launch must use Field Notes",requireNotNull(it.studioViewport).demoScreenActive) }
             captureStudioEvidence("phone-editor.png")
             val initialBounds=studioBounds(scenario)
             clickStudioText(R.string.studio_camera)

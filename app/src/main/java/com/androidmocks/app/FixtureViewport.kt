@@ -163,9 +163,9 @@ internal class FixtureViewport(
             if (previous?.background != value.background || previous?.customBackgroundRgb != value.customBackgroundRgb)
                 current?.background(value.background,value.customBackgroundRgb)
             if (previous==null || previous.lighting != value.lighting || previous.lightAim != value.lightAim) current?.lighting(value.lighting,value.lightAim)
-            if (previous?.contactShadows != value.contactShadows || previous.shadowPlacement!=value.shadowPlacement)
+            if (previous?.contactShadows != value.contactShadows || previous?.shadowPlacement!=value.shadowPlacement)
                 current?.contactShadows(value.contactShadows,value.shadowPlacement)
-            if (previous?.focus != value.focus || previous.focusDistanceMeters!=value.focusDistanceMeters)
+            if (previous?.focus != value.focus || previous?.focusDistanceMeters!=value.focusDistanceMeters)
                 current?.focus(value.focus,value.focusDistanceMeters)
             requestRender()
         } catch (e: RuntimeException) { fail(e) }

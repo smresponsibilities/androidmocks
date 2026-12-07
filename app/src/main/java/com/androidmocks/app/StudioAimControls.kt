@@ -206,6 +206,6 @@ import kotlin.math.*
         StudioToolButton(R.string.focus_screen_center,8,enabled){commit(null)}
     }
     Slider(draft,{draft=it},enabled=enabled,valueRange=.05f..3f,
-        onValueChangeFinished={commit(draft.toDouble())},
+        onValueChangeFinished={commit(draft.toDouble().coerceIn(.05,3.0))},
         modifier=Modifier.fillMaxWidth().heightIn(min=48.dp))
 }

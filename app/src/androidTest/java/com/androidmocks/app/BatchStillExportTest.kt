@@ -78,6 +78,10 @@ class BatchStillExportTest {
                 var original:ProjectDocument?=null
                 scenario.onActivity {
                     original=it.activeDocument
+                    assertThrows(IllegalArgumentException::class.java) {
+                        it.startBatch(List(11){red},MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null))
+                    }
+                    assertFalse(it.batchRunning)
                     it.startBatch(listOf(red,green),MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null))
                     assertTrue(it.batchRunning)
                 }

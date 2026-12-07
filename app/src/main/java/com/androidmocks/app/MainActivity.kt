@@ -85,7 +85,10 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("studio-settings",MODE_PRIVATE).edit {putBoolean("tap-screen-import",value)}
     }
     internal data class BatchOptions(val transparent:Boolean,val aspect:StillAspect,val longEdge:Int,val format:StillFormat,val play:PlayPreset?)
-    private var batchRequest:BatchOptions?=null
+    private data class BatchRequest(val options:BatchOptions,val project:String,val revision:Long)
+    private var batchRequest:BatchRequest?=null
+    private var batchResult by mutableIntStateOf(0)
+    private val batchHandler=Handler(Looper.getMainLooper())
     private var batchBusy by mutableStateOf(false)
     private var batchCompleted by mutableIntStateOf(0)
     private var batchTotal by mutableIntStateOf(0)
@@ -94,19 +97,49 @@ class MainActivity : ComponentActivity() {
     internal val batchProgress:Pair<Int,Int> get()=batchCompleted to batchTotal
     internal val batchRunning:Boolean get()=batchBusy
     private val batchPicker=registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
-        val options=batchRequest
+        val request=batchRequest
         batchRequest=null
-        if(options!=null && uris.isNotEmpty() && Build.VERSION.SDK_INT>=29 && !exportBusy) {
-            if(uris.size<=10) startBatch(uris,options) else exportHolder.message=R.string.batch_still_limit
+        if(uris.isNotEmpty() && Build.VERSION.SDK_INT>=29) {
+            when {
+                request==null -> batchResult=R.string.batch_still_stale_picker
+                uris.size>10 -> batchResult=R.string.batch_still_limit
+                uris.any {it.scheme!="content"} -> batchResult=R.string.still_error
+                else -> acceptBatchSelection(request,uris)
+            }
         }
+    }
+
+    /** Activity-result delivery may precede SurfaceView readiness after the picker.
+     * Bind the request to the originating project and revision; never export a
+     * different project on a stale result or hold a provider URI across process death. */
+    @androidx.annotation.RequiresApi(29)
+    private fun acceptBatchSelection(request:BatchRequest,uris:List<android.net.Uri>) {
+        val deadline=android.os.SystemClock.uptimeMillis()+5_000L
+        fun attempt() {
+            if(isDestroyed)return
+            val doc=document
+            if(doc==null || doc.projectId!=request.project || doc.revision!=request.revision ||
+                exportBusy || importing || projectLoading || missingMedia || editor.activeGestureId!=null) {
+                batchResult=R.string.batch_still_stale_picker;return
+            }
+            val view=studioViewport
+            if(started && status==R.string.fixture_ready && view!=null &&
+                view.surfaceBound && !view.screenPreparationPending && !view.screenPreparationFailed) {
+                startBatch(uris,request.options)
+            } else if(android.os.SystemClock.uptimeMillis()<deadline) {
+                batchHandler.postDelayed({attempt()},100L)
+            } else batchResult=R.string.batch_still_stale_picker
+        }
+        attempt()
     }
 
     private fun pickBatch(transparent:Boolean,aspect:StillAspect,longEdge:Int,format:StillFormat,play:PlayPreset?) {
         if(Build.VERSION.SDK_INT<29 || exportBusy || importing || projectLoading || missingMedia ||
             editor.activeGestureId!=null || status!=R.string.fixture_ready || batchRequest!=null) return
-        batchRequest=BatchOptions(transparent,aspect,longEdge,format,play)
+        val doc=document ?: return
+        batchRequest=BatchRequest(BatchOptions(transparent,aspect,longEdge,format,play),doc.projectId,doc.revision)
         try {batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))}
-        catch(_:RuntimeException) {batchRequest=null;exportHolder.message=R.string.still_error}
+        catch(_:RuntimeException) {batchRequest=null;batchResult=R.string.still_error}
     }
 
     @androidx.annotation.RequiresApi(29)
@@ -116,7 +149,7 @@ class MainActivity : ComponentActivity() {
         if(document==null || studioViewport==null || importing || exportBusy || projectLoading || missingMedia ||
             editor.activeGestureId!=null || !started) return
         pauseMotion()
-        batchBusy=true;batchCancelled=false;batchTotal=uris.size;batchCompleted=0
+        batchResult=0;batchBusy=true;batchCancelled=false;batchTotal=uris.size;batchCompleted=0
         val token=++batchGeneration
         val frozenDevice=editor.scene.device
         val frozenFit=screenFit
@@ -126,7 +159,11 @@ class MainActivity : ComponentActivity() {
             if(!current())return
             studioViewport?.clearRecordingPreview()
             batchBusy=false
-            exportHolder.message=if(batchCompleted==batchTotal) R.string.still_saved else R.string.still_error
+            batchResult=when {
+                batchCompleted==batchTotal -> R.string.batch_still_complete
+                batchCancelled -> R.string.batch_still_cancelled
+                else -> R.string.batch_still_failed
+            }
         }
         fun next(index:Int) {
             if(!current())return
@@ -592,6 +629,13 @@ class MainActivity : ComponentActivity() {
                 }},confirmButton={TextButton(onClick={batchCancelled=true},enabled=!batchCancelled) {
                     Text(stringResource(android.R.string.cancel))
                 }})
+            if(!batchBusy && batchResult!=0) AlertDialog(onDismissRequest={batchResult=0},
+                title={Text(stringResource(R.string.batch_still_export))},
+                text={Column {
+                    Text(stringResource(batchResult))
+                    if(batchTotal>0 && batchResult in setOf(R.string.batch_still_complete,R.string.batch_still_cancelled,R.string.batch_still_failed))
+                        Text(stringResource(R.string.batch_still_progress,batchCompleted,batchTotal))
+                }},confirmButton={TextButton(onClick={batchResult=0}){Text(stringResource(android.R.string.ok))}})
             if (projectLoading || projectOpenFailed) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
@@ -840,6 +884,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
+        batchHandler.removeCallbacksAndMessages(null)
         batchCancelled=true;batchGeneration++;batchBusy=false
         dismissRecording()
         recordingPreview.close()
@@ -862,12 +907,19 @@ class MainActivity : ComponentActivity() {
         private var screenTap:ScreenImportTap?=null
         private fun hit(e:MotionEvent):Boolean {
             val view=studioViewport ?: return false
-            if(view.width<=0 || view.height<=0)return false
+            if(view.width !in 1..8192 || view.height !in 1..8192)return false
             return StudioScreenHit.contains(currentRig(),editor.scene.device,CanvasSize(view.width,view.height),e.x.toDouble(),e.y.toDouble())
         }
         fun cancel() { id?.let { dispatch(EditorAction.CancelGesture(it)) }; id = null; points = emptyMap(); twist.reset();screenTap=null }
         private fun sample(e: MotionEvent, excluded: Int = -1) =
             (0 until e.pointerCount).filter { it != excluded }.associate { e.getPointerId(it) to (e.getX(it) to e.getY(it)) }
+        private fun observeTapHistory(e:MotionEvent) {
+            for(i in 0 until e.historySize) {
+                if(screenTap?.move(e.getHistoricalX(i).toDouble(),e.getHistoricalY(i).toDouble(),e.getHistoricalEventTime(i))!=true) {
+                    screenTap=null;return
+                }
+            }
+        }
         fun handle(e: MotionEvent): Boolean {
             if (exportBusy) return true
             if (motionPreviewUs != null) {
@@ -891,6 +943,7 @@ class MainActivity : ComponentActivity() {
                 MotionEvent.ACTION_POINTER_UP -> { points = sample(e, e.actionIndex); twist.reset() }
                 MotionEvent.ACTION_MOVE -> {
                     val token = id ?: return true
+                    observeTapHistory(e)
                     if(screenTap?.move(e.x.toDouble(),e.y.toDouble(),e.eventTime)==true) return true
                     screenTap=null
                     val next = sample(e)
@@ -922,7 +975,8 @@ class MainActivity : ComponentActivity() {
                     dispatch(EditorAction.PreviewCamera(token, nextScene.camera, rig))
                 }
                 MotionEvent.ACTION_UP -> {
-                    val open=screenTap?.up(e.x.toDouble(),e.y.toDouble(),e.eventTime,hit(e))==true
+                    observeTapHistory(e)
+                    val open=tapScreenImport && screenTap?.up(e.x.toDouble(),e.y.toDouble(),e.eventTime,hit(e))==true
                     id?.let { dispatch(if(open) EditorAction.CancelGesture(it) else EditorAction.CommitGesture(it)) }
                     id = null; points = emptyMap(); twist.reset();screenTap=null;studioViewport?.performClick()
                     if(open)pickPhoto()

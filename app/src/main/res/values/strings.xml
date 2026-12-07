@@ -211,4 +211,8 @@
     <string name="batch_still_progress">%1$d of %2$d saved to Gallery</string>
     <string name="aspect_fit_short">Fit</string>
     <string name="batch_still_limit">Select no more than 10 images.</string>
+    <string name="batch_still_stale_picker">The original project or preview is no longer ready. Open the image picker again.</string>
+    <string name="batch_still_complete">Batch export complete.</string>
+    <string name="batch_still_cancelled">Batch stopped. Already saved images remain in Gallery.</string>
+    <string name="batch_still_failed">Batch stopped after an error. Already saved images remain in Gallery.</string>
 </resources>

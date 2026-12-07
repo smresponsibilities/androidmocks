@@ -511,15 +511,32 @@ if [[ "$api" -ge 29 ]]; then
   timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
     -e class com.androidmocks.app.MockupHeroVideoTest \
     com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$hero_dir/instrumentation.txt" || hero_rc=$?
-  for name in shared-screen.png hero-fhd-portrait.mp4 front.png middle.png hero.png capture.txt; do
+  for name in shared-screen.png hero-fhd-portrait.mp4 front.png middle.png hero.png capture.txt \
+      {phone,slab,tablet}-{front,middle,hero,rear}-still.png; do
     adb_cmd exec-out run-as com.androidmocks.app cat "cache/hero-video-evidence/$name" > "$hero_dir/$name" || true
   done
   adb_cmd logcat -b crash -d -v brief > "$hero_dir/crashes.txt"
   [[ "$hero_rc" == 0 ]]
-  grep -Eq '^OK \(1 test\)$' "$hero_dir/instrumentation.txt"
+  grep -Eq '^OK \(2 tests\)$' "$hero_dir/instrumentation.txt"
   grep -q '^INSTRUMENTATION_CODE: -1' "$hero_dir/instrumentation.txt"
   python3 scripts/fixture_smoke.py crashes "$hero_dir/crashes.txt"
   python3 -m scripts.hero_video_oracle "$hero_dir" | tee "$hero_dir/decoded-report.json"
+  /usr/bin/python3 - "$hero_dir" <<'PY'
+from pathlib import Path
+from PIL import Image
+import hashlib
+import sys
+root=Path(sys.argv[1])
+for device in ("phone","slab","tablet"):
+    hashes=set()
+    for pose in ("front","middle","hero","rear"):
+        path=root/f"{device}-{pose}-still.png"
+        with Image.open(path) as im:
+            assert im.format=="PNG" and im.size==(720,1280),path
+            im.verify()
+        hashes.add(hashlib.sha256(path.read_bytes()).hexdigest())
+    assert len(hashes)==4,device
+PY
 fi
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity --ez fixture_diagnostics true | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"

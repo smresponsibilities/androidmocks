@@ -14,6 +14,11 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import com.google.android.filament.Filament
+import com.google.android.filament.gltfio.Gltfio
 import kotlin.math.abs
 
 /** Separate visual benchmark; not a replacement for the failed API26 gate.
@@ -63,6 +68,79 @@ class MockupHeroVideoTest {
             text("Today       Notes       Library",85f,1490f,29f,muted,true)
             file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it)) }
         } finally { image.recycle() }
+    }
+
+    /** Matched native stills for the actual generated assets; no fabricated image
+     * or screenshot texture substitution. Fixed source, grading, lighting and aspect.
+     */
+    @Test fun flagshipMatchedStillTurntable() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val evidence=File(context.cacheDir,"hero-video-evidence").apply { mkdirs() }
+        val input=File(evidence,"shared-screen.png")
+        source(input)
+        Filament.init()
+        Gltfio.init()
+        val probe=context.assets.open("studio-reflections.amibl").use { it.readBytes() }
+        val size=StillSize(720,1280)
+        for(device in StudioDevice.entries) {
+            val model=context.assets.open(device.assetName).use { it.readBytes() }
+            require(model.size in 1..200_000)
+            val session=RenderSession.open(ByteBuffer.wrap(model),probe)
+            var unsafe=false
+            try {
+                session.studioDevice=device
+                session.background(StudioBackground.GRADIENT_SLATE)
+                session.lighting(StudioLighting.WARM)
+                session.contactShadows(false)
+                session.focus(StudioFocus.OFF)
+                session.finish(StudioFinish.TITANIUM)
+                session.glare(StudioGlare.OFF)
+                session.resize(size.width,size.height)
+                val bitmap=PhotoImport.decode(input)
+                try { session.setScreen(screenPixels(bitmap,device,ScreenFit.CONTAIN)) }
+                finally { bitmap.recycle() }
+                val front=device.bound(device.homeRig().dolly(.72))
+                val poses=linkedMapOf("front" to front,
+                    "middle" to front.orbit(12.0,-4.5).roll(-2.5),
+                    "hero" to front.orbit(24.0,-9.0).roll(-5.0),
+                    "rear" to front.orbit(160.0,-8.0))
+                val hashes=mutableSetOf<String>()
+                for((label,rig) in poses) {
+                    val done=CountDownLatch(1)
+                    var pixels:ByteBuffer?=null
+                    session.captureStill(rig,size.width,size.height,size,false,rig) {
+                        pixels=it
+                        done.countDown()
+                    }
+                    assertTrue("Readback $device/$label",done.await(20,TimeUnit.SECONDS))
+                    val png=StillPng.encode(size,requireNotNull(pixels))
+                    val file=File(evidence,"${device.assetName.substringBefore('-')}-$label-still.png")
+                    file.writeBytes(png)
+                    assertTrue("Duplicate pose image $device/$label",hashes.add(VerifiedVideoBytes.identify(file).sha256))
+                    val image=requireNotNull(android.graphics.BitmapFactory.decodeByteArray(png,0,png.size))
+                    try {
+                        assertEquals(size.width,image.width)
+                        assertEquals(size.height,image.height)
+                        for(x in listOf(2,image.width-3)) for(y in listOf(2,image.height-3))
+                            assertEquals(255,Color.alpha(image.getPixel(x,y)))
+                        val sample=Bitmap.createScaledBitmap(image,64,64,true)
+                        try {
+                            val rgb=IntArray(4096)
+                            sample.getPixels(rgb,0,64,0,0,64,64)
+                            val luma=rgb.map { (Color.red(it)*3+Color.green(it)*6+Color.blue(it))/10 }
+                            assertTrue("Visible scene $device/$label",luma.max()-luma.min()>16)
+                            if(label!="rear") assertTrue("Visible imported screen $device/$label",
+                                rgb.count { Color.green(it)>Color.red(it)+12 && Color.green(it)>Color.blue(it)+8 }>12)
+                        } finally { if(sample!==image) sample.recycle() }
+                    } finally { image.recycle() }
+                }
+            } catch(failure:Throwable) {
+                unsafe=failure is NativeCleanupFailure || (failure is Error && failure !is AssertionError)
+                throw failure
+            } finally {
+                if(!unsafe) session.close()
+            }
+        }
     }
 
     @Test fun importedScreenThreeSecondHeroVideo() {

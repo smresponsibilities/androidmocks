@@ -51,18 +51,18 @@ def ring(w, h, radius, segments):
     return out
 
 
-def enclosure(device, segments):
+def enclosure(device, segments, fillet_steps=4):
     """Closed bevelled extrusion; smooth corner/fillet normals, flat front/rear caps."""
     d = device
     pos, normals, indices = [], [], []
     # Quarter-circle fillets between flat cap and straight side; exact endpoints.
     profile = []
-    for k in range(5):
-        theta = -math.pi/2 + k*math.pi/8
+    for k in range(fillet_steps+1):
+        theta = -math.pi/2 + k*math.pi/(2*fillet_steps)
         profile.append((d.bevel*(1-math.cos(theta)), -d.thickness/2+d.bevel+d.bevel*math.sin(theta),
                         math.cos(theta), math.sin(theta)))
-    for k in range(5):
-        theta = k*math.pi/8
+    for k in range(fillet_steps+1):
+        theta = k*math.pi/(2*fillet_steps)
         profile.append((d.bevel*(1-math.cos(theta)), d.thickness/2-d.bevel+d.bevel*math.sin(theta),
                         math.cos(theta), math.sin(theta)))
     n = 4*(segments+1)
@@ -145,7 +145,7 @@ def lens_rim(part, segments):
 
 def detail_mesh(part, center, side, segments, hollow=False):
     """Reuse the closed bevelled solid; proper rotations preserve triangle winding."""
-    positions, normals, indices = lens_rim(part, segments) if hollow else enclosure(part, segments)
+    positions, normals, indices = lens_rim(part, segments) if hollow else enclosure(part, segments, fillet_steps=2)
     def rotate(v):
         x,y,z=v
         if side == "rear":
@@ -285,7 +285,7 @@ def make_glb(device, segments=12):
     p,n,i,uv=screen(device,segments)
     mesh("screen",p,n,i,1,uv)
     for name,part,center,side,material in device_details(device):
-        detail_segments=min(segments,6 if name.startswith("rear-lens-rim-") else 4)
+        detail_segments=min(segments,6 if name.startswith(("rear-lens-rim-","rear-lens-glass-")) else 4)
         p,n,i=detail_mesh(part,center,side,detail_segments,hollow=name.startswith("rear-lens-rim-"))
         index=len(doc["meshes"])
         mesh(name,p,n,i,material)

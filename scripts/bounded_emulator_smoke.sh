@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Bounded independent emulator smoke probe. No physical device claims.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "Smoke command failed: line=%s status=%s command=%s\\n" "$LINENO" "$?" "$BASH_COMMAND" >&2' ERR
 apk="${1:?APK required}"
 api="${2:?API required}"
 out="${3:?Evidence directory required}"
@@ -16,7 +17,16 @@ serial=emulator-5554
 test -s "$ANDROID_AVD_HOME/$avd.ini"
 emulator -list-avds | grep -Fx "$avd"
 export ANDROID_SERIAL="$serial"
-adb_cmd() { timeout -k 5s 45s adb -s "$serial" "$@"; }
+adb_cmd() {
+  local rc=0
+  timeout -k 5s 45s adb -s "$serial" "$@" || rc=$?
+  if (( rc != 0 )); then
+    printf 'ADB failed: status=%s args=' "$rc" >&2
+    printf '%q ' "$@" >&2
+    printf '\n' >&2
+  fi
+  return "$rc"
+}
 gpu_mode="${MOCKS_EMULATOR_GPU:-swangle}"
 echo "Emulator graphics mode: $gpu_mode" | tee "$out/gpu-mode.txt"
 emulator -version > "$out/emulator-version.txt" 2>&1
@@ -175,7 +185,7 @@ if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(7 tests\)$' "$out/studio-instrum
   studio_failed=1
 fi
 mkdir -p "$out/studio-visual"
-for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png landscape-first.png landscape-presentation.txt phone-opaque-focus.jpg phone-rear-studio.png phone-glare-subtle.png phone-glare-crisp.png; do
+for name in phone-editor.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png landscape-first.png landscape-presentation.txt phone-opaque-focus.jpg phone-rear-studio.png phone-rear-oblique.png phone-glare-subtle.png phone-glare-crisp.png; do
   if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/$name" ||
      ! test -s "$out/studio-visual/$name"; then
     studio_failed=1

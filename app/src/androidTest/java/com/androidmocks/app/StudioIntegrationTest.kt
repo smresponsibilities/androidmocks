@@ -759,6 +759,11 @@ class StudioIntegrationTest {
             dismissStudioExport(scenario,"match")
             clickStudioText(R.string.studio_device)
             assertEquals("Returning to device must not resize canvas",initialBounds,studioBounds(scenario))
+            scenario.onActivity {
+                it.selectComposition(com.androidmocks.model.StudioComposition.FRONT)
+                assertEquals(StudioDevice.PHONE.homeRig(),requireNotNull(it.studioViewport).displayedStudioRig)
+            }
+            count=frame(scenario,count)
             captureTurntable(scenario,"phone-front.png")
             scenario.onActivity { it.selectComposition(com.androidmocks.model.StudioComposition.HERO) }
             count=frame(scenario,count)
@@ -785,6 +790,12 @@ class StudioIntegrationTest {
                 requireNotNull(it.studioViewport).showStudioScene(scene.copy(studioRig=StudioDevice.PHONE.homeRig().orbit(180.0,0.0)))
             }
             captureTurntable(scenario,"phone-rear-studio.png")
+            scenario.onActivity {
+                val scene=com.androidmocks.model.Scene(lighting=com.androidmocks.model.StudioLighting.REAR)
+                val rig=StudioDevice.PHONE.bound(StudioDevice.PHONE.homeRig().orbit(160.0,-8.0).dolly(.82))
+                requireNotNull(it.studioViewport).showStudioScene(scene.copy(studioRig=rig))
+            }
+            captureTurntable(scenario,"phone-rear-oblique.png")
             scenario.onActivity { it.resetCamera() }
             count=frame(scenario,count)
             lateinit var viewport: FixtureViewport

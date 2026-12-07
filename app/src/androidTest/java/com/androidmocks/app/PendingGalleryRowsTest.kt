@@ -39,15 +39,17 @@ class PendingGalleryRowsTest {
             } finally { bitmap.recycle() }
             return uri
         }
+        var primary:Throwable?=null
         try {
             val published=create()
+            assertEquals(1,PendingGalleryRows.pendingState(resolver,published))
             assertEquals(1,resolver.update(published,ContentValues().apply { put(pending,0) },null,null))
             val before=requireNotNull(resolver.openInputStream(published)).use { it.readBytes() }
             // API36 permission enforcement may throw when the conditional
             // predicate matches zero rows. Either rejection or zero is safe,
             // but the real row and its exact bytes must still exist afterwards.
             try {
-                assertEquals(0,resolver.delete(published,"$pending = ?",arrayOf("1")))
+                assertEquals(0,PendingGalleryRows.deleteMatchingPending(resolver,published))
             } catch (_: SecurityException) {
                 // No unconditional fallback.
             }
@@ -58,14 +60,27 @@ class PendingGalleryRowsTest {
             }
             assertArrayEquals(before,requireNotNull(resolver.openInputStream(published)).use { it.readBytes() })
             val orphan=create()
+            assertEquals(1,PendingGalleryRows.pendingState(resolver,orphan))
             assertEquals(1,PendingGalleryRows.deleteIfPending(resolver,orphan))
-            resolver.query(orphan,arrayOf(pending),null,null,null).use { cursor ->
-                assertFalse(requireNotNull(cursor).moveToFirst())
-            }
+            created.remove(orphan)
+            assertNull(PendingGalleryRows.pendingState(resolver,orphan))
             assertEquals(0,PendingGalleryRows.deleteIfPending(resolver,orphan))
+        } catch(failure:Throwable) {
+            primary=failure
+            throw failure
         } finally {
-            // Only test-created rows, including the deliberately published test image.
-            for(uri in created) resolver.delete(uri,null,null)
+            // Only test-created rows; don't delete an already removed item.
+            // Preserve the original assertion if test cleanup also fails.
+            for(uri in created) {
+                try {
+                    if(PendingGalleryRows.pendingState(resolver,uri)!=null)
+                        assertEquals(1,resolver.delete(uri,null,null))
+                } catch(cleanup:Throwable) {
+                    val original=primary
+                    if(original==null) throw cleanup
+                    if(original!==cleanup) original.addSuppressed(cleanup)
+                }
+            }
         }
     }
 }

@@ -5,6 +5,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.tan
+import kotlin.math.exp
+import kotlin.math.roundToInt
 
 /** Original unlit, depth-tested quad. It is not a light source or a shadow receiver. */
 internal object GradientBackdrop {
@@ -32,19 +34,44 @@ internal object GradientBackdrop {
         ).map { it.toFloat() }.toFloatArray()
     }
 
-    /** 4 positions (48 B), 4 linear RGB colors (48 B), 6 ushort indices (12 B). */
+    // 81 positions, normalized RGBA8 colors, and 128 triangles.
+    private const val GRID = 9
+    private const val COUNT = GRID*GRID
+    private const val POSITION_BYTES = COUNT*12
+    private const val COLOR_BYTES = COUNT*4
+    private const val INDEX_COUNT = (GRID-1)*(GRID-1)*6
+    private const val BIN_BYTES = POSITION_BYTES+COLOR_BYTES+INDEX_COUNT*2
+
+    /** Linear-light radial sweep; center slightly above the image midpoint.
+     * Camera-aligned transform and crop contract remain unchanged.
+     */
+    fun luminance(x:Float,y:Float):Float {
+        val radius=(x*x+(y-.15f)*(y-.15f)).toDouble()
+        return (.10+.90*exp(-1.8*radius)).toFloat()
+    }
+
     fun glb(): ByteBuffer {
-        val json = """{"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_unlit"],"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"COLOR_0":1},"indices":2,"material":0}]}],"materials":[{"extensions":{"KHR_materials_unlit":{}},"doubleSided":true,"pbrMetallicRoughness":{"baseColorFactor":[1,1,1,1]}}],"buffers":[{"byteLength":108}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":12,"target":34963}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"}]}"""
+        val json = """{"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_unlit"],"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"COLOR_0":1},"indices":2,"material":0}]}],"materials":[{"extensions":{"KHR_materials_unlit":{}},"doubleSided":true,"pbrMetallicRoughness":{"baseColorFactor":[1,1,1,1]}}],"buffers":[{"byteLength":$BIN_BYTES}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":$POSITION_BYTES,"target":34962},{"buffer":0,"byteOffset":$POSITION_BYTES,"byteLength":$COLOR_BYTES,"target":34962},{"buffer":0,"byteOffset":${POSITION_BYTES+COLOR_BYTES},"byteLength":${INDEX_COUNT*2},"target":34963}],"accessors":[{"bufferView":0,"componentType":5126,"count":$COUNT,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},{"bufferView":1,"componentType":5121,"normalized":true,"count":$COUNT,"type":"VEC4"},{"bufferView":2,"componentType":5123,"count":$INDEX_COUNT,"type":"SCALAR"}]}"""
         val padded = json.padEnd((json.length+3)/4*4).toByteArray(Charsets.UTF_8)
-        val total = 12+8+padded.size+8+108
+        val total = 12+8+padded.size+8+BIN_BYTES
+        fun coordinate(i:Int)=2f*i/(GRID-1)-1f
         return ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN).apply {
             putInt(0x46546c67); putInt(2); putInt(total)
             putInt(padded.size); putInt(0x4e4f534a); put(padded)
-            putInt(108); putInt(0x004e4942)
-            floatArrayOf(-1f,-1f,0f, 1f,-1f,0f, 1f,1f,0f, -1f,1f,0f).forEach { putFloat(it) }
-            repeat(2) { repeat(3) { putFloat(0.10f) } }
-            repeat(2) { repeat(3) { putFloat(1f) } }
-            intArrayOf(0,1,2,0,2,3).forEach { putShort(it.toShort()) }
+            putInt(BIN_BYTES); putInt(0x004e4942)
+            for(y in 0 until GRID) for(x in 0 until GRID) {
+                putFloat(coordinate(x)); putFloat(coordinate(y)); putFloat(0f)
+            }
+            for(y in 0 until GRID) for(x in 0 until GRID) {
+                val value=(255*luminance(coordinate(x),coordinate(y))).roundToInt().toByte()
+                repeat(3) { put(value) }
+                put(255.toByte())
+            }
+            for(y in 0 until GRID-1) for(x in 0 until GRID-1) {
+                val a=y*GRID+x; val b=a+1; val c=a+GRID; val d=c+1
+                putShort(a.toShort()); putShort(b.toShort()); putShort(d.toShort())
+                putShort(a.toShort()); putShort(d.toShort()); putShort(c.toShort())
+            }
             flip()
         }
     }

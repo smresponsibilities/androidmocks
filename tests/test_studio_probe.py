@@ -1,7 +1,7 @@
 import math
 import struct
 import unittest
-from scripts.generate_studio_probe import SIZE,LEVELS,HEADER,direction,make_probe,solid_angle,sh_radiance
+from scripts.generate_studio_probe import SIZE,LEVELS,HEADER,direction,make_probe,solid_angle,sh_radiance,radiance,SOFTBOXES
 
 
 class StudioProbeTest(unittest.TestCase):
@@ -33,3 +33,12 @@ class StudioProbeTest(unittest.TestCase):
         for a,b in zip(sh[:3],(math.sqrt(4*math.pi),.5*math.sqrt(4*math.pi),.25*math.sqrt(4*math.pi))):
             self.assertAlmostEqual(a,b,places=9)
         self.assertTrue(all(abs(v)<1e-10 for v in sh[3:]))
+
+    def test_rim_strip_has_bounded_hdr_peak_and_secondary_catchlight(self):
+        right=SOFTBOXES[1]
+        left=SOFTBOXES[2]
+        self.assertLessEqual(right[3],.10)
+        self.assertGreater(min(radiance(right[0])),12)
+        self.assertLess(max(radiance(right[0])),16)
+        self.assertGreater(min(radiance(left[0])),2)
+        self.assertLess(max(radiance(left[0])),5)

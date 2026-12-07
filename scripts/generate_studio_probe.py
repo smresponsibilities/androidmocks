@@ -41,7 +41,10 @@ def softbox(center, up_hint, hw, hh, feather, color):
 
 SOFTBOXES=(
     softbox((-.75,.55,.85),(0,1,0),.38,.52,.045,(8.,7.5,7.)),
-    softbox((.92,.12,.36),(0,1,0),.16,.68,.035,(4.2,5.,6.4)),
+    # Narrow vertical grazing strip and restrained opposite-side catchlight.
+    # Keep peak radiance bounded; Linear grading may clip extreme highlights.
+    softbox((.92,.12,.36),(0,1,0),.10,.68,.025,(12.,12.8,14.)),
+    softbox((-.96,.08,-.22),(0,1,0),.075,.54,.022,(2.3,2.7,3.2)),
     softbox((.05,.96,-.25),(0,0,1),.58,.24,.055,(3.,3.1,3.4)),
 )
 

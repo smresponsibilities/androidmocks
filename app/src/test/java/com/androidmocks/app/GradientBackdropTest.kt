@@ -22,7 +22,7 @@ class GradientBackdropTest {
         }
     }
 
-    @Test fun glbHasAlignedChunksAndGradientEndpoints() {
+    @Test fun glbHasAlignedChunksAndRadialFalloff() {
         val bytes = GradientBackdrop.glb()
         assertEquals(0x46546c67,bytes.int)
         assertEquals(2,bytes.int)
@@ -31,11 +31,18 @@ class GradientBackdropTest {
         assertEquals(0,jsonSize%4)
         assertEquals(0x4e4f534a,bytes.int)
         bytes.position(bytes.position()+jsonSize)
-        assertEquals(108,bytes.int)
+        assertEquals(2064,bytes.int)
         assertEquals(0x004e4942,bytes.int)
         val bin = bytes.position()
-        assertEquals(0.10f,bytes.getFloat(bin+48),0f)
-        assertEquals(1f,bytes.getFloat(bin+72),0f)
-        assertEquals(bytes.limit(),bin+108)
+        val colors = bin+81*12
+        fun channel(vertex:Int)=bytes.get(colors+vertex*4).toInt() and 255
+        val center=channel(40)
+        assertTrue(center>230)
+        for(corner in listOf(0,8,72,80)) assertTrue(channel(corner)<center/3)
+        for(vertex in 0 until 81) assertEquals(255,bytes.get(colors+vertex*4+3).toInt() and 255)
+        val indices=colors+81*4
+        for(i in 0 until 384) assertTrue(bytes.getShort(indices+2*i).toInt() in 0 until 81)
+        assertEquals(bytes.limit(),bin+2064)
+        assertTrue(bytes.limit()<3200)
     }
 }

@@ -85,7 +85,7 @@ class MockupHeroVideoTest {
             MotionKeyframe(front,holdUs=500_000,transitionUs=2_000_000,ease=MotionEase.SMOOTH),
             MotionKeyframe(hero,holdUs=500_000)
         ))
-        val scene=Scene(device=device,motion=motion,background=StudioBackground.CHARCOAL,
+        val scene=Scene(device=device,motion=motion,background=StudioBackground.GRADIENT_SLATE,
             lighting=StudioLighting.WARM,finish=StudioFinish.TITANIUM,contactShadows=false,
             focus=StudioFocus.OFF)
         val plan=VideoExportPlan(scene,output,frozen.sha256)
@@ -130,6 +130,6 @@ class MockupHeroVideoTest {
             "dimensions=${output.size.width}x${output.size.height}\n"+
             "frames=${plan.frameCount}\nduration_us=${plan.durationUs}\n"+
             "front_distance=${front.distanceMeters}\nhero_distance=${hero.distanceMeters}\n"+
-            "hero_yaw=24\nhero_pitch=-9\nhero_roll=-5\nbackground=CHARCOAL\nlighting=WARM\n")
+            "hero_yaw=24\nhero_pitch=-9\nhero_roll=-5\nbackground=GRADIENT_SLATE\nlighting=WARM\n")
     }
 }

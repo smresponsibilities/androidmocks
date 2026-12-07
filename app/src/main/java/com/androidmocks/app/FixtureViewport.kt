@@ -12,6 +12,8 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import com.google.android.filament.Camera
+import com.google.android.filament.ColorGrading
+import com.google.android.filament.ToneMapper
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.Filament
@@ -1006,7 +1008,8 @@ internal class RenderSession private constructor(private val engine: Engine) {
 
     /** Same engine, camera, geometry and lighting; temporary offscreen view and attachments. */
     fun captureStill(rig: CameraRig, previewWidth: Int, previewHeight: Int, size: StillSize,
-        transparent: Boolean, exportRig: CameraRig, callback: (ByteBuffer) -> Unit) {
+        transparent: Boolean, exportRig: CameraRig, diagnosticToneMapper: ToneMapper? = null,
+        callback: (ByteBuffer) -> Unit) {
         lifetime.requireReady()
         val draw = requireNotNull(renderer)
         val world = requireNotNull(scene)
@@ -1017,6 +1020,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         var depth: Texture? = null
         var target: RenderTarget? = null
         var offscreen: View? = null
+        var diagnosticGrade: ColorGrading? = null
         try {
             color = Texture.Builder().width(size.width).height(size.height).levels(1)
                 .sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA8)
@@ -1032,6 +1036,10 @@ internal class RenderSession private constructor(private val engine: Engine) {
             offscreen.camera = lens
             offscreen.viewport = Viewport(0,0,size.width,size.height)
             offscreen.renderTarget = target
+            if (diagnosticToneMapper != null) {
+                diagnosticGrade = ColorGrading.Builder().toneMapper(diagnosticToneMapper).build(engine)
+                offscreen.setColorGrading(diagnosticGrade)
+            }
             if (studioSession) {
                 configureViewShadows(offscreen)
             }
@@ -1064,6 +1072,8 @@ internal class RenderSession private constructor(private val engine: Engine) {
                     it.renderTarget = null
                     engine.destroyView(it)
                 }
+                // The diagnostic grading is local to the destroyed offscreen view.
+                diagnosticGrade?.let(engine::destroyColorGrading)
                 target?.let(engine::destroyRenderTarget)
                 depth?.let(engine::destroyTexture)
                 color?.let(engine::destroyTexture)

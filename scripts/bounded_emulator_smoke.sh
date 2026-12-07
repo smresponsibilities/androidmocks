@@ -387,6 +387,35 @@ grep -q '^INSTRUMENTATION_CODE: -1' "$encoder_dir/instrumentation.txt"
 test -s "$encoder_dir/route-a.mp4"
 test -s "$marker_dir/route-a.mp4"
 python3 -m scripts.video_surface_markers "$marker_dir/route-a.mp4" | tee "$marker_dir/decoded-report.json"
+# Separate Batch A still-color experiment before the unchanged S5 gates.
+adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell run-as com.androidmocks.app rm -rf cache/screen-color-probe
+color_dir="$out/screen-color-probe"
+mkdir -p "$color_dir"
+color_rc=0
+timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
+  -e class com.androidmocks.app.ScreenColorProbeTest \
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$color_dir/instrumentation.txt" || color_rc=$?
+for name in patches.csv device.txt; do
+  adb_cmd exec-out run-as com.androidmocks.app cat "cache/screen-color-probe/$name" > "$color_dir/$name" || true
+done
+for patch in red green blue yellow gray white; do
+  for mode in source default agx linear pbr_neutral; do
+    adb_cmd exec-out run-as com.androidmocks.app cat "cache/screen-color-probe/$mode-$patch.png" > "$color_dir/$mode-$patch.png" || true
+  done
+done
+adb_cmd logcat -b crash -d -v brief > "$color_dir/crashes.txt"
+[[ "$color_rc" == 0 ]]
+grep -Eq '^OK \(1 test\)$' "$color_dir/instrumentation.txt"
+grep -q '^INSTRUMENTATION_CODE: -1' "$color_dir/instrumentation.txt"
+python3 scripts/fixture_smoke.py crashes "$color_dir/crashes.txt"
+test "$(wc -l < "$color_dir/patches.csv")" -eq 25
+for patch in red green blue yellow gray white; do
+  for mode in source default agx linear pbr_neutral; do
+    test -s "$color_dir/$mode-$patch.png"
+  done
+done
+
 # S5 production-path gate: actual full-resolution encode, in-flight cancellation,
 # and Gallery round trip on API29+. Preserve independent decoder evidence.
 adb_cmd shell am force-stop com.androidmocks.app

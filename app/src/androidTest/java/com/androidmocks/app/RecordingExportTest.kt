@@ -61,9 +61,78 @@ class RecordingExportTest {
                 }
             }
         }
+        // Independent profile and transfer guards, including Main10 mislabeled SDR.
+        val hevc=android.media.MediaFormat.createVideoFormat("video/hevc",1080,1920)
+        val profile=android.media.MediaFormat.KEY_PROFILE
+        val transfer=android.media.MediaFormat.KEY_COLOR_TRANSFER
+        hevc.setInteger(profile,android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
+        hevc.setInteger(transfer,android.media.MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+        assertEquals("video/hevc",RecordingImport.validateSdrFormat(hevc))
+        hevc.setInteger(profile,android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+        assertThrows(IllegalArgumentException::class.java){RecordingImport.validateSdrFormat(hevc)}
+        hevc.setInteger(profile,android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
+        hevc.setInteger(transfer,android.media.MediaFormat.COLOR_TRANSFER_ST2084)
+        assertThrows(IllegalArgumentException::class.java){RecordingImport.validateSdrFormat(hevc)}
+        hevc.setInteger(transfer,android.media.MediaFormat.COLOR_TRANSFER_HLG)
+        assertThrows(IllegalArgumentException::class.java){RecordingImport.validateSdrFormat(hevc)}
         val hdr=File(folder,"pattern-hdr.mp4")
         assertTrue(hdr.isFile)
         assertThrows(IllegalArgumentException::class.java){RecordingImport.inspect(hdr)}
+    }
+
+    @Test fun trimmedPreviewAndThumbnailCacheRetireBeforeNextDecoder() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val store=ProjectStore.get(context)
+        val file=File(context.cacheDir,"recording-vfr-evidence/source.mp4")
+        store.importRecordingStream {file.inputStream()}.get(60,TimeUnit.SECONDS).use { imported ->
+            lateinit var controller:RecordingPreviewController
+            val thumbnails=java.util.concurrent.atomic.AtomicReference<List<RecordingThumbnail>>()
+            val failed=java.util.concurrent.atomic.AtomicBoolean(false)
+            val ready=java.util.concurrent.CountDownLatch(1)
+            instrumentation.runOnMainSync {
+                controller=RecordingPreviewController()
+                controller.thumbnails(store,imported.media,{thumbnails.set(it);ready.countDown()},
+                    {failed.set(true);ready.countDown()})
+            }
+            try {
+                assertTrue(ready.await(30,TimeUnit.SECONDS))
+                assertFalse(failed.get())
+                val cached=requireNotNull(thumbnails.get())
+                assertEquals(listOf(0L,40_000L,140_000L,210_000L),cached.map {it.timeUs})
+                assertTrue(cached.all {maxOf(it.bitmap.width,it.bitmap.height)<=96})
+                val observed=java.util.Collections.synchronizedList(mutableListOf<Int>())
+                val completed=java.util.concurrent.CountDownLatch(1)
+                val trim=imported.media.copy(trimStartUs=20_000,trimEndUs=200_000)
+                instrumentation.runOnMainSync {
+                    controller.play(store,trim,StudioDevice.PHONE,ScreenFit.COVER,{ pixels ->
+                        val offset=(pixels.height/2*pixels.width+pixels.width/2)*4
+                        val r=pixels.rgba.get(offset).toInt() and 255
+                        val g=pixels.rgba.get(offset+1).toInt() and 255
+                        val b=pixels.rgba.get(offset+2).toInt() and 255
+                        observed.add(when {
+                            r>g+60 && r>b+60 -> 0
+                            g>r+60 && g>b+60 -> 1
+                            b>r+60 && b>g+60 -> 2
+                            else -> -1
+                        })
+                    },{completed.countDown()},{failed.set(true);completed.countDown()})
+                }
+                assertTrue(completed.await(30,TimeUnit.SECONDS))
+                assertFalse(failed.get());assertEquals(listOf(0,1,2),observed.toList())
+                val barrier=java.util.concurrent.CountDownLatch(1)
+                instrumentation.runOnMainSync {controller.stop {barrier.countDown()}}
+                assertTrue(barrier.await(10,TimeUnit.SECONDS))
+                store.pinRecording(trim).get(60,TimeUnit.SECONDS).use {source ->
+                    var count=0
+                    RecordingDecoder.decode(source) {count++}
+                    assertEquals(4,count)
+                }
+            } finally {
+                instrumentation.runOnMainSync {controller.close()}
+                thumbnails.get()?.forEach {it.bitmap.recycle()}
+            }
+        }
     }
 
     @Test fun importedVfrRecordingPreservesSelectedFrameIdentity() {
@@ -123,14 +192,28 @@ class RecordingExportTest {
                 assertEquals(stage.report.identity,VerifiedVideoBytes.identify(output))
             }
             val before=context.cacheDir.listFiles()?.filter {it.name.startsWith("video-export-")}?.map {it.name}?.toSet().orEmpty()
+            fun pendingVideoRows():Set<Long> {
+                val uri=android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                @Suppress("DEPRECATION")
+                val includingPending=android.provider.MediaStore.setIncludePending(uri)
+                val result=mutableSetOf<Long>()
+                context.contentResolver.query(includingPending,arrayOf(android.provider.MediaStore.MediaColumns._ID),
+                    "${android.provider.MediaStore.MediaColumns.IS_PENDING}=1",null,null).use { cursor ->
+                    requireNotNull(cursor)
+                    while(cursor.moveToNext()) result.add(cursor.getLong(0))
+                }
+                return result
+            }
+            val pendingBefore=pendingVideoRows()
             val injected=android.system.ErrnoException("writeSampleData",android.system.OsConstants.ENOSPC)
-            val failureStart=android.os.SystemClock.elapsedRealtime()
+            val failureStart=java.util.concurrent.atomic.AtomicLong(-1)
             val diskFailure=runCatching {
-                RouteAVideoEncoder.encodeRecording(context,plan,source,sampleWritten={_,_->throw injected}).close()
+                RouteAVideoEncoder.encodeRecording(context,plan,source,beforeSampleWrite={_,_->failureStart.set(android.os.SystemClock.elapsedRealtime());throw injected}).close()
             }.exceptionOrNull()
             assertSame(injected,diskFailure)
-            assertTrue("Cooperative drain abort exceeded 2 s",android.os.SystemClock.elapsedRealtime()-failureStart<2000L)
+            assertTrue("Cooperative drain abort exceeded 2 s",failureStart.get()>=0 && android.os.SystemClock.elapsedRealtime()-failureStart.get()<2000L)
             assertEquals(before,context.cacheDir.listFiles()?.filter {it.name.startsWith("video-export-")}?.map {it.name}?.toSet().orEmpty())
+            assertEquals(pendingBefore,pendingVideoRows())
             var cancel=false
             val failure=runCatching {
                 RouteAVideoEncoder.encodeRecording(context,plan,source,

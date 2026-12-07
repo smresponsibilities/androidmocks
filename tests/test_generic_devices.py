@@ -213,3 +213,12 @@ class GenericDeviceTest(unittest.TestCase):
                 for p in mesh["primitives"]:
                     for point in values(doc,binary,p["attributes"]["POSITION"]):
                         self.assertLess(math.sqrt(sum(v*v for v in point)),radius)
+
+    def test_selfie_optics_are_planar_and_near_screen(self):
+        for d in PRESETS.values():
+            doc,binary=unpack(make_glb(d,24))
+            for mesh in doc["meshes"]:
+                if mesh["name"].startswith("front-selfie-"):
+                    p=mesh["primitives"][0]
+                    for _,_,z in values(doc,binary,p["attributes"]["POSITION"]):
+                        self.assertAlmostEqual(z-d.thickness/2-.00015,.00007,places=7)

@@ -63,7 +63,7 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
 
     companion object {
         fun empty(id: String) = ProjectDocument(id, 0,
-            Scene(background=StudioBackground.GRADIENT_SLATE).withStudioRig(
+            Scene(background=StudioBackground.GRADIENT_SLATE,contactShadows=true).withStudioRig(
                 StudioDevice.PHONE.homeRig().orbit(22.0,-8.0)), null, "CONTAIN")
     }
 }

@@ -501,6 +501,8 @@ internal class RenderSession private constructor(private val engine: Engine) {
     var studioDevice: StudioDevice? = null
     private var focusRig = CameraRig.Default
     private var backdrop: FilamentAsset? = null
+    private var floorShadow: FilamentAsset? = null
+    private var floorLight = StudioLighting.NEUTRAL
     private var gradientActive = false
     private var studioSession = false
     private var contactShadowsEnabled = false
@@ -596,6 +598,14 @@ internal class RenderSession private constructor(private val engine: Engine) {
             val owned = backdrop
             backdrop = null
             if (owned != null) {
+                world.removeEntities(owned.entities)
+                loader.destroyAsset(owned)
+            }
+        }
+        lifetime.register(Slot.FLOOR_SHADOW) {
+            val owned=floorShadow
+            floorShadow=null
+            if(owned!=null) {
                 world.removeEntities(owned.entities)
                 loader.destroyAsset(owned)
             }
@@ -791,7 +801,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         loadModel(bytes)
     }
 
-    /** Native filtered self-shadowing only; no invisible floor or fabricated shadow matte. */
+    /** Native filtered self-shadowing plus an independent procedural floor matte. */
     private fun configureModelShadows(asset: FilamentAsset) {
         val manager = engine.renderableManager
         val screens = (asset.getEntitiesByName("screen").toList()+asset.getEntitiesByName("screen-glare").toList()).toSet()
@@ -813,6 +823,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val instance = manager.getInstance(lightEntity)
         check(instance != 0)
         if (enabled) {
+            ensureFloorShadow()
             val options = LightManager.ShadowOptions().apply {
                 mapSize = 1024
                 shadowFar = 4f
@@ -828,6 +839,43 @@ internal class RenderSession private constructor(private val engine: Engine) {
         manager.setShadowCaster(instance,enabled)
         model?.let(::configureModelShadows)
         view?.let(::configureViewShadows)
+        if(!enabled) floorShadow?.let { asset ->
+            val rm=engine.renderableManager
+            rm.setLayerMask(rm.getInstance(asset.renderableEntities.single()),0xff,0)
+        }
+    }
+
+    private fun ensureFloorShadow() {
+        if(floorShadow!=null) return
+        val asset=requireNotNull(requireNotNull(assets).createAsset(SoftContactShadow.glb()))
+        floorShadow=asset
+        requireNotNull(resources).loadResources(asset)
+        asset.releaseSourceData()
+        val rm=engine.renderableManager
+        val instance=rm.getInstance(asset.renderableEntities.single())
+        rm.setCastShadows(instance,false)
+        rm.setReceiveShadows(instance,false)
+        rm.setCulling(instance,false)
+        rm.setLayerMask(instance,0xff,0)
+        requireNotNull(scene).addEntities(asset.entities)
+    }
+
+    private fun updateFloorShadow(rig:CameraRig) {
+        val asset=floorShadow?:return
+        val rm=engine.renderableManager
+        val instance=rm.getInstance(asset.renderableEntities.single())
+        val bounds=requireNotNull(model).boundingBox
+        val center=bounds.center
+        val half=bounds.halfExtent
+        val floorY=center[1]-half[1]-.002f
+        val opacity=if(contactShadowsEnabled) SoftContactShadow.opacity(rig.position.y,floorY.toDouble()) else 0f
+        rm.setLayerMask(instance,0xff,if(opacity>0f) 1 else 0)
+        if(opacity==0f) return
+        val tm=engine.transformManager
+        tm.setTransform(tm.getInstance(asset.root),SoftContactShadow.transform(
+            center[0],center[1]-half[1],center[2],half[0],half[2],floorLight.x,floorLight.z))
+        requireNotNull(rm.getMaterialInstanceAt(instance,0))
+            .setParameter("baseColorFactor",1f,1f,1f,opacity)
     }
 
     private fun configureViewShadows(target: View) {
@@ -837,6 +885,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
 
     fun lighting(preset: StudioLighting) {
         lifetime.requireReady()
+        floorLight=preset
         val manager = engine.lightManager
         val instance = manager.getInstance(lightEntity)
         check(instance != 0)
@@ -959,6 +1008,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         }
         lens.lookAt(eye.x, eye.y, eye.z, rig.target.x, rig.target.y, rig.target.z, up.x, up.y, up.z)
         if (focusMode != StudioFocus.OFF) lens.setFocusDistance(focusMode.distanceMeters(rig,lens.focalLength))
+        if(studioSession) updateFloorShadow(rig)
         if (gradientActive && updateBackdrop) backdrop?.let {
             val manager = engine.transformManager
             manager.setTransform(manager.getInstance(it.root),GradientBackdrop.transform(rig,width,height))

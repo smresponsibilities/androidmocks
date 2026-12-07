@@ -8,7 +8,7 @@ class StudioFinishGestureTest {
     fun close(a:Double,b:Double){checkThat(abs(a-b)<1e-8)}
     val f=StudioFinish.TITANIUM
     checkThat(f.railLinear().contentEquals(floatArrayOf(.22f,.24f,.28f)))
-    checkThat(f.rearLinear().contentEquals(floatArrayOf(.11f,.13f,.16f)))
+    checkThat(f.rearLinear().contentEquals(floatArrayOf(.42f,.40f,.38f)))
     checkThat(StudioFinish.entries.map{it.railLinear().toList()}.toSet().size==5)
     for(finish in StudioFinish.entries) {
         checkThat(finish.railLinear().all{it in 0f..1f});checkThat(finish.rearLinear().all{it in 0f..1f})

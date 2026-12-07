@@ -91,7 +91,7 @@ class MockupHeroVideoTest {
                 session.studioDevice=device
                 session.background(StudioBackground.GRADIENT_SLATE)
                 session.lighting(StudioLighting.WARM)
-                session.contactShadows(false)
+                session.contactShadows(true)
                 session.focus(StudioFocus.OFF)
                 session.finish(StudioFinish.TITANIUM)
                 session.glare(StudioGlare.OFF)
@@ -104,6 +104,37 @@ class MockupHeroVideoTest {
                     "middle" to front.orbit(12.0,-4.5).roll(-2.5),
                     "hero" to front.orbit(24.0,-9.0).roll(-5.0),
                     "rear" to front.orbit(160.0,-8.0))
+                // Compare the same transparent export with/without the matte.
+                // Require exact clear corners and actual extra translucent pixels.
+                if(device==StudioDevice.PHONE) {
+                    fun matte(enabled:Boolean):Bitmap {
+                        session.contactShadows(enabled)
+                        val done=CountDownLatch(1)
+                        var pixels:ByteBuffer?=null
+                        session.captureStill(front,size.width,size.height,size,true,front) {
+                            pixels=it
+                            done.countDown()
+                        }
+                        assertTrue(done.await(20,TimeUnit.SECONDS))
+                        val png=StillPng.encode(size,requireNotNull(pixels))
+                        File(evidence,"shadow-${if(enabled) "on" else "off"}.png").writeBytes(png)
+                        return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(png,0,png.size))
+                    }
+                    val off=matte(false)
+                    try {
+                        val on=matte(true)
+                        try {
+                            for(x in listOf(2,on.width-3)) for(y in listOf(2,on.height-3))
+                                assertEquals(0,Color.alpha(on.getPixel(x,y)))
+                            var extra=0
+                            for(y in on.height/2 until on.height) for(x in 0 until on.width) {
+                                val a=Color.alpha(on.getPixel(x,y))
+                                if(Color.alpha(off.getPixel(x,y))==0 && a in 2..70) extra++
+                            }
+                            assertTrue("Visible translucent grounding: $extra",extra>100)
+                        } finally { on.recycle() }
+                    } finally { off.recycle() }
+                }
                 val hashes=mutableSetOf<String>()
                 for((label,rig) in poses) {
                     val done=CountDownLatch(1)
@@ -164,7 +195,7 @@ class MockupHeroVideoTest {
             MotionKeyframe(hero,holdUs=500_000)
         ))
         val scene=Scene(device=device,motion=motion,background=StudioBackground.GRADIENT_SLATE,
-            lighting=StudioLighting.WARM,finish=StudioFinish.TITANIUM,contactShadows=false,
+            lighting=StudioLighting.WARM,finish=StudioFinish.TITANIUM,contactShadows=true,
             focus=StudioFocus.OFF)
         val plan=VideoExportPlan(scene,output,frozen.sha256)
         assertEquals(90L,plan.frameCount)

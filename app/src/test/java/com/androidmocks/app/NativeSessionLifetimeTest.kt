@@ -10,7 +10,7 @@ class NativeSessionLifetimeTest {
         Slot.ENGINE, Slot.SYNCHRONIZE, Slot.RENDERER, Slot.SCENE, Slot.VIEW,
         Slot.CAMERA, Slot.SKYBOX, Slot.LIGHT, Slot.REFLECTION_TEXTURE, Slot.INDIRECT_LIGHT, Slot.COLOR_GRADING,
         Slot.MATERIALS, Slot.ASSET_LOADER,
-        Slot.RESOURCES, Slot.MODEL, Slot.SCREEN_TEXTURE, Slot.BACKDROP, Slot.SWAP_CHAIN,
+        Slot.RESOURCES, Slot.MODEL, Slot.SCREEN_TEXTURE, Slot.BACKDROP, Slot.FLOOR_SHADOW, Slot.SWAP_CHAIN,
     )
 
     @Test fun everyPartialAllocationPrefixUsesDependencyOrder() {

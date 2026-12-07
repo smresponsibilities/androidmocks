@@ -209,8 +209,8 @@ def device_details(d):
     # inset sits above the transparent glare plane and does not alter texture UV.
     cx=d.width/2-d.bezel-.003 if tablet else 0.
     cy=0. if tablet else d.height/2-d.bezel-.0038
-    yield "front-selfie-surround",disc(.0028,.00025,.00006),(cx,cy,front+.00043),"front",2
-    yield "front-selfie-glass",disc(.0015,.00022,.00005),(cx,cy,front+.00057),"front",4
+    yield "front-selfie-surround",disc(.0026,.00025,.00006),(cx,cy,front+.00022),"front",2
+    yield "front-selfie-glass",disc(.0015,.00022,.00005),(cx,cy,front+.00022),"front",4
     if not tablet:
         yield "front-earpiece",Detail(.013,.00054,.00018,.00025,.00004),(0,d.height/2-.00075,front+.00006),"front",2
         # Dark decorative rail inlays and connector/speaker inserts, not
@@ -286,7 +286,24 @@ def make_glb(device, segments=12):
     mesh("screen",p,n,i,1,uv)
     for name,part,center,side,material in device_details(device):
         detail_segments=min(segments,6 if name.startswith(("rear-lens-rim-","rear-lens-glass-")) else 4)
-        p,n,i=detail_mesh(part,center,side,detail_segments,hollow=name.startswith("rear-lens-rim-"))
+        if name.startswith("front-selfie-"):
+            # Planar optics at exactly 0.07 mm above screen; disjoint ring/disk.
+            outer=ring(part.width,part.height,part.radius,8)
+            inner=ring(.0015,.0015,.0015*.48,8) if name.endswith("surround") else None
+            cx,cy,z=center
+            if inner is None:
+                p=[(cx,cy,z)]+[(cx+x,cy+y,z) for x,y,_,_ in outer]
+                i=[k for j in range(len(outer)) for k in (0,j+1,(j+1)%len(outer)+1)]
+            else:
+                count=len(outer)
+                p=[(cx+x,cy+y,z) for x,y,_,_ in outer+inner]
+                i=[]
+                for j in range(count):
+                    q=(j+1)%count
+                    i.extend((j,q,count+q,j,count+q,count+j))
+            n=[(0,0,1)]*len(p)
+        else:
+            p,n,i=detail_mesh(part,center,side,detail_segments,hollow=name.startswith("rear-lens-rim-"))
         index=len(doc["meshes"])
         mesh(name,p,n,i,material)
         doc["nodes"].append({"name":name,"mesh":index})

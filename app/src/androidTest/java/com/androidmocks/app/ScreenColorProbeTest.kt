@@ -29,12 +29,12 @@ class ScreenColorProbeTest {
         val dir=File(context.cacheDir,"screen-color-probe").apply { mkdirs() }
         val colors=linkedMapOf("red" to 0xe62020,"green" to 0x20e620,
             "blue" to 0x2020e6,"yellow" to 0xe6e620,"gray" to 0x808080,"white" to 0xffffff)
+        Filament.init()
+        Gltfio.init()
         val modes=linkedMapOf<String,ToneMapper?>("default" to null,
             "agx" to ToneMapper.Agx(),"linear" to ToneMapper.Linear(),
             "pbr_neutral" to ToneMapper.PBRNeutral())
         val device=StudioDevice.PHONE
-        Filament.init()
-        Gltfio.init()
         val model=context.assets.open(device.assetName).use { it.readBytes() }
         val probe=context.assets.open("studio-reflections.amibl").use { it.readBytes() }
         val session=RenderSession.open(ByteBuffer.wrap(model),probe)

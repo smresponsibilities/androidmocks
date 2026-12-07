@@ -57,9 +57,13 @@ def verify(path,codec="h264",hdr=False):
     if (stream["codec_name"],stream["width"],stream["height"])!=(codec,W,H):
         raise ValueError("unexpected codec or dimensions")
     if hdr:
-        if stream["pix_fmt"]!="yuv420p10le" or stream["color_transfer"]!="smpte2084":
+        if stream["profile"]!="Main 10" or stream["pix_fmt"]!="yuv420p10le" or stream["color_transfer"]!="smpte2084":
             raise ValueError("HDR fixture not Main10/PQ")
         return {"codec":codec,"profile":stream["profile"],"hdr":True}
+    if codec=="hevc" and stream["profile"]!="Main":
+        raise ValueError("HEVC fixture is not Main profile")
+    if (stream["pix_fmt"],stream["color_range"],stream["color_space"],stream["color_transfer"],stream["color_primaries"])!=("yuv420p","tv","bt709","bt709","bt709"):
+        raise ValueError("SDR fixture color metadata mismatch")
     from fractions import Fraction
     times=[int(int(f["pts"])*Fraction(stream["time_base"])*1000000) for f in p["frames"]]
     if times!=PTS: raise ValueError(f"unexpected PTS: {times}")
@@ -90,14 +94,16 @@ def generate(path,codec="h264",hdr=False):
         cfr=Path(tmp)/"cfr.mp4"
         pix="yuv420p10le" if hdr else "yuv420p"
         encoder=["-c:v","libx264","-profile:v","baseline","-crf","8","-bf","0","-g","1"] if codec=="h264" else [
-            "-c:v","libx265","-profile:v","main10" if hdr else "main","-crf","8","-x265-params","pools=1:frame-threads=1:keyint=1:bframes=0"]
+            "-c:v","libx265","-profile:v","main10" if hdr else "main","-crf","8","-x265-params","pools=1:frame-threads=1:keyint=30:min-keyint=30:bframes=0"]
         trc="smpte2084" if hdr else "bt709"
         run(["ffmpeg","-v","error","-f","rawvideo","-pixel_format","rgb24","-video_size",f"{W}x{H}",
              "-framerate","25","-i",str(raw),"-vf",f"scale=out_color_matrix=bt709:out_range=tv,format={pix}",
              *encoder,"-color_primaries","bt709","-color_trc",trc,"-colorspace","bt709","-color_range","tv",
              "-video_track_timescale","1000000",str(cfr)])
         ts="if(eq(N,0),0,if(eq(N,1),40000,if(eq(N,2),140000,210000)))"
-        bsf=f"setts=pts='{ts}':dts='{ts}':duration='if(eq(N,1),100000,if(eq(N,2),70000,40000))'"
+        metadata=(f"{codec}_metadata=colour_primaries=1:transfer_characteristics={16 if hdr else 1}:"
+                  "matrix_coefficients=1:video_full_range_flag=0")
+        bsf=f"{metadata},setts=pts='{ts}':dts='{ts}':duration='if(eq(N,1),100000,if(eq(N,2),70000,40000))'"
         run(["ffmpeg","-v","error","-i",str(cfr),"-c","copy","-bsf:v",bsf,"-video_track_timescale","1000000",
              "-movflags","+faststart",str(path)])
     return verify(path,codec,hdr)

@@ -20,6 +20,7 @@ internal object AvcMuxDrain {
     fun drain(codec: MediaCodec, output: File, width: Int, height: Int,
               rate: VideoRate, durationUs: Long, originUs: Long, timeoutMs: Long,
               cancelled: () -> Boolean = { false },
+              beforeSampleWrite:(Long,Long)->Unit={_,_->},
               sampleWritten: (Long, Long) -> Unit = { _, _ -> }): Long {
         require(width > 0 && height > 0 && originUs > 0 && timeoutMs in 1..1_800_000L)
         val order = VideoSampleOrder(durationUs, rate, originUs)
@@ -71,6 +72,7 @@ internal object AvcMuxDrain {
                                 val adjusted = MediaCodec.BufferInfo().apply {
                                     set(info.offset, info.size, info.presentationTimeUs - originUs, info.flags)
                                 }
+                                beforeSampleWrite(frame,info.presentationTimeUs)
                                 muxer.writeSampleData(track, bytes, adjusted)
                                 sampleWritten(frame, info.presentationTimeUs)
                             }

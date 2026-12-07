@@ -38,14 +38,37 @@ def classify(rgb):
     return winner
 
 
-def markers(path, center=False):
+def classify_rendered(rgb):
+    """Hue identity, not agreement with the original unlit RGB code values.
+
+    Require a dominant channel for primaries, or two near-equal dominant
+    channels for yellow. The intervening hue band is deliberately ambiguous.
+    Never use the expected frame index to resolve an ambiguous classification.
+    """
+    r,g,b=rgb
+    if r-g>=60 and r-b>=60:
+        return 0
+    if g-r>=60 and g-b>=60:
+        return 1
+    if b-r>=60 and b-g>=60:
+        return 2
+    if abs(r-g)<=40 and min(r,g)-b>=60:
+        return 3
+    raise ValueError(f"ambiguous rendered marker {list(rgb)}")
+
+
+def sample_rgb(path, center=False):
     vf="crop=32:32:(iw-32)/2:(ih-32)/2,scale=1:1:flags=area" if center else "scale=1:1:flags=area"
     raw=run(["ffmpeg","-v","error","-xerror","-nostdin","-i",str(path),
              "-vf",vf,"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24",
              "-threads","1","-"])
     if len(raw)%3:
         raise ValueError("partial RGB sample")
-    return [classify(raw[i:i+3]) for i in range(0,len(raw),3)]
+    return [list(raw[i:i+3]) for i in range(0,len(raw),3)]
+
+
+def markers(path):
+    return [classify(rgb) for rgb in sample_rgb(path)]
 
 
 def verify_source(path):
@@ -88,11 +111,15 @@ def verify_export(path):
         raise ValueError("unexpected export dimensions")
     if pts!=[i*1000000//30 for i in range(7)]:
         raise ValueError("export timestamp mismatch")
-    actual=markers(path,center=True)
+    samples=sample_rgb(path,center=True)
+    actual=[classify_rendered(rgb) for rgb in samples]
     if actual!=EXPECTED:
         raise ValueError(f"export marker order {actual} != {EXPECTED}")
     return {"pts_us":pts,"center_markers":actual,"expected":EXPECTED,
-            "limitations":"center-region hue identity, not pixel-perfect CRC or pose proof"}
+            "center_rgb":samples,
+            "delta_from_nominal_source_rgb":[[v-n for v,n in zip(rgb,COLORS[index])]
+                for rgb,index in zip(samples,actual)],
+            "limitations":"center-region hue identity only; RGB deltas are descriptive, not a color-fidelity pass or pixel-perfect CRC or pose proof"}
 
 
 if __name__=="__main__":

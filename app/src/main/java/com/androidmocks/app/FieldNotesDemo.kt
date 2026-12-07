@@ -1,6 +1,7 @@
 package com.androidmocks.app
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -12,7 +13,7 @@ internal object FieldNotesDemo {
     fun create(device:StudioDevice):Bitmap {
         val tablet=device==StudioDevice.TABLET
         val width=if(tablet) kotlin.math.round(1536*StudioDevice.TABLET.screenAspect).toInt() else 708
-        val image=Bitmap.createBitmap(width,1536,Bitmap.Config.ARGB_8888)
+        val image=createBitmap(width,1536,Bitmap.Config.ARGB_8888)
         try {
             val canvas=Canvas(image)
             val paint=Paint(Paint.ANTI_ALIAS_FLAG)

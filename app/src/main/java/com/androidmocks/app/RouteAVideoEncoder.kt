@@ -74,6 +74,9 @@ internal object RouteAVideoEncoder {
     private fun encodeInternal(context: Context, plan: VideoExportPlan, screen: FrozenVideoScreen?,
                                recording: RecordingInput?, cancelled: () -> Boolean,
                                progress: (VideoJobState) -> Unit): StagedVideo {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "Video export requires Android 10 or later"
+        }
         checkActive(cancelled)
         require(plan.screenSha256 == screen?.sha256)
         require(recording==null || (screen==null && recording.snapshot.video==plan))

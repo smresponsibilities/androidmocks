@@ -416,6 +416,33 @@ for patch in red green blue yellow gray white; do
   done
 done
 
+# ADR-0002: product video is API29+. Keep the prior 320x320 diagnostic on both APIs.
+if [[ "$api" -lt 29 ]]; then
+  legacy_dir="$out/legacy-video-scope"
+  mkdir -p "$legacy_dir"
+  adb_cmd shell am force-stop com.androidmocks.app
+  legacy_rc=0
+  timeout -k 5s 120s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.LegacyVideoScopeTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$legacy_dir/instrumentation.txt" || legacy_rc=$?
+  [[ "$legacy_rc" == 0 ]]
+  grep -Eq '^OK \(1 test\)$' "$legacy_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$legacy_dir/instrumentation.txt"
+  adb_cmd logcat -b crash -d -v brief > "$legacy_dir/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$legacy_dir/crashes.txt"
+else
+  gallery_dir="$out/gallery-pending"
+  mkdir -p "$gallery_dir"
+  adb_cmd shell am force-stop com.androidmocks.app
+  gallery_rc=0
+  timeout -k 5s 120s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.PendingGalleryRowsTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$gallery_dir/instrumentation.txt" || gallery_rc=$?
+  [[ "$gallery_rc" == 0 ]]
+  grep -Eq '^OK \(1 test\)$' "$gallery_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$gallery_dir/instrumentation.txt"
+  adb_cmd logcat -b crash -d -v brief > "$gallery_dir/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$gallery_dir/crashes.txt"
 # S5 production-path gate: actual full-resolution encode, in-flight cancellation,
 # and Gallery round trip on API29+. Preserve independent decoder evidence.
 adb_cmd shell am force-stop com.androidmocks.app
@@ -426,8 +453,7 @@ production_rc=0
 timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.RouteAVideoEncoderTest \
   com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$production_dir/instrumentation.txt" || production_rc=$?
-expected_production=4
-if [[ "$api" -ge 29 ]]; then expected_production=5; fi
+expected_production=5
 for name in hd-portrait.mp4 fhd-landscape.mp4; do
   adb_cmd exec-out run-as com.androidmocks.app cat "cache/production-video-evidence/$name" > "$production_dir/$name" || true
 done
@@ -441,8 +467,9 @@ for name in hd-portrait.mp4 fhd-landscape.mp4; do
   ffprobe -v error -show_streams -show_format -of json "$production_dir/$name" > "$production_dir/$name.json"
   ffmpeg -v error -xerror -i "$production_dir/$name" -f null -
 done
+fi
 # S6 additional evidence, only on the existing recording-export product API.
-# All preceding S5 assertions still gate both API26 and API36.
+# All API29+ production assertions remain mandatory; legacy scope checked separately.
 if [[ "$api" -ge 29 ]]; then
   vfr_dir="$out/recording-vfr"
   mkdir -p "$vfr_dir"

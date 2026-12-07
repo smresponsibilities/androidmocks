@@ -23,6 +23,7 @@ import androidx.test.filters.SdkSuppress
  * fails explicitly; do not silently substitute dimensions or skip the test.
  */
 @RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion=29)
 class RouteAVideoEncoderTest {
     private fun plan(quality: VideoQuality, framing: VideoFraming): VideoExportPlan {
         val device = StudioDevice.PHONE

@@ -108,6 +108,30 @@ class MainActivity : ComponentActivity() {
     private var pendingRecording by mutableStateOf<ProjectStore.ImportedRecording?>(null)
     private var recordingDraft by mutableStateOf<ProjectDocument?>(null)
     private var recordingError by mutableStateOf(false)
+    private val recordingPreview=RecordingPreviewController()
+    private var recordingThumbnails by mutableStateOf<List<RecordingThumbnail>>(emptyList())
+    private var recordingPlaying by mutableStateOf(false)
+    private var recordingStartingExport by mutableStateOf(false)
+
+    private fun stopRecordingPreview() {
+        recordingPreview.stop()
+        recordingPlaying=false
+        studioViewport?.clearRecordingPreview()
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    private fun loadRecordingThumbnails(media:ProjectRecording) {
+        recordingPreview.thumbnails(projectStore,media,{recordingThumbnails=it},{recordingError=true})
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    private fun playRecordingPreview(media:ProjectRecording) {
+        recordingPlaying=true
+        recordingPreview.play(projectStore,media,editor.scene.device,screenFit,
+            {studioViewport?.showRecordingPreview(it)},
+            {recordingPlaying=false},
+            {recordingPlaying=false;studioViewport?.clearRecordingPreview();recordingError=true})
+    }
     private val recordingPicker=registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if(uri!=null && Build.VERSION.SDK_INT>=29 && document!=null && !projectLoading &&
             !exportBusy && !importing && pendingRecording==null) {
@@ -123,6 +147,7 @@ class MainActivity : ComponentActivity() {
                         importing=false
                         recordingError=result==null
                         pendingRecording=result
+                        if(result!=null && Build.VERSION.SDK_INT>=29) loadRecordingThumbnails(result.media)
                     }
                 }
             }
@@ -139,6 +164,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun dismissRecording() {
+        stopRecordingPreview()
+        recordingThumbnails=emptyList()
+        recordingStartingExport=false
         recordingDraft=null
         pendingRecording?.close()
         pendingRecording=null
@@ -148,15 +176,27 @@ class MainActivity : ComponentActivity() {
         val imported=pendingRecording
         val draft=recordingDraft
         if(imported!=null && draft==null) RecordingTrimDialog(imported.media,editor.scene,screenFit,
-            ::dismissRecording) { selected -> recordingDraft=selected }
-        if(imported!=null && draft!=null && !exportBusy) VideoExportOptions(::dismissRecording) { selected ->
+            ::dismissRecording,recordingThumbnails,recordingPlaying,
+            { media -> if(Build.VERSION.SDK_INT>=29) playRecordingPreview(media) },::stopRecordingPreview
+        ) { selected -> stopRecordingPreview();recordingDraft=selected }
+        if(imported!=null && draft!=null && !exportBusy && !recordingStartingExport) VideoExportOptions(::dismissRecording) { selected ->
             if(Build.VERSION.SDK_INT>=29) {
                 try {
                     val plan=RecordingExportPlan.from(draft,selected)
-                    videoHolder.startRecording(applicationContext,plan,imported)
-                    // Controller owns the import lease after accepted start.
-                    pendingRecording=null
-                    recordingDraft=null
+                    recordingStartingExport=true
+                    stopRecordingPreview()
+                    recordingPreview.stop {
+                        if(!isDestroyed && pendingRecording===imported && recordingStartingExport) {
+                            try {
+                                if(Build.VERSION.SDK_INT>=29) videoHolder.startRecording(applicationContext,plan,imported)
+                                pendingRecording=null
+                                recordingDraft=null
+                                recordingThumbnails=emptyList()
+                            } catch(_:IllegalArgumentException) {recordingError=true;dismissRecording()}
+                            catch(_:IllegalStateException) {recordingError=true;dismissRecording()}
+                            finally {recordingStartingExport=false}
+                        }
+                    }
                 } catch(_: IllegalArgumentException) {
                     recordingError=true
                     dismissRecording()
@@ -692,11 +732,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
     override fun onPause() { resumed=false; super.onPause() }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
-    override fun onStop() { pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onStop() { stopRecordingPreview(); pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
         dismissRecording()
+        recordingPreview.close()
         // Pending imports/restores still own results; let their stale callbacks dispose safely.
         photoWorker.shutdown()
         pendingPreview?.recycle(); pendingPreview = null

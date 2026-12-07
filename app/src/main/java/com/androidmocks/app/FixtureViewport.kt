@@ -73,6 +73,28 @@ internal class FixtureViewport(
     private val screenGeneration = java.util.concurrent.atomic.AtomicLong()
     private val screenHandler = Handler(Looper.getMainLooper())
     private var preparedScreen: ScreenPixels? = null
+    private var recordingPreview:ScreenPixels?=null
+
+    internal fun showRecordingPreview(pixels:ScreenPixels) {
+        check(Looper.myLooper()==Looper.getMainLooper())
+        if(disposed) return
+        recordingPreview=pixels
+        try {session?.setScreen(pixels);requestRender()} catch(failure:RuntimeException) {fail(failure)}
+    }
+
+    internal fun clearRecordingPreview() {
+        check(Looper.myLooper()==Looper.getMainLooper())
+        if(recordingPreview==null || disposed) return
+        recordingPreview=null
+        try {
+            val current=session
+            if(current!=null) {
+                val pixels=preparedScreen
+                if(pixels!=null) current.setScreen(pixels) else current.clearScreen()
+            }
+            requestRender()
+        } catch(failure:RuntimeException) {fail(failure)}
+    }
     /** Prepared buffers are never modified after creation. Hold a read-only
      * duplicate across editor replacement; copy/hash on the export worker.
      */
@@ -133,7 +155,7 @@ internal class FixtureViewport(
                 screenPreparationFailed = result == null
                 if (result != null) {
                     preparedScreen = result
-                    try { session?.setScreen(result); requestRender() }
+                    try { if(recordingPreview==null) session?.setScreen(result); requestRender() }
                     catch (failure: RuntimeException) { fail(failure) }
                 }
                 screenStatusListener?.invoke(result != null)
@@ -338,7 +360,7 @@ internal class FixtureViewport(
                         it.focus(scene.focus,scene.focusDistanceMeters)
                         it.finish(scene.finish)
                         it.glare(scene.glare)
-                        preparedScreen?.let(it::setScreen)
+                        (recordingPreview ?: preparedScreen)?.let(it::setScreen)
                     }
                     engineOpenCount++
                 }
@@ -452,6 +474,7 @@ internal class FixtureViewport(
         val retired = photo
         photo = null
         if (retired != null) screenWorker.execute { retired.recycle() }
+        recordingPreview=null
         screenWorker.shutdown() // do not interrupt an in-flight Bitmap read or discard recycling
         release()
     }

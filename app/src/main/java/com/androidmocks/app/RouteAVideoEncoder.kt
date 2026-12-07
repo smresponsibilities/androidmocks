@@ -59,8 +59,8 @@ internal object RouteAVideoEncoder {
     fun encodeRecording(context: Context, snapshot: RecordingExportPlan,
                         source: ProjectStore.PinnedRecording,
                         cancelled: () -> Boolean = { false },
-                        progress: (VideoJobState) -> Unit = {},
-                        sampleWritten:(Long,Long)->Unit={_,_->}): StagedVideo {
+                        sampleWritten:(Long,Long)->Unit={_,_->},
+                        progress: (VideoJobState) -> Unit = {}): StagedVideo {
         checkActive(cancelled)
         require(snapshot.media==source.media) { "Pinned recording differs from export snapshot" }
         val trim=source.inspection.timeline.trim(snapshot.media.trimStartUs,snapshot.media.trimEndUs)

@@ -1,6 +1,10 @@
 package com.androidmocks.app
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -14,7 +18,8 @@ import androidx.compose.ui.unit.dp
 import com.androidmocks.model.*
 
 @Composable internal fun RecordingTrimDialog(media:ProjectRecording,scene:Scene,fit:ScreenFit,
-    dismiss:()->Unit,next:(ProjectDocument)->Unit) {
+    dismiss:()->Unit,thumbnails:List<RecordingThumbnail>,playing:Boolean,
+    play:(ProjectRecording)->Unit,stop:()->Unit,next:(ProjectDocument)->Unit) {
     var start by rememberSaveable(media.sha256) { mutableStateOf("0") }
     var end by rememberSaveable(media.sha256) { mutableStateOf(RecordingTrimDraft.seconds(media.durationUs)) }
     var staticCamera by rememberSaveable(media.sha256) { mutableStateOf(true) }
@@ -28,10 +33,26 @@ import com.androidmocks.model.*
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.recording_transient_note))
                 Text(stringResource(R.string.recording_source_duration,RecordingTrimDraft.seconds(media.durationUs)))
-                OutlinedTextField(value=start,onValueChange={if(it.length<=10) start=it},
+                if(thumbnails.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                    thumbnails.forEach { thumbnail ->
+                        val label=stringResource(R.string.recording_thumbnail,RecordingTrimDraft.seconds(thumbnail.timeUs))
+                        Column(Modifier.width(64.dp).clickable {
+                            stop();start=RecordingTrimDraft.seconds(thumbnail.timeUs)
+                        }) {
+                            Image(thumbnail.bitmap.asImageBitmap(),label,Modifier.fillMaxWidth().height(86.dp))
+                            Text(RecordingTrimDraft.seconds(thumbnail.timeUs),style=MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                TextButton(onClick={if(playing) stop() else draft?.recording?.let(play)},
+                    enabled=playing || draft!=null,modifier=Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(if(playing) R.string.recording_preview_stop else R.string.recording_preview_play))
+                }
+                OutlinedTextField(value=start,onValueChange={if(it.length<=10) {if(playing) stop();start=it}},
                     label={Text(stringResource(R.string.recording_start))},singleLine=true,
                     keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
-                OutlinedTextField(value=end,onValueChange={if(it.length<=10) end=it},
+                OutlinedTextField(value=end,onValueChange={if(it.length<=10) {if(playing) stop();end=it}},
                     label={Text(stringResource(R.string.recording_end))},singleLine=true,
                     keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
                 FilterChip(selected=staticCamera,onClick={staticCamera=true},

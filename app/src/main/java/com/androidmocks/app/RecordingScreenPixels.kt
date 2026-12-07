@@ -52,6 +52,40 @@ internal object RecordingScreenPixels {
         } finally { bitmap.recycle() }
     }
 
+    fun thumbnail(frame:RecordingYuvFrame,cancelled:()->Boolean):Bitmap {
+        require(frame.colorTransfer==MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+        val standard=when(frame.colorStandard) {
+            MediaFormat.COLOR_STANDARD_BT709 -> RecordingColor.Standard.BT709
+            MediaFormat.COLOR_STANDARD_BT601_NTSC -> RecordingColor.Standard.BT601_NTSC
+            MediaFormat.COLOR_STANDARD_BT601_PAL -> RecordingColor.Standard.BT601_PAL
+            else -> error("Unsupported thumbnail color standard")
+        }
+        val range=when(frame.colorRange) {
+            MediaFormat.COLOR_RANGE_FULL -> RecordingColor.Range.FULL
+            MediaFormat.COLOR_RANGE_LIMITED -> RecordingColor.Range.LIMITED
+            else -> error("Unsupported thumbnail range")
+        }
+        val o=RecordingOrientation(frame.width,frame.height,frame.rotation)
+        val scale=96.0/maxOf(o.width,o.height)
+        val w=(o.width*scale).toInt().coerceAtLeast(1)
+        val h=(o.height*scale).toInt().coerceAtLeast(1)
+        val converter=RecordingColor.Converter(range,standard)
+        val bitmap=createBitmap(w,h)
+        try {
+            val row=IntArray(w)
+            for(y in 0 until h) {
+                active(cancelled)
+                for(x in 0 until w) {
+                    val index=o.codedIndex(x*o.width/w,y*o.height/h)
+                    val sx=index%frame.width;val sy=index/frame.width
+                    row[x]=converter.argb(frame.luma(sx,sy),frame.chromaU(sx/2,sy/2),frame.chromaV(sx/2,sy/2))
+                }
+                bitmap.setPixels(row,0,w,0,y,w,1)
+            }
+            return bitmap
+        } catch(failure:Throwable) {bitmap.recycle();throw failure}
+    }
+
     private fun active(cancelled: () -> Boolean) {
         if(cancelled() || Thread.currentThread().isInterrupted)
             throw InterruptedIOException("Recording color conversion cancelled")

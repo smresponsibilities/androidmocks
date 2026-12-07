@@ -9,6 +9,7 @@ import android.media.MediaFormat
 import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import com.androidmocks.model.RecordingDecodeOrder
+import com.androidmocks.model.YuvPlaneCopy
 import java.io.InterruptedIOException
 
 /** Tight, owned YUV420 planes. No codec Image, ByteBuffer or native reference
@@ -50,25 +51,8 @@ internal class RecordingYuvFrame private constructor(
                 !format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO))
             fun copyPlane(index: Int,scale: Int): ByteArray {
                 val plane=image.planes[index]
-                val buf=plane.buffer.duplicate()
-                val row=plane.rowStride
-                val pixel=plane.pixelStride
-                require(row>0 && pixel>0)
-                val pw=w/scale
-                val ph=h/scale
-                require((crop.left/scale+pw-1L)*pixel<row) {
-                    "YUV row stride cannot contain visible crop"
-                }
-                val first=buf.position().toLong()+(crop.top/scale).toLong()*row+
-                    (crop.left/scale).toLong()*pixel
-                val last=first+(ph-1L)*row+(pw-1L)*pixel
-                require(last>=first && first>=buf.position() && last<buf.limit()) {
-                    "YUV plane exceeds accessible bounds"
-                }
-                val bytes=ByteArray(Math.multiplyExact(pw,ph))
-                for (r in 0 until ph) for (c in 0 until pw)
-                    bytes[r*pw+c]=buf.get((first+r.toLong()*row+c.toLong()*pixel).toInt())
-                return bytes
+                return YuvPlaneCopy.copy(plane.buffer,plane.rowStride,plane.pixelStride,
+                    crop.left/scale,crop.top/scale,w/scale,h/scale)
             }
             return RecordingYuvFrame(ptsUs,w,h,info.rotation,standard,range,transfer,
                 copyPlane(0,1),copyPlane(1,2),copyPlane(2,2))
@@ -97,13 +81,13 @@ internal object RecordingDecoder {
             val info=source.inspection
             extractor.setDataSource(source.file.absolutePath)
             val format=extractor.getTrackFormat(info.trackIndex)
-            require(format.getString(MediaFormat.KEY_MIME)==MediaFormat.MIMETYPE_VIDEO_AVC)
+            require(RecordingImport.validateSdrFormat(format)==info.mime)
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             // Decode coded pixels; apply display rotation exactly once later.
             format.setInteger(MediaFormat.KEY_ROTATION,0)
             extractor.selectTrack(info.trackIndex)
-            val decoder=MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val decoder=MediaCodec.createDecoderByType(info.mime)
             codec=decoder
             decoder.configure(format,null,null,0)
             decoder.start()

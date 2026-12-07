@@ -37,6 +37,25 @@ class RecordingColorTest {
         }
     }
 
+    @Test fun bt601MatricesAndRangesPreserveNeutralAndDistinguishPrimaries() {
+        for(standard in RecordingColor.Standard.entries) for(range in RecordingColor.Range.entries) {
+            val c=RecordingColor.Converter(range,standard)
+            val black=if(range==RecordingColor.Range.LIMITED) 16 else 0
+            val white=if(range==RecordingColor.Range.LIMITED) 235 else 255
+            assertEquals(0xff000000.toInt(),c.argb(black,128,128))
+            assertEquals(0xffffffff.toInt(),c.argb(white,128,128))
+            val grey=c.argb(128,128,128)
+            assertEquals(grey ushr 16 and 255,grey ushr 8 and 255)
+            assertEquals(grey ushr 8 and 255,grey and 255)
+        }
+        val sample=Triple(81,90,240)
+        val results=RecordingColor.Standard.entries.map {
+            RecordingColor.Converter(RecordingColor.Range.LIMITED,it).argb(sample.first,sample.second,sample.third)
+        }
+        assertEquals(3,results.distinct().size)
+        for(value in results) assertTrue((value ushr 16 and 255)>200)
+    }
+
     @Test fun clockwiseRotationOfAsymmetricGrid() {
         val expected=mapOf(0 to listOf(0,1,2,3,4,5),
             90 to listOf(3,0,4,1,5,2),

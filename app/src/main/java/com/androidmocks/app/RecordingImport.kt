@@ -1,5 +1,6 @@
 package com.androidmocks.app
 
+import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.androidmocks.model.RecordingTimeline
@@ -23,6 +24,7 @@ internal object RecordingImport {
         val rotation: Int,
         val colorTransfer: Int?,
         val timeline: RecordingTimeline,
+        val mime: String,
     )
 
     fun inspect(file: File, cancelled: () -> Boolean = { false }): Inspection {
@@ -39,9 +41,7 @@ internal object RecordingImport {
             require(tracks.size==1) { "Exactly one video track required" }
             val track=tracks.single()
             val format=extractor.getTrackFormat(track)
-            require(format.getString(MediaFormat.KEY_MIME)==MediaFormat.MIMETYPE_VIDEO_AVC) {
-                "Initial recording input supports AVC only"
-            }
+            val mime=validateSdrFormat(format)
             val width=format.getInteger(MediaFormat.KEY_WIDTH)
             val height=format.getInteger(MediaFormat.KEY_HEIGHT)
             require(width in 1..MAX_EDGE && height in 1..MAX_EDGE && width.toLong()*height<=MAX_PIXELS)
@@ -76,8 +76,35 @@ internal object RecordingImport {
             }
             active(cancelled)
             val timeline=RecordingTimeline.fromSamples(times.copyOf(count),duration)
-            return Inspection(track,width,height,rotation,transfer,timeline)
+            return Inspection(track,width,height,rotation,transfer,timeline,mime)
         } finally { extractor.release() }
+    }
+
+    /** Strict 8-bit SDR admission. HEVC Main10 and HDR profiles are never
+     * accepted merely because their transfer metadata is absent or mislabeled. */
+    internal fun validateSdrFormat(format:MediaFormat):String {
+        val mime=requireNotNull(format.getString(MediaFormat.KEY_MIME))
+        require(mime==MediaFormat.MIMETYPE_VIDEO_AVC || mime==MediaFormat.MIMETYPE_VIDEO_HEVC) {
+            "Only AVC and 8-bit SDR HEVC recordings are supported"
+        }
+        val profile=if(format.containsKey(MediaFormat.KEY_PROFILE)) format.getInteger(MediaFormat.KEY_PROFILE) else null
+        if(mime==MediaFormat.MIMETYPE_VIDEO_HEVC) {
+            require(profile==MediaCodecInfo.CodecProfileLevel.HEVCProfileMain) {
+                "HEVC requires a verified 8-bit Main profile"
+            }
+        } else if(profile!=null) {
+            require(profile in setOf(MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileMain,MediaCodecInfo.CodecProfileLevel.AVCProfileExtended,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedHigh)) { "Unsupported AVC profile" }
+        }
+        val transfer=if(format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null
+        require(transfer==null || transfer==0 || transfer==MediaFormat.COLOR_TRANSFER_SDR_VIDEO) { "Non-SDR transfer unsupported" }
+        require(!format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO)) { "HDR input unsupported" }
+        require(!format.containsKey(MediaFormat.KEY_COLOR_STANDARD) ||
+            format.getInteger(MediaFormat.KEY_COLOR_STANDARD)!=MediaFormat.COLOR_STANDARD_BT2020)
+        return mime
     }
 
     private fun active(cancelled: () -> Boolean) {

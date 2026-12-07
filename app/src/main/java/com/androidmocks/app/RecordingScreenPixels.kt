@@ -9,16 +9,21 @@ import com.androidmocks.model.RecordingOrientation
 import com.androidmocks.model.StudioDevice
 import java.io.InterruptedIOException
 
-/** Worker-owned conversion for explicitly tagged BT.709 SDR decoded frames.
- * Unknown color metadata fails closed; no BT.601/2020 approximation.
+/** Worker-owned conversion for explicitly tagged BT.709 or BT.601 SDR decoded frames.
+ * Unknown color metadata fails closed; no untagged or BT.2020 approximation.
  * Nearest chroma sample (4:2:0) is a declared initial limitation.
  */
 internal object RecordingScreenPixels {
     fun fit(frame: RecordingYuvFrame,device: StudioDevice,fit: ScreenFit,
             cancelled: () -> Boolean = { false }): ScreenPixels {
-        require(frame.colorStandard==MediaFormat.COLOR_STANDARD_BT709 &&
-            frame.colorTransfer==MediaFormat.COLOR_TRANSFER_SDR_VIDEO) {
-            "Recording requires explicit BT.709 SDR decoder color metadata"
+        require(frame.colorTransfer==MediaFormat.COLOR_TRANSFER_SDR_VIDEO) {
+            "Recording requires explicit SDR decoder transfer metadata"
+        }
+        val standard=when(frame.colorStandard) {
+            MediaFormat.COLOR_STANDARD_BT709 -> RecordingColor.Standard.BT709
+            MediaFormat.COLOR_STANDARD_BT601_NTSC -> RecordingColor.Standard.BT601_NTSC
+            MediaFormat.COLOR_STANDARD_BT601_PAL -> RecordingColor.Standard.BT601_PAL
+            else -> throw IllegalArgumentException("Recording requires a supported explicit color standard")
         }
         val range=when(frame.colorRange) {
             MediaFormat.COLOR_RANGE_FULL -> RecordingColor.Range.FULL
@@ -26,7 +31,7 @@ internal object RecordingScreenPixels {
             else -> throw IllegalArgumentException("Recording requires explicit color range")
         }
         val orientation=RecordingOrientation(frame.width,frame.height,frame.rotation)
-        val converter=RecordingColor.Converter(range)
+        val converter=RecordingColor.Converter(range,standard)
         val bitmap=createBitmap(orientation.width,orientation.height,Bitmap.Config.ARGB_8888,
             false,ColorSpace.get(ColorSpace.Named.SRGB))
         try {

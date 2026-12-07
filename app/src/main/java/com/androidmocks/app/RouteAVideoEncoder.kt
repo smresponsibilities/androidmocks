@@ -97,6 +97,7 @@ internal object RouteAVideoEncoder {
             var renderer: VideoSceneRenderer? = null
             var nativeUnsafe = false
             val abortDrain = AtomicBoolean(false)
+            val drainFailure=java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
             var drainWorker: java.util.concurrent.ExecutorService? = null
             var encodingFailure: Throwable? = null
             val size = plan.output.size
@@ -109,15 +110,22 @@ internal object RouteAVideoEncoder {
                 // Do not let user cancellation stop the consumer while the producer
                 // may still be blocked on a full input queue. Abort after producer retirement.
                 val drain = worker.submit<Long> {
-                    AvcMuxDrain.drain(codec, file, size.width, size.height,
-                        plan.output.rate, plan.durationUs, 1L, DRAIN_TIMEOUT_MS,
-                        cancelled = { abortDrain.get() })
+                    try {
+                        AvcMuxDrain.drain(codec, file, size.width, size.height,
+                            plan.output.rate, plan.durationUs, 1L, DRAIN_TIMEOUT_MS,
+                            cancelled = { abortDrain.get() })
+                    } catch(failure:Throwable) {
+                        drainFailure.compareAndSet(null,failure)
+                        throw failure
+                    }
                 }
                 checkActive(cancelled)
                 val render = VideoSceneRenderer.open(context, plan, screen, input).also { renderer = it }
                 state = state.start()
                 progress(state)
+                val producerCancelled={cancelled() || drainFailure.get()!=null}
                 fun activeProducer() {
+                    drainFailure.get()?.let {throw it}
                     checkActive(cancelled)
                     if (drain.isDone) {
                         awaitDrainResult(drain) // Propagate early consumer failure instead of submitting again.
@@ -139,12 +147,12 @@ internal object RouteAVideoEncoder {
                     val media=recording.snapshot.media
                     val trim=recording.source.inspection.timeline.trim(media.trimStartUs,media.trimEndUs)
                     val schedule=RecordingOutputSchedule(trim,plan.output.rate)
-                    RecordingDecoder.decode(recording.source,cancelled) { frame ->
+                    RecordingDecoder.decode(recording.source,producerCancelled) { frame ->
                         activeProducer()
                         val indices=schedule.accept(frame.ptsUs)
                         if(!indices.isEmpty()) {
                             val pixels=RecordingScreenPixels.fit(frame,plan.scene.device,
-                                ScreenFit.valueOf(recording.snapshot.screenFit),cancelled)
+                                ScreenFit.valueOf(recording.snapshot.screenFit),producerCancelled)
                             activeProducer()
                             // Existing replacement flushes uploads and retires the previous
                             // texture before return. Reuse it for repeated output samples.
@@ -166,10 +174,11 @@ internal object RouteAVideoEncoder {
                 check(awaitDrainResult(drain) == plan.frameCount)
                 checkActive(cancelled)
             } catch (failure: Throwable) {
-                encodingFailure = failure
-                if (failure is NativeCleanupFailure || failure is VideoNativeOwnershipFailure || failure is Error)
+                val actual=if(failure is InterruptedIOException) drainFailure.get() ?: failure else failure
+                encodingFailure = actual
+                if (actual is NativeCleanupFailure || actual is VideoNativeOwnershipFailure || actual is Error)
                     nativeUnsafe = true
-                throw failure
+                throw actual
             } finally {
                 var cleanup: Throwable? = null
                 // Stop the producer before asking the drain to abort.

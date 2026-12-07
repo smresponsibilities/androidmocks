@@ -123,17 +123,17 @@ class MockupHeroVideoTest {
                 // Compare the same transparent export with/without the matte.
                 // Require exact clear corners and actual extra translucent pixels.
                 if(device==StudioDevice.PHONE) {
-                    fun matte(enabled:Boolean):Bitmap {
+                    fun matte(enabled:Boolean,rig:CameraRig=front,suffix:String=""):Bitmap {
                         session.contactShadows(enabled)
                         val done=CountDownLatch(1)
                         var pixels:ByteBuffer?=null
-                        session.captureStill(front,size.width,size.height,size,true,front) {
+                        session.captureStill(rig,size.width,size.height,size,true,rig) {
                             pixels=it
                             done.countDown()
                         }
                         assertTrue(done.await(20,TimeUnit.SECONDS))
                         val png=StillPng.encode(size,requireNotNull(pixels))
-                        File(evidence,"shadow-${if(enabled) "on" else "off"}.png").writeBytes(png)
+                        File(evidence,"shadow-${if(enabled) "on" else "off"}$suffix.png").writeBytes(png)
                         return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(png,0,png.size))
                     }
                     val off=matte(false)
@@ -150,6 +150,20 @@ class MockupHeroVideoTest {
                             assertTrue("Visible translucent grounding: $extra",extra>100)
                         } finally { on.recycle() }
                     } finally { off.recycle() }
+                    val low=front.orbit(0.0,45.0)
+                    val lowOff=matte(false,low,"-low")
+                    try {
+                        val lowOn=matte(true,low,"-low")
+                        try {
+                            val a=IntArray(size.width*size.height)
+                            val b=IntArray(a.size)
+                            lowOff.getPixels(a,0,size.width,0,0,size.width,size.height)
+                            lowOn.getPixels(b,0,size.width,0,0,size.width,size.height)
+                            assertEquals("Floor matte must disappear below floor",0,a.indices.count {
+                                Color.alpha(a[it])==0 && Color.alpha(b[it])>1
+                            })
+                        } finally { lowOn.recycle() }
+                    } finally { lowOff.recycle() }
                 }
                 val hashes=mutableSetOf<String>()
                 for((label,rig) in poses) {
@@ -180,6 +194,23 @@ class MockupHeroVideoTest {
                                 rgb.count { Color.green(it)>Color.red(it)+12 && Color.green(it)>Color.blue(it)+8 }>12)
                         } finally { if(sample!==image) sample.recycle() }
                     } finally { image.recycle() }
+                    if(device==StudioDevice.PHONE && label=="hero") {
+                        val glareHashes=mutableSetOf(VerifiedVideoBytes.identify(file).sha256)
+                        for(glare in listOf(StudioGlare.SUBTLE,StudioGlare.CRISP)) {
+                            session.glare(glare)
+                            val doneGlare=CountDownLatch(1)
+                            var glarePixels:ByteBuffer?=null
+                            session.captureStill(rig,size.width,size.height,size,false,rig) {
+                                glarePixels=it
+                                doneGlare.countDown()
+                            }
+                            assertTrue(doneGlare.await(20,TimeUnit.SECONDS))
+                            val glareFile=File(evidence,"phone-hero-glare-${glare.name.lowercase(java.util.Locale.ROOT)}.png")
+                            glareFile.writeBytes(StillPng.encode(size,requireNotNull(glarePixels)))
+                            assertTrue("Distinct glass reflection $glare",glareHashes.add(VerifiedVideoBytes.identify(glareFile).sha256))
+                        }
+                        session.glare(StudioGlare.OFF)
+                    }
                 }
             } catch(failure:Throwable) {
                 unsafe=failure is NativeCleanupFailure || (failure is Error && failure !is AssertionError)

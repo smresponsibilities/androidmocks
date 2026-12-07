@@ -37,7 +37,7 @@ import kotlin.math.*
         stringResource(R.string.studio_pan_right) to (.05 to 0.0),
         stringResource(R.string.studio_pan_up) to (0.0 to .05),
         stringResource(R.string.studio_pan_down) to (0.0 to -.05))
-    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+    Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(2.dp)) {
         Canvas(Modifier.size(88.dp).background(StudioChip,RoundedCornerShape(12.dp))
             .border(1.dp,StudioStroke,RoundedCornerShape(12.dp)).semantics {
                 contentDescription=label
@@ -68,11 +68,9 @@ import kotlin.math.*
                 drawLine(StudioStroke,Offset(6.dp.toPx(),mid.y),Offset(size.width-6.dp.toPx(),mid.y))
                 drawCircle(StudioAccent,6.dp.toPx(),Offset(puck.x*size.width,puck.y*size.height))
             }
-        Column {
-            Text(label,style=MaterialTheme.typography.labelLarge)
-            TextButton(onClick=reset,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
-                Text(stringResource(R.string.studio_reset_pad))
-            }
+        Text(label,style=MaterialTheme.typography.labelLarge)
+        TextButton(onClick=reset,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
+            Text(stringResource(R.string.studio_reset_pad))
         }
     }
 }

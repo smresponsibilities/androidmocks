@@ -1,6 +1,9 @@
 package com.androidmocks.app
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.spring
@@ -14,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,17 +39,25 @@ import com.androidmocks.model.StillAspect
     projects:()->Unit, enabled:Boolean, export:()->Unit, viewport:()->FixtureViewport, longEdge:Int,
     saveFailed:Boolean,recovered:Boolean,missing:Boolean,actionFailed:Boolean,retry:()->Unit,
     videoAvailable:Boolean,videoMode:Boolean,changeMode:(Boolean)->Unit,
-    tools:@Composable ColumnScope.()->Unit) {
+    tools:@Composable ColumnScope.(Int)->Unit) {
     val tabs=listOf(R.string.studio_device,R.string.studio_camera,R.string.studio_lighting,R.string.studio_background,R.string.studio_motion)
     val aspectLabel=stringResource(AspectLabels[aspect.ordinal])
     val largeText=LocalDensity.current.fontScale>=1.5f
     var actionsOpen by remember { mutableStateOf(false) }
+    val dockAlpha by animateFloatAsState(if(dragging) .2f else 1f,
+        spring(dampingRatio=.82f,stiffness=Spring.StiffnessMediumLow),label="dock alpha")
     val dock: @Composable (Modifier)->Unit = { modifier ->
-        Surface(modifier.alpha(if(dragging) .2f else 1f),color=StudioDock) {
+        Surface(modifier.alpha(dockAlpha),color=StudioDock) {
             Column(Modifier.fillMaxSize()) {
-                val scroll=key(tab) { rememberScrollState() }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(14.dp),
-                    verticalArrangement=Arrangement.spacedBy(10.dp),content=tools)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    AnimatedContent(targetState=tab,modifier=Modifier.fillMaxSize(),transitionSpec={
+                        fadeIn(spring(dampingRatio=.82f,stiffness=Spring.StiffnessMediumLow)) togetherWith
+                            fadeOut(spring(dampingRatio=.82f,stiffness=Spring.StiffnessMediumLow))
+                    },label="inspector") { visibleTab ->
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+                            verticalArrangement=Arrangement.spacedBy(10.dp)) { tools(visibleTab) }
+                    }
+                }
                 HorizontalDivider(color=StudioStroke)
                 Row(Modifier.fillMaxWidth().heightIn(min=56.dp).horizontalScroll(rememberScrollState()),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {

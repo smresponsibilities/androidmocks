@@ -50,7 +50,8 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             fun dimensions(edge:Int):StillSize? = aspect.size(edge) ?: if(previewWidth>0 && previewHeight>0)
                 StillSize.fromViewport(previewWidth,previewHeight,edge) else null
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                for((index,edge) in listOf(640,1280,1920).withIndex()) {
+                val baseEdge=if(aspect==StillAspect.FEATURE) 512 else 640
+                for((index,edge) in listOf(baseEdge,baseEdge*2,baseEdge*3).withIndex()) {
                     val actual=dimensions(edge)
                     val label=if(actual!=null) stringResource(R.string.still_scale_label,index+1,actual.width,actual.height)
                         else stringResource(R.string.still_edge,edge)

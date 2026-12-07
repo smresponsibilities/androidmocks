@@ -356,6 +356,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int, format: StillFormat, play:PlayPreset?) {
         if (document == null || missingMedia || importing || projectLoading || exportBusy || editor.activeGestureId!=null || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
+        if(play!=null && (aspect!=play.aspect || longEdge!=play.longEdge)) return
         pauseMotion()
         val holder = exportHolder
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
@@ -364,7 +365,6 @@ class MainActivity : ComponentActivity() {
         holder.changed()
         val handler=exportHandler
         val context=applicationContext
-        require(play==null || (aspect==play.aspect && longEdge==play.longEdge))
         val accepted = studioViewport?.captureStill(play==null && format.allowsTransparency(transparent),longEdge,aspect.size(longEdge),
             onFailure = { holder.finish(token,R.string.still_error) }) { size, rgba ->
             if(holder.session.captured(token)) {
@@ -809,8 +809,8 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
         videoAvailable,videoMode,{ selected ->
             if(selected && videoAvailable) { videoMode=true;tab=4 }
             else { videoMode=false;if(tab==4) { motion.exitPreview();tab=1 } }
-        }) {
-            when (tab) {
+        }) { activeTab ->
+            when (activeTab) {
                     0 -> {
                         val labels = listOf(R.string.studio_phone, R.string.studio_tablet, R.string.studio_slab)
                         val largeText=androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f
@@ -844,9 +844,20 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         }
                     }
                     1 -> {
-                        PoseRulers(state.scene.studioRig ?: state.scene.device.homeRig(),state.scene.device,pose.adjustPose,
-                            pose.begin,pose.preview,pose.end,!output.exportBusy && !device.importing)
-                        PanPad(!output.exportBusy && !device.importing,pose.begin,pose.pan,pose.end,pose.resetPan,pose.nudgePan)
+                        val editable=!output.exportBusy && !device.importing
+                        val rulers: @Composable ()->Unit = {
+                            PoseRulers(state.scene.studioRig ?: state.scene.device.homeRig(),state.scene.device,pose.adjustPose,
+                                pose.begin,pose.preview,pose.end,editable)
+                        }
+                        val movePad: @Composable ()->Unit = {
+                            PanPad(editable,pose.begin,pose.pan,pose.end,pose.resetPan,pose.nudgePan)
+                        }
+                        if(androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f) {
+                            rulers();movePad()
+                        } else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Column(Modifier.weight(1f)) { rulers() }
+                            movePad()
+                        }
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = pose.zoomIn) { Text(stringResource(R.string.fixture_zoom_in)) }
                             TextButton(onClick = pose.zoomOut) { Text(stringResource(R.string.fixture_zoom_out)) }

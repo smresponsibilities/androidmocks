@@ -486,9 +486,56 @@ class StudioIntegrationTest {
         }
     }
 
+    /** Inject a real single-pointer drag into an accessible visible control. */
+    private fun dragStudioControl(labelId:Int,fromX:Float,toX:Float,fromY:Float=.5f,toY:Float=.5f) {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val automation=instrumentation.uiAutomation
+        val label=instrumentation.targetContext.getString(labelId)
+        val deadline=SystemClock.elapsedRealtime()+8_000L
+        var bounds:android.graphics.Rect?=null
+        while(bounds==null && SystemClock.elapsedRealtime()<deadline) {
+            val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+            automation.rootInActiveWindow?.let(queue::add)
+            var visited=0
+            while(queue.isNotEmpty() && visited++<512) {
+                val node=queue.removeFirst()
+                if(node.isVisibleToUser && node.isEnabled && node.contentDescription?.toString()==label) {
+                    val candidate=android.graphics.Rect()
+                    node.getBoundsInScreen(candidate)
+                    if(candidate.width()>=32 && candidate.height()>=32) {
+                        bounds=candidate
+                        break
+                    }
+                }
+                for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+            }
+            if(bounds==null) SystemClock.sleep(100)
+        }
+        val area=requireNotNull(bounds) { "Drag control unavailable: $label" }
+        val down=SystemClock.uptimeMillis()
+        fun send(action:Int,fraction:Float) {
+            val x=area.left+area.width()*(fromX+(toX-fromX)*fraction)
+            val y=area.top+area.height()*(fromY+(toY-fromY)*fraction)
+            val event=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0)
+            try {
+                event.source=android.view.InputDevice.SOURCE_TOUCHSCREEN
+                instrumentation.sendPointerSync(event)
+            } finally { event.recycle() }
+        }
+        send(android.view.MotionEvent.ACTION_DOWN,0f)
+        try {
+            for(step in 1..12) {
+                SystemClock.sleep(20)
+                send(android.view.MotionEvent.ACTION_MOVE,step/12f)
+            }
+        } finally { send(android.view.MotionEvent.ACTION_UP,1f) }
+        instrumentation.waitForIdleSync()
+    }
+
     private fun captureStudioEvidence(name: String) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         instrumentation.waitForIdleSync()
+        SystemClock.sleep(400)
         val bitmap=requireNotNull(instrumentation.uiAutomation.takeScreenshot()) { "Studio screenshot unavailable" }
         try {
             val folder=java.io.File(instrumentation.targetContext.cacheDir,"studio-visual").apply { mkdirs() }
@@ -760,9 +807,25 @@ class StudioIntegrationTest {
             assertEquals("Tab must not resize canvas",initialBounds,studioBounds(scenario))
             captureStudioEvidence("phone-pose-rulers.png")
             if(!font200) {
+                fun checkDrag(label:Int,fromX:Float,toX:Float,fromY:Float=.5f,toY:Float=.5f) {
+                    lateinit var before:com.androidmocks.model.Scene
+                    scenario.onActivity { before=requireNotNull(it.activeDocument).scene }
+                    dragStudioControl(label,fromX,toX,fromY,toY)
+                    scenario.onActivity {
+                        assertNotEquals("Drag must edit scene",before,requireNotNull(it.activeDocument).scene)
+                        it.undo()
+                        assertEquals("Exactly one undo restores the drag",before,requireNotNull(it.activeDocument).scene)
+                    }
+                    assertEquals(initialBounds,studioBounds(scenario))
+                }
+                checkDrag(R.string.pose_yaw,.2f,.8f)
+                checkDrag(R.string.studio_pan_pad,.2f,.8f,.45f,.55f)
+                count=frame(scenario,count)
                 clickStudioText(R.string.studio_lighting)
                 assertEquals("Light tab must not resize canvas",initialBounds,studioBounds(scenario))
                 captureStudioEvidence("phone-light-aim.png")
+                checkDrag(R.string.studio_light_aim,.2f,.8f,.45f,.55f)
+                count=frame(scenario,count)
                 if(android.os.Build.VERSION.SDK_INT>=29) {
                     clickStudioText(R.string.studio_mode_video)
                     assertEquals("Video mode must not resize canvas",initialBounds,studioBounds(scenario))
@@ -775,6 +838,7 @@ class StudioIntegrationTest {
                 clickStudioText(R.string.studio_actions)
                 clickStudioText(R.string.still_match)
             } else clickStudioText(R.string.studio_export)
+            if(!font200) captureStudioEvidence("phone-export-menu.png")
             clickStudioText(R.string.ratio_square)
             dismissStudioExport(scenario,"square")
             assertEquals("Aspect must not resize canvas",initialBounds,studioBounds(scenario))

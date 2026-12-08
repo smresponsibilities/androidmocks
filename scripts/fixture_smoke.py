@@ -26,6 +26,53 @@ def bounds(node):
     return x0, y0, x1, y1
 
 
+def control_center(path, label):
+    """Find one enabled clickable control by exact text or accessibility label."""
+    root = ET.parse(path)
+    parents = {child: node for node in root.iter() for child in node}
+    matches = set()
+    for node in root.iter("node"):
+        if node.get("package") != "com.androidmocks.app":
+            continue
+        if label not in (node.get("text"), node.get("content-desc")):
+            continue
+        current = node
+        while current is not None and current.tag == "node":
+            if (current.get("package") == "com.androidmocks.app"
+                    and current.get("clickable") == "true"
+                    and current.get("enabled") == "true"):
+                x0, y0, x1, y1 = bounds(current)
+                matches.add(((x0+x1)//2, (y0+y1)//2))
+                break
+            current = parents.get(current)
+    if len(matches) != 1:
+        raise ValueError(f"Expected one enabled {label!r} control, found {len(matches)}")
+    return next(iter(matches))
+
+
+def tap_control(path, label):
+    print(*control_center(path, label))
+
+
+def verify_release_png(path):
+    from PIL import Image
+    with Image.open(path) as image:
+        if image.format != "PNG" or image.mode != "RGBA":
+            raise ValueError("Expected transparent RGBA PNG")
+        image.load()
+        if max(image.size) != 640:
+            raise ValueError(f"Unexpected still dimensions: {image.size}")
+        alpha = image.getchannel("A")
+        if alpha.getextrema() != (0, 255):
+            raise ValueError("Export lacks fully transparent and opaque pixels")
+        if not all(alpha.getpixel(p) == 0 for p in (
+            (0, 0), (image.width-1, 0), (0, image.height-1),
+            (image.width-1, image.height-1)
+        )):
+            raise ValueError("Transparent corners not preserved")
+    print("PASS: minified release produced a decoded transparent 640px PNG")
+
+
 def viewport_bounds(path):
     nodes = [n for n in ET.parse(path).iter("node")
              if n.get("package") == "com.androidmocks.app"
@@ -115,4 +162,4 @@ def demo_pixels(path, hierarchy):
 
 
 if __name__ == "__main__":
-    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels, "demo_pixels": demo_pixels}[sys.argv[1]](*sys.argv[2:])
+    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels, "demo_pixels": demo_pixels, "tap_control": tap_control, "release_png": verify_release_png}[sys.argv[1]](*sys.argv[2:])

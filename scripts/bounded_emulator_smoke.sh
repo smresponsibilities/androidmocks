@@ -625,6 +625,73 @@ for attempt in 1 2; do
   adb_cmd logcat -b crash -d -v brief > "$release_dir/crashes-$attempt.txt"
   python3 scripts/fixture_smoke.py crashes "$release_dir/crashes-$attempt.txt"
 done
+# Exercise a real consumer export on the minified binary, without debug hooks,
+# instrumentation against R8 names, or accessing its private data.
+if [[ "$api" -ge 29 ]]; then
+  release_gallery="$release_dir/gallery"
+  mkdir -p "$release_gallery"
+  release_dump() {
+    adb_cmd shell rm -f /sdcard/mocks-release-action.xml
+    adb_cmd shell uiautomator dump /sdcard/mocks-release-action.xml >/dev/null
+    adb_cmd shell cat /sdcard/mocks-release-action.xml > "$release_gallery/window.xml"
+  }
+  release_tap() {
+    local label="$1" xy
+    xy=$(/usr/bin/python3 scripts/fixture_smoke.py tap_control "$release_gallery/window.xml" "$label") || return 1
+    local x y
+    read -r x y <<< "$xy"
+    adb_cmd shell input tap "$x" "$y"
+  }
+  release_files() {
+    adb_cmd shell 'if [ -d /sdcard/Pictures/AndroidMocks ]; then ls -1 /sdcard/Pictures/AndroidMocks; fi' | tr -d '\r' | awk '/^AndroidMocks-[0-9]+\.png$/' | sort -u
+  }
+  release_files > "$release_gallery/before.txt"
+  release_dump
+  release_tap Export
+  found=0
+  for poll in {1..8}; do
+    release_dump
+    if release_tap '1:1'; then found=1; break; fi
+    sleep 1
+  done
+  [[ "$found" == 1 ]]
+  found=0
+  for poll in {1..8}; do
+    release_dump
+    if release_tap '1× · 640 × 640'; then found=1; break; fi
+    sleep 1
+  done
+  [[ "$found" == 1 ]]
+  # Scroll within the sheet using actual guest dimensions, not host pixels.
+  read -r screen_w screen_h <<< "$(adb_cmd shell wm size | tr -d '\r' | tail -1 | sed -E 's/.*: ([0-9]+)x([0-9]+)/\1 \2/')"
+  [[ "$screen_w" =~ ^[0-9]+$ && "$screen_h" =~ ^[0-9]+$ ]]
+  found=0
+  for poll in {1..8}; do
+    release_dump
+    if release_tap Gallery; then found=1; break; fi
+    adb_cmd shell input swipe "$((screen_w/2))" "$((screen_h*8/10))" "$((screen_w/2))" "$((screen_h*4/10))" 450
+    sleep 1
+  done
+  [[ "$found" == 1 ]]
+  found=0
+  for poll in {1..30}; do
+    release_dump
+    release_files > "$release_gallery/after.txt"
+    comm -13 "$release_gallery/before.txt" "$release_gallery/after.txt" > "$release_gallery/new.txt"
+    if grep -Fq 'Image saved' "$release_gallery/window.xml" && [[ "$(wc -l < "$release_gallery/new.txt")" == 1 ]]; then
+      found=1; break
+    fi
+    sleep 2
+  done
+  [[ "$found" == 1 ]]
+  name=$(cat "$release_gallery/new.txt")
+  [[ "$name" =~ ^AndroidMocks-[0-9]+\.png$ ]]
+  adb_cmd pull "/sdcard/Pictures/AndroidMocks/$name" "$release_gallery/export.png"
+  /usr/bin/python3 scripts/fixture_smoke.py release_png "$release_gallery/export.png"
+  sha256sum "$release_gallery/export.png" > "$release_gallery/sha256.txt"
+  adb_cmd logcat -b crash -d -v brief > "$release_gallery/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$release_gallery/crashes.txt"
+fi
 adb_cmd uninstall com.androidmocks.app
 rm -rf -- "$release_tmp"
 release_tmp=''

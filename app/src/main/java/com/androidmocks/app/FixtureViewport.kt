@@ -82,6 +82,21 @@ internal class FixtureViewport(
         try {session?.setScreen(pixels);requestRender()} catch(failure:RuntimeException) {fail(failure)}
     }
 
+    /** Live preview may skip an upload if both native staging slots are busy.
+     * Batch still export deliberately continues using the synchronous path.
+     */
+    internal fun showLiveRecordingPreview(pixels: ScreenPixels) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        if (disposed) return
+        try {
+            val current = session ?: return
+            if (current.tryUpdateLiveScreen(pixels)) {
+                recordingPreview = pixels
+                requestRender()
+            }
+        } catch (failure: RuntimeException) { fail(failure) }
+    }
+
     internal fun clearRecordingPreview() {
         check(Looper.myLooper()==Looper.getMainLooper())
         if(recordingPreview==null || disposed) return
@@ -534,6 +549,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var resources: ResourceLoader? = null
     private var model: FilamentAsset? = null
     private var screenTexture: Texture? = null
+    private val liveScreenUploads = PreviewUploadRing()
     private var screenOriginal: com.google.android.filament.MaterialInstance? = null
     private var screenMaterial: com.google.android.filament.MaterialInstance? = null
     var studioDevice: StudioDevice? = null
@@ -785,6 +801,36 @@ internal class RenderSession private constructor(private val engine: Engine) {
             // Binding may already have changed; cannot safely guess which handle is live.
             throw NativeCleanupFailure(Slot.SCREEN_TEXTURE,failure)
         }
+    }
+
+    /** Main-thread live preview only. Existing same-size material and texture
+     * remain bound. Filament returns CPU storage via the Handler callback.
+     * All teardown and incompatible-size replacement retain existing flushes.
+     */
+    fun tryUpdateLiveScreen(pixels: ScreenPixels): Boolean {
+        lifetime.requireReady()
+        check(Looper.myLooper() == Looper.getMainLooper())
+        require(studioSession)
+        require(pixels.width > 0 && pixels.height > 0 &&
+            pixels.rgba.remaining() == pixels.width * pixels.height * 4)
+        val texture = screenTexture
+        if (texture == null || screenMaterial == null ||
+            texture.getWidth(0) != pixels.width || texture.getHeight(0) != pixels.height) {
+            setScreen(pixels)
+            return true
+        }
+        val uploads = liveScreenUploads
+        val lease = uploads.acquire(pixels.rgba) ?: return false
+        try {
+            val descriptor = PixelBufferDescriptor(lease.bytes, Texture.Format.RGBA, Texture.Type.UBYTE)
+            descriptor.setCallback(Handler(Looper.getMainLooper()), Runnable { uploads.release(lease) })
+            texture.setImage(engine, 0, descriptor)
+            texture.generateMipmaps(engine)
+        } catch (failure: RuntimeException) {
+            // JNI may have accepted the buffer; never release the lease early.
+            throw NativeCleanupFailure(Slot.SCREEN_TEXTURE, failure)
+        }
+        return true
     }
 
     private fun setDiagnosticScreen(pixels: ScreenPixels) {

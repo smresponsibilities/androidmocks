@@ -402,7 +402,7 @@ class MainActivity : ComponentActivity() {
     private fun playRecordingPreview(media:ProjectRecording) {
         recordingPlaying=true
         recordingPreview.play(projectStore,media,editor.scene.device,screenFit,
-            {studioViewport?.showRecordingPreview(it)},
+            {studioViewport?.showLiveRecordingPreview(it)},
             {recordingPlaying=false},
             {recordingPlaying=false;studioViewport?.clearRecordingPreview();recordingError=true})
     }

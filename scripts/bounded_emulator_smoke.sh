@@ -255,6 +255,27 @@ done
 adb_cmd logcat -b crash -d -v brief > "$out/studio-crashes.txt"
 python3 scripts/fixture_smoke.py crashes "$out/studio-crashes.txt" || studio_failed=1
 adb_cmd shell am force-stop com.androidmocks.app
+# Real adjacent-task split-screen is available programmatically on API32+.
+# Preserve the dedicated evidence; no orientation/size simulation or skipped pass.
+if [[ "$api" -ge 32 ]]; then
+  split_dir="$out/split-screen"
+  mkdir -p "$split_dir"
+  adb_cmd shell run-as com.androidmocks.app rm -rf cache/split-screen-evidence
+  split_rc=0
+  timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.SplitScreenStudioTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$split_dir/instrumentation.txt" || split_rc=$?
+  for name in split-screen.json split-screen.png; do
+    adb_cmd exec-out run-as com.androidmocks.app cat "cache/split-screen-evidence/$name" > "$split_dir/$name" || true
+  done
+  adb_cmd shell am force-stop com.androidmocks.app
+  if [[ "$split_rc" != 0 ]] || ! grep -Eq '^OK \(1 test\)$' "$split_dir/instrumentation.txt" ||
+     ! grep -q '^INSTRUMENTATION_CODE: -1' "$split_dir/instrumentation.txt"; then
+    studio_failed=1
+  fi
+  python3 scripts/verify_split_screen.py "$split_dir/split-screen.json" || studio_failed=1
+  /usr/bin/python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format=="PNG"; im.verify()' "$split_dir/split-screen.png" || studio_failed=1
+fi
 # Clear only the pilot cache before this fresh instrumentation run.
 adb_cmd shell run-as com.androidmocks.app rm -rf cache/fixture-telemetry
 instrument_rc=0

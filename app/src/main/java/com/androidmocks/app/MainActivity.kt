@@ -262,24 +262,19 @@ class MainActivity : ComponentActivity() {
     internal data class BatchOptions(val transparent:Boolean,val aspect:StillAspect,val longEdge:Int,val format:StillFormat,val play:PlayPreset?)
     private data class BatchRequest(val options:BatchOptions,val project:String,val revision:Long)
     private var batchRequest:BatchRequest?=null
-    private var batchResult by mutableIntStateOf(0)
+    private var batchHolder=BatchExportRetainer()
     private val batchHandler=Handler(Looper.getMainLooper())
-    private var batchBusy by mutableStateOf(false)
-    private var batchCompleted by mutableIntStateOf(0)
-    private var batchTotal by mutableIntStateOf(0)
-    private var batchGeneration=0L
-    private var batchCancelled by mutableStateOf(false)
+    private var batchResult: Int
+        get()=batchHolder.message
+        set(value) { batchHolder.message=value }
+    private val batchBusy get()=batchHolder.busy
+    private val batchCompleted get()=batchHolder.completed
+    private val batchTotal get()=batchHolder.total
+    private val batchCancelled get()=batchHolder.cancelling
     internal val batchProgress:Pair<Int,Int> get()=batchCompleted to batchTotal
     internal val batchRunning:Boolean get()=batchBusy
-    private var batchCommitGate:BatchCommitGate?=null
-    internal fun cancelBatch() {
-        if(batchBusy) {
-            batchCommitGate?.cancel()
-            batchCancelled=true
-        }
-    }
-    internal var batchExportStem:String?=null
-        private set
+    internal fun cancelBatch() { batchHolder.cancel() }
+    internal val batchExportStem:String? get()=batchHolder.stem
     private val batchPicker=registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         val request=batchRequest
         batchRequest=null
@@ -328,86 +323,15 @@ class MainActivity : ComponentActivity() {
 
     @androidx.annotation.RequiresApi(29)
     internal fun startBatch(uris:List<android.net.Uri>,options:BatchOptions,
-                            onItemPublished: (Int)->Unit = {}) {
+                            onItemPublished: (Int,BatchCommitGate)->Unit = { _,_ -> }) {
         require(uris.size in 1..10 && uris.all {it.scheme=="content"})
         require(options.play==null || (options.aspect==options.play.aspect && options.longEdge==options.play.longEdge))
         if(document==null || studioViewport==null || importing || exportBusy || projectLoading || missingMedia ||
             editor.activeGestureId!=null || !started) return
         pauseMotion()
-        batchResult=0;batchBusy=true;batchCancelled=false;batchTotal=uris.size;batchCompleted=0
-        val commitGate=BatchCommitGate(uris.size)
-        batchCommitGate=commitGate
-        val token=++batchGeneration
-        val stem="AndroidMocks-Batch-${java.util.UUID.randomUUID()}"
-        batchExportStem=stem
-        val frozenDevice=editor.scene.device
-        val frozenFit=screenFit
-        val context=applicationContext
-        fun current()=batchBusy && batchGeneration==token && !isDestroyed
-        fun finish() {
-            if(!current())return
-            check(commitGate.finish()==batchCompleted)
-            batchCommitGate=null
-            studioViewport?.clearRecordingPreview()
-            batchBusy=false
-            batchResult=when {
-                batchCompleted==batchTotal -> R.string.batch_still_complete
-                batchCancelled -> R.string.batch_still_cancelled
-                else -> R.string.batch_still_failed
-            }
-        }
-        fun next(index:Int) {
-            if(!current())return
-            if(batchCancelled || !started || index==uris.size) {finish();return}
-            val uri=uris[index]
-            photoWorker.execute {
-                val pixels=runCatching {
-                    projectStore.importPhoto(uri).get().use { item ->
-                        val bitmap=item.takeBitmap()
-                        try {screenPixels(bitmap,frozenDevice,frozenFit)} finally {bitmap.recycle()}
-                    }
-                }.getOrNull()
-                runOnUiThread {
-                    if(!current())return@runOnUiThread
-                    val view=studioViewport
-                    if(pixels==null || view==null || batchCancelled || !started) {finish();return@runOnUiThread}
-                    view.showRecordingPreview(pixels)
-                    val accepted=view.captureStill(options.play==null && options.format.allowsTransparency(options.transparent),
-                        options.longEdge,options.aspect.size(options.longEdge),onFailure={finish()}) { size,rgba ->
-                        if(!current())return@captureStill
-                        if(batchCancelled || !started) {finish();return@captureStill}
-                        photoWorker.execute {
-                            val committed=runCatching {
-                                val bytes=StillPng.encode(size,rgba,options.format,requireOpaque=options.play!=null)
-                                val name="$stem-${index+1}.${options.format.extension}"
-                                // Cancellation during compression must not admit a later publication.
-                                if(!commitGate.beginPublication(index)) return@runCatching null
-                                try {
-                                    StillPng.writeGallery(context,name,bytes,options.format)
-                                } catch(failure:Throwable) {
-                                    commitGate.failPublication(index)
-                                    throw failure
-                                }
-                                commitGate.completePublication(index)
-                            }.getOrNull()
-                            runOnUiThread {
-                                if(current()) {
-                                    if(committed!=null) {
-                                        batchCompleted=committed
-                                        // A completed publication is the cancellation boundary.
-                                        // Never schedule the next item before notifying the observer.
-                                        onItemPublished(batchCompleted)
-                                        next(index+1)
-                                    } else finish()
-                                }
-                            }
-                        }
-                    }
-                    if(!accepted)finish()
-                }
-            }
-        }
-        next(0)
+        val spec=studioViewport?.batchCaptureSpec(options.aspect.size(options.longEdge))
+        if(spec==null) { batchResult=R.string.batch_still_failed; return }
+        batchHolder.start(applicationContext,uris,options,screenFit,spec,onItemPublished)
     }
     private var photoPalette by mutableStateOf<List<Int>>(emptyList())
     private var importing by mutableStateOf(false)
@@ -680,7 +604,7 @@ class MainActivity : ComponentActivity() {
             dismissButton={TextButton(onClick={projectDelete=null}){Text(stringResource(android.R.string.cancel))}}) }
     }
 
-    private data class RetainedExports(val still: StillExportRetainer,val video: VideoExportRetainer)
+    private data class RetainedExports(val still: StillExportRetainer,val video: VideoExportRetainer,val batch: BatchExportRetainer)
     private var exportHolder = StillExportRetainer()
     private var videoHolder = VideoExportRetainer()
     private val exportHandler = Handler(Looper.getMainLooper())
@@ -810,7 +734,7 @@ class MainActivity : ComponentActivity() {
         testProject = explicit != null
         @Suppress("DEPRECATION")
         val retained = lastCustomNonConfigurationInstance as? RetainedExports
-        if(retained!=null) { exportHolder.dispose(); videoHolder.dispose(); exportHolder=retained.still; videoHolder=retained.video }
+        if(retained!=null) { exportHolder.dispose(); videoHolder.dispose(); batchHolder.dispose(); exportHolder=retained.still; videoHolder=retained.video; batchHolder=retained.batch }
         // The persisted selection is authoritative for real projects, including a rotation during a switch.
         val restored = if(testProject) savedInstanceState?.getString("studio.projectId") ?: explicit else null
         if(restored!=null) { projectId=restored; openProject() }
@@ -1082,7 +1006,7 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onRetainCustomNonConfigurationInstance(): Any = RetainedExports(exportHolder,videoHolder)
+    override fun onRetainCustomNonConfigurationInstance(): Any = RetainedExports(exportHolder,videoHolder,batchHolder)
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
     override fun onPause() { resumed=false; super.onPause() }
     override fun onStart() {
@@ -1090,12 +1014,11 @@ class MainActivity : ComponentActivity() {
         if(Build.VERSION.SDK_INT>=29 && !recordingStartingExport && recordingDraft==null && recordingThumbnails.isEmpty())
             pendingRecording?.let {loadRecordingThumbnails(it.media)}
     }
-    override fun onStop() { diagnosticsVideoCancel.set(true); cancelBatch(); stopRecordingPreview(); pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onStop() { diagnosticsVideoCancel.set(true); stopRecordingPreview(); pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
         batchHandler.removeCallbacksAndMessages(null)
-        cancelBatch();batchCommitGate=null;batchGeneration++;batchBusy=false
         dismissRecording()
         recordingPreview.close()
         // Pending imports/restores still own results; let their stale callbacks dispose safely.
@@ -1104,7 +1027,7 @@ class MainActivity : ComponentActivity() {
         // Native readback belongs to the old viewport; encoded data and publication do not.
         if(exportHolder.session.cancelCapture()) { exportHolder.message=R.string.still_error; exportHolder.changed() }
         // Do not remove holder-owned completion callbacks; they target only the retained state.
-        if(!isChangingConfigurations) { exportHolder.dispose(); videoHolder.dispose() }
+        if(!isChangingConfigurations) { exportHolder.dispose(); videoHolder.dispose(); batchHolder.dispose() }
         studioViewport?.dispose(); studioViewport = null
         super.onDestroy()
     }

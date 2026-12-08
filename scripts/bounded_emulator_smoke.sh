@@ -468,7 +468,7 @@ else
     -e class com.androidmocks.app.BatchStillExportTest \
     com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$batch_dir/instrumentation.txt" || batch_rc=$?
   [[ "$batch_rc" == 0 ]]
-  grep -Eq '^OK \(2 tests\)$' "$batch_dir/instrumentation.txt"
+  grep -Eq '^OK \(3 tests\)$' "$batch_dir/instrumentation.txt"
   grep -q '^INSTRUMENTATION_CODE: -1' "$batch_dir/instrumentation.txt"
   adb_cmd logcat -b crash -d -v brief > "$batch_dir/crashes.txt"
   python3 scripts/fixture_smoke.py crashes "$batch_dir/crashes.txt"

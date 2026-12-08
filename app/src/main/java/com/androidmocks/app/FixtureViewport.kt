@@ -240,6 +240,17 @@ internal class FixtureViewport(
         if (finishStill(token) && notify) failed?.invoke()
     }
 
+    /** Freeze the actual preview geometry and displayed scene before handing a
+     * batch to its offscreen worker. No Surface/View crosses that boundary. */
+    internal fun batchCaptureSpec(size: StillSize): BatchCaptureSpec? {
+        check(Looper.myLooper()==Looper.getMainLooper())
+        val editing=studioScene ?: return null
+        if(!active || disposed || !ready || !surfaceBound || stillGate.active!=null ||
+            screenPreparationPending || screenPreparationFailed || w<=0 || h<=0) return null
+        return try { BatchCaptureSpec(editing,StillCrop.fit(w,h,size)) }
+        catch (_:IllegalArgumentException) { null }
+    }
+
     /** One native submission at a time. Late descriptor callbacks cannot complete another export. */
     internal fun captureStill(transparent: Boolean, longEdge: Int = 1440, exact: StillSize? = null,
         onFailure: () -> Unit = {}, callback: (StillSize, ByteBuffer) -> Unit): Boolean {

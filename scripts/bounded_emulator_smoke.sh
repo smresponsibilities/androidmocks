@@ -36,7 +36,8 @@ log_pid=''
 release_tmp=''
 cleanup() {
   rc=$?
-  trap - EXIT
+  # Preserve the primary status; best-effort teardown is not a smoke assertion.
+  trap - EXIT ERR
   set +e
   if [[ -n "$release_tmp" ]]; then rm -rf -- "$release_tmp"; fi
   if [[ -n "$log_pid" ]]; then kill "$log_pid" 2>/dev/null; fi

@@ -18,6 +18,37 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=29)
 class RecordingExportTest {
+    @Test fun rejectedRealRecordingsLeaveNoStagedOrPromotedMedia() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        store.listIds().get(30,TimeUnit.SECONDS)
+        val folder=File(context.cacheDir,"recording-vfr-evidence")
+        val media=File(context.filesDir,"studio/media")
+        val staging=File(media,".staging")
+        fun names(directory:File)=requireNotNull(directory.listFiles()).map {it.name}.toSet()
+        val cases=mapOf(
+            "main10-sdr.mp4" to setOf("HEVC requires a verified 8-bit Main profile"),
+            "hlg-main.mp4" to setOf("Non-SDR transfer unsupported","BT.2020 recordings are unsupported","HDR recordings are unsupported"),
+            "multiple-video.mp4" to setOf("Exactly one video track required")
+        )
+        for((name,reasons) in cases) {
+            val file=File(folder,name)
+            assertTrue("Missing host-verified fixture $name",file.isFile)
+            val direct=assertThrows(IllegalArgumentException::class.java) {RecordingImport.inspect(file)}
+            assertTrue("$name: unexpected rejection reason ${direct.message}",direct.message in reasons)
+            val before=names(media)
+            val stagedBefore=names(staging)
+            val rejected=assertThrows(java.util.concurrent.ExecutionException::class.java) {
+                store.importRecordingStream {file.inputStream()}.get(30,TimeUnit.SECONDS).close()
+            }
+            val cause=requireNotNull(rejected.cause)
+            assertTrue(cause is IllegalArgumentException)
+            assertEquals(direct.message,cause.message)
+            assertTrue("Rejected recording promoted media", (names(media)-before).isEmpty())
+            assertEquals("Rejected recording left staging residue",stagedBefore,names(staging))
+        }
+    }
+
     @Test fun patternedAvcAndHevcSdrWithHdrRejection() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val folder=File(context.cacheDir,"recording-vfr-evidence")

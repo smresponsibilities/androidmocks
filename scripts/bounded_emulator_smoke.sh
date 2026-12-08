@@ -512,7 +512,8 @@ if [[ "$api" -ge 29 ]]; then
   python3 -m scripts.recording_pattern_fixture generate "$vfr_dir/pattern.mp4" | tee "$vfr_dir/pattern-report.json"
   python3 -m scripts.recording_pattern_fixture generate "$vfr_dir/pattern-hevc.mp4" --codec hevc | tee "$vfr_dir/hevc-report.json"
   python3 -m scripts.recording_pattern_fixture generate "$vfr_dir/pattern-hdr.mp4" --codec hevc --hdr | tee "$vfr_dir/hdr-report.json"
-  for name in pattern.mp4 pattern-hevc.mp4 pattern-hdr.mp4; do
+  python3 -m scripts.recording_rejection_fixture generate "$vfr_dir" | tee "$vfr_dir/rejection-report.json"
+  for name in pattern.mp4 pattern-hevc.mp4 pattern-hdr.mp4 main10-sdr.mp4 hlg-main.mp4 multiple-video.mp4; do
     adb_cmd shell -T "run-as com.androidmocks.app sh -c 'cat > cache/recording-vfr-evidence/$name'" < "$vfr_dir/$name"
     adb_cmd exec-out run-as com.androidmocks.app cat "cache/recording-vfr-evidence/$name" > "$vfr_dir/installed-$name"
     cmp "$vfr_dir/$name" "$vfr_dir/installed-$name"
@@ -524,7 +525,7 @@ if [[ "$api" -ge 29 ]]; then
   adb_cmd exec-out run-as com.androidmocks.app cat cache/recording-vfr-evidence/render.mp4 > "$vfr_dir/render.mp4" || true
   adb_cmd logcat -b crash -d -v brief > "$vfr_dir/crashes.txt"
   [[ "$vfr_rc" == 0 ]]
-  grep -Eq '^OK \(3 tests\)$' "$vfr_dir/instrumentation.txt"
+  grep -Eq '^OK \(4 tests\)$' "$vfr_dir/instrumentation.txt"
   grep -q '^INSTRUMENTATION_CODE: -1' "$vfr_dir/instrumentation.txt"
   python3 scripts/fixture_smoke.py crashes "$vfr_dir/crashes.txt"
   test -s "$vfr_dir/render.mp4"

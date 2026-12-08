@@ -51,6 +51,15 @@ internal object RouteAVideoEncoder {
                progress: (VideoJobState) -> Unit = {}): StagedVideo =
         encodeInternal(context,plan,screen,null,cancelled,progress)
 
+    /** Per-export fault probe; production and test use the identical private staging path.
+     * No shared test switch or codec replacement.
+     */
+    internal fun encodeWithMuxProbe(context: Context, plan: VideoExportPlan,
+        beforeSampleWrite:(Long,Long)->Unit,
+        beforeFinalize:()->Unit,
+        progress:(VideoJobState)->Unit):StagedVideo =
+        encodeInternal(context,plan,null,null,{false},progress,beforeSampleWrite,beforeFinalize)
+
     /** Caller retains the verified source lease until both decoder and encoder
      * have retired. On uncertain native ownership the caller must fail fatally,
      * not close a lease that could still protect active native file reads.
@@ -75,7 +84,8 @@ internal object RouteAVideoEncoder {
     private fun encodeInternal(context: Context, plan: VideoExportPlan, screen: FrozenVideoScreen?,
                                recording: RecordingInput?, cancelled: () -> Boolean,
                                progress: (VideoJobState) -> Unit,
-                               beforeSampleWrite:(Long,Long)->Unit={_,_->}): StagedVideo {
+                               beforeSampleWrite:(Long,Long)->Unit={_,_->},
+                               beforeFinalize:()->Unit={}): StagedVideo {
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             "Video export requires Android 10 or later"
         }
@@ -119,7 +129,8 @@ internal object RouteAVideoEncoder {
                     try {
                         AvcMuxDrain.drain(codec, file, size.width, size.height,
                             plan.output.rate, plan.durationUs, 1L, DRAIN_TIMEOUT_MS,
-                            cancelled = { abortDrain.get() },beforeSampleWrite=beforeSampleWrite)
+                            cancelled = { abortDrain.get() },beforeSampleWrite=beforeSampleWrite,
+                            beforeFinalize=beforeFinalize)
                     } catch(failure:Throwable) {
                         drainFailure.compareAndSet(null,failure)
                         throw failure

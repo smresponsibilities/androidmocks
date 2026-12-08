@@ -21,6 +21,7 @@ internal object AvcMuxDrain {
               rate: VideoRate, durationUs: Long, originUs: Long, timeoutMs: Long,
               cancelled: () -> Boolean = { false },
               beforeSampleWrite:(Long,Long)->Unit={_,_->},
+              beforeFinalize:()->Unit={},
               sampleWritten: (Long, Long) -> Unit = { _, _ -> }): Long {
         require(width > 0 && height > 0 && originUs > 0 && timeoutMs in 1..1_800_000L)
         val order = VideoSampleOrder(durationUs, rate, originUs)
@@ -88,6 +89,9 @@ internal object AvcMuxDrain {
             check(started)
             if (cancelled() || Thread.currentThread().isInterrupted)
                 throw InterruptedIOException("AVC drain cancelled")
+            // Failure here models a finalization-boundary write error. The
+            // worker still retires its owned muxer; the private stage is discarded.
+            beforeFinalize()
             stopAttempted = true
             muxer.stop()
             return order.count

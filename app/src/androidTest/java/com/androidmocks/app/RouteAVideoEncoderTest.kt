@@ -135,4 +135,48 @@ class RouteAVideoEncoderTest {
         assertTrue(failure is InterruptedIOException)
         assertEquals(before, stages())
     }
+
+    @Test fun muxStorageFailuresDiscardPartialStageAndAllowRetry() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val plan=plan(VideoQuality.HD,VideoFraming.PORTRAIT)
+        assertTrue(plan.frameCount>3)
+        fun stages()=context.cacheDir.listFiles()!!.filter {
+            it.name.startsWith("video-export-")
+        }.map { it.name }.toSet()
+        val before=stages()
+        for(failAtFinalize in listOf(false,true)) {
+            val error=java.io.IOException("Injected mux write ENOSPC",
+                android.system.ErrnoException("write",android.system.OsConstants.ENOSPC))
+            val samples=java.util.concurrent.atomic.AtomicLong(0)
+            val finalized=java.util.concurrent.atomic.AtomicBoolean(false)
+            val states=mutableListOf<VideoStage>()
+            val result=runCatching {
+                RouteAVideoEncoder.encodeWithMuxProbe(context,plan,
+                    beforeSampleWrite={ index,_ ->
+                        check(index==samples.get())
+                        if(!failAtFinalize && index==2L) throw error
+                        samples.incrementAndGet()
+                    },
+                    beforeFinalize={
+                        finalized.set(true)
+                        if(failAtFinalize) throw error
+                    },
+                    progress={ states.add(it.stage) }).close()
+            }.exceptionOrNull()
+            if(result is Error || result is VideoNativeOwnershipFailure || result is NativeCleanupFailure)
+                throw result
+            assertSame(error,result)
+            assertEquals(if(failAtFinalize) plan.frameCount else 2L,samples.get())
+            assertEquals(failAtFinalize,finalized.get())
+            assertTrue("Failed mux must never become publishable",VideoStage.READY_TO_PUBLISH !in states)
+            assertEquals(before,stages())
+            // A subsequent real encode must still work after native retirement.
+            RouteAVideoEncoder.encode(context,plan,null).use { retry ->
+                assertEquals(VideoStage.READY_TO_PUBLISH,retry.state.stage)
+                assertEquals(plan.frameCount,retry.report.frameCount)
+                assertEquals(retry.report.identity,VerifiedVideoBytes.identify(retry.file))
+            }
+            assertEquals(before,stages())
+        }
+    }
 }

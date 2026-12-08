@@ -481,7 +481,7 @@ production_rc=0
 timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.RouteAVideoEncoderTest \
   com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$production_dir/instrumentation.txt" || production_rc=$?
-expected_production=6
+expected_production=7
 for name in hd-portrait.mp4 fhd-landscape.mp4; do
   adb_cmd exec-out run-as com.androidmocks.app cat "cache/production-video-evidence/$name" > "$production_dir/$name" || true
 done

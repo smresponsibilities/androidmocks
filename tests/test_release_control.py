@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from scripts.fixture_smoke import control_center, large_text_layout, verify_release_png, release_names
+from scripts.fixture_smoke import control_center, large_text_layout, verify_release_png, release_names, export_footer_layout
 
 
 class ReleaseControlTest(unittest.TestCase):
@@ -61,3 +61,20 @@ class ReleaseControlTest(unittest.TestCase):
             with redirect_stdout(out):
                 release_names(path)
             self.assertEqual(out.getvalue().splitlines(), [good])
+
+    def test_export_footer_requires_both_full_targets_without_overlap(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "window.xml"
+            def node(label, box):
+                return f'<node package="com.androidmocks.app" text="{label}" enabled="true" clickable="true" bounds="{box}" />'
+            save = node("Save PNG", "[0,500][160,548]")
+            def write(gallery):
+                path.write_text("<hierarchy>" + save + gallery + "</hierarchy>")
+            write(node("Gallery", "[160,500][320,548]"))
+            export_footer_layout(path, 160, 320, 640)
+            for gallery in ("", node("Gallery", "[150,500][320,548]"),
+                            node("Gallery", "[160,500][320,530]"),
+                            node("Gallery", "[160,600][320,648]")):
+                write(gallery)
+                with self.assertRaises(ValueError):
+                    export_footer_layout(path, 160, 320, 640)

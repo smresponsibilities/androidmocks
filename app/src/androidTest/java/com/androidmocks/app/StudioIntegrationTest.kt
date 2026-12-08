@@ -9,6 +9,7 @@ import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.androidmocks.model.StudioDevice
+import com.androidmocks.model.withStudioRig
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -833,7 +834,7 @@ class StudioIntegrationTest {
         scenario.onActivity {
             scene=requireNotNull(it.activeDocument).scene
             val old=StudioDevice.PHONE.bound(StudioDevice.PHONE.homeRig().orbit(22.0,-8.0).dolly(.76))
-            requireNotNull(it.studioViewport).showStudioScene(scene.copy(studioRig=old,contactShadows=false))
+            requireNotNull(it.studioViewport).showStudioScene(scene.withStudioRig(old).copy(contactShadows=false))
         }
         val old:FramingBounds
         val updated:FramingBounds

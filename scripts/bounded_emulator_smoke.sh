@@ -670,18 +670,15 @@ if [[ "$api" -ge 29 ]]; then
     sleep 1
   done
   [[ "$found" == 1 ]]
-  # Scroll within the sheet using actual guest dimensions, not host pixels.
+  # P0 footer must be visible immediately; no scrolling to rescue a failure.
   read -r screen_w screen_h <<< "$(adb_cmd shell wm size | tr -d '\r' | tail -1 | sed -E 's/.*: ([0-9]+)x([0-9]+)/\1 \2/')"
-  [[ "$screen_w" =~ ^[0-9]+$ && "$screen_h" =~ ^[0-9]+$ ]]
-  found=0
-  for poll in {1..8}; do
-    release_dump
-    if release_tap Gallery; then found=1; break; fi
-    adb_cmd shell input swipe "$((screen_w/2))" "$((screen_h*8/10))" "$((screen_w/2))" "$((screen_h*4/10))" 450
-    sleep 1
-  done
-  [[ "$found" == 1 ]]
+  density=$(adb_cmd shell wm density | tr -d '\r' | tail -1 | sed -E 's/.*: ([0-9]+)/\1/')
+  [[ "$screen_w" =~ ^[0-9]+$ && "$screen_h" =~ ^[0-9]+$ && "$density" =~ ^[0-9]+$ ]]
+  release_dump
   cp "$release_gallery/window.xml" "$release_gallery/before-save-window.xml"
+  /usr/bin/python3 scripts/fixture_smoke.py export_footer_layout "$release_gallery/window.xml" "$density" "$screen_w" "$screen_h"
+  adb_cmd exec-out screencap -p > "$release_gallery/footer.png"
+  release_tap Gallery
   found=0
   for poll in {1..30}; do
     release_dump

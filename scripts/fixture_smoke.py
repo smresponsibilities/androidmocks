@@ -72,6 +72,21 @@ def large_text_layout(hierarchy, density, width, height):
     print("PASS: large-text primary controls and viewport fit the guest display")
 
 
+def export_footer_layout(hierarchy, density, width, height, save_label="Save PNG"):
+    density, width, height = map(int, (density, width, height))
+    if min(density, width, height) <= 0:
+        raise ValueError("Invalid guest display metrics")
+    minimum = 48 * density / 160
+    save = control_bounds(hierarchy, save_label)
+    gallery = control_bounds(hierarchy, "Gallery")
+    for label, (x0, y0, x1, y1) in ((save_label, save), ("Gallery", gallery)):
+        if x1 > width or y1 > height or min(x1-x0, y1-y0) + 1 < minimum:
+            raise ValueError(f"{label} is clipped or below 48dp: {(x0,y0,x1,y1)}")
+    if min(save[2], gallery[2]) > max(save[0], gallery[0]) and min(save[3], gallery[3]) > max(save[1], gallery[1]):
+        raise ValueError("Export footer controls overlap")
+    print("PASS: Save and Gallery visible without scrolling, 48dp minimum")
+
+
 def tap_control(path, label):
     print(*control_center(path, label))
 
@@ -194,4 +209,4 @@ def demo_pixels(path, hierarchy):
 
 
 if __name__ == "__main__":
-    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels, "demo_pixels": demo_pixels, "tap_control": tap_control, "release_png": verify_release_png, "release_names": release_names, "large_text_layout": large_text_layout}[sys.argv[1]](*sys.argv[2:])
+    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels, "demo_pixels": demo_pixels, "tap_control": tap_control, "release_png": verify_release_png, "release_names": release_names, "export_footer_layout": export_footer_layout, "large_text_layout": large_text_layout}[sys.argv[1]](*sys.argv[2:])

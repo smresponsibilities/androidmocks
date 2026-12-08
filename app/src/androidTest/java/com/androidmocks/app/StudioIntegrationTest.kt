@@ -790,6 +790,52 @@ class StudioIntegrationTest {
         }
     }
 
+    /** Execute the virtual-node action exposed to an accessibility service.
+     * UiAutomation exercises the provider, not the TalkBack application. */
+    private fun performStudioSemanticAction(labelId:Int,
+        action:(android.view.accessibility.AccessibilityNodeInfo)->Boolean) {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val automation=instrumentation.uiAutomation
+        val label=instrumentation.targetContext.getString(labelId)
+        val packageName=instrumentation.targetContext.packageName
+        val minimum=(48*instrumentation.targetContext.resources.displayMetrics.density).toInt()-1
+        val service=requireNotNull(automation.serviceInfo)
+        val previousFlags=service.flags
+        service.flags=previousFlags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo=service
+        try {
+            val deadline=SystemClock.elapsedRealtime()+5_000L
+            while(SystemClock.elapsedRealtime()<deadline) {
+                instrumentation.waitForIdleSync()
+                val root=automation.rootInActiveWindow?.takeIf {it.packageName?.toString()==packageName}
+                    ?: automation.windows.sortedByDescending {it.isActive || it.isFocused}
+                        .asSequence().mapNotNull {it.root}.firstOrNull {it.packageName?.toString()==packageName}
+                val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+                root?.let(queue::add)
+                var visited=0
+                while(queue.isNotEmpty() && visited++<512) {
+                    val node=queue.removeFirst()
+                    if(node.contentDescription?.toString()==label && node.isEnabled) {
+                        val bounds=android.graphics.Rect()
+                        node.getBoundsInScreen(bounds)
+                        if(node.isVisibleToUser && bounds.width()>=minimum && bounds.height()>=minimum) {
+                            assertTrue("Accessibility action rejected: $label",action(node))
+                            instrumentation.waitForIdleSync()
+                            return
+                        }
+                        node.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                    }
+                    for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+                }
+                SystemClock.sleep(100)
+            }
+            throw AssertionError("Accessible control unavailable: $label")
+        } finally {
+            service.flags=previousFlags
+            automation.serviceInfo=service
+        }
+    }
+
     /** Inject a real single-pointer drag into an accessible visible control. */
     private fun dragStudioControl(labelId:Int,fromX:Float,toX:Float,fromY:Float=.5f,toY:Float=.5f) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
@@ -1189,6 +1235,34 @@ class StudioIntegrationTest {
                 }
                 checkDrag(R.string.pose_yaw,.2f,.8f)
                 checkDrag(R.string.studio_pan_pad,.2f,.8f,.45f,.55f)
+                // Test the actual accessibility provider's progress and custom
+                // actions independently from the pointer gesture path.
+                fun checkSemanticEdit(label:Int,action:(android.view.accessibility.AccessibilityNodeInfo)->Boolean) {
+                    lateinit var before:com.androidmocks.model.Scene
+                    scenario.onActivity {before=requireNotNull(it.activeDocument).scene}
+                    performStudioSemanticAction(label,action)
+                    scenario.onActivity {
+                        assertNotEquals("Semantic action must edit scene",before,requireNotNull(it.activeDocument).scene)
+                        it.undo()
+                        assertEquals("Semantic edit is one undo step",before,requireNotNull(it.activeDocument).scene)
+                    }
+                    assertEquals(initialBounds,studioBounds(scenario))
+                }
+                checkSemanticEdit(R.string.pose_yaw) {node ->
+                    val range=requireNotNull(node.rangeInfo)
+                    val requested=if(range.current<0f)30f else -30f
+                    val id=android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
+                    assertTrue(node.actionList.any {it.id==id})
+                    node.performAction(id,android.os.Bundle().apply {
+                        putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,requested)
+                    })
+                }
+                val panLeft=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                    .targetContext.getString(R.string.studio_pan_left)
+                checkSemanticEdit(R.string.studio_pan_pad) {node ->
+                    val action=requireNotNull(node.actionList.firstOrNull {it.label?.toString()==panLeft})
+                    node.performAction(action.id)
+                }
                 count=frame(scenario,count)
                 clickStudioText(R.string.studio_lighting)
                 assertEquals("Light tab must not resize canvas",initialBounds,studioBounds(scenario))

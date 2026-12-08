@@ -201,6 +201,7 @@
     <string name="shadow_floor">Floor</string>
     <string name="shadow_behind">Behind</string>
     <string name="focus_distance">Focus distance</string>
+    <string name="focus_distance_adjust">Adjust focus distance</string>
     <string name="focus_screen_center">Screen center</string>
     <string name="focus_distance_value">%1$.2f m</string>
     <string name="recording_preview_play">Preview on device</string>

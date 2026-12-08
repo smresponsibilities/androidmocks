@@ -146,7 +146,10 @@ import kotlin.math.*
         contentDescription=label
         progressBarRangeInfo=ProgressBarRangeInfo(aim.azimuth.toFloat(),0f..359f)
         if(!enabled) disabled()
-        setProgress { if(!enabled) false else {c(current.withAzimuth(it.roundToInt().coerceIn(0,359)));true} }
+        setProgress {
+            val accepted=accessibleProgress(enabled,it,0.0..359.0)
+            if(accepted==null) false else {c(current.withAzimuth(accepted.roundToInt()));true}
+        }
     }.pointerInput(enabled) {
         if(!enabled) return@pointerInput
         var token:Long?=null
@@ -190,6 +193,7 @@ import kotlin.math.*
     var draft by remember(manual,auto) {mutableFloatStateOf((manual?:auto).coerceIn(.05,3.0).toFloat())}
     val latestCommit by rememberUpdatedState(commit)
     val label=stringResource(R.string.focus_distance)
+    val sliderLabel=stringResource(R.string.focus_distance_adjust)
     val reset=stringResource(R.string.focus_screen_center)
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f).heightIn(min=48.dp)
@@ -207,5 +211,5 @@ import kotlin.math.*
     }
     Slider(draft,{draft=it},enabled=enabled,valueRange=.05f..3f,
         onValueChangeFinished={commit(draft.toDouble().coerceIn(.05,3.0))},
-        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp))
+        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).semantics { contentDescription=sliderLabel })
 }

@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.*
 import kotlin.math.hypot
@@ -1235,8 +1237,10 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         val lights = listOf(R.string.light_neutral,R.string.light_warm,R.string.light_edge,R.string.light_rear)
                         LightCards(state.scene.lighting,lights,look.chooseLighting)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.studio_contact_shadows), Modifier.weight(1f))
-                            Switch(checked = state.scene.contactShadows, onCheckedChange = look.setContactShadows)
+                            val shadowLabel=stringResource(R.string.studio_contact_shadows)
+                            Text(shadowLabel, Modifier.weight(1f))
+                            Switch(checked = state.scene.contactShadows, onCheckedChange = look.setContactShadows,
+                                modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=shadowLabel })
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             val shadowLabels=listOf(R.string.shadow_auto,R.string.shadow_floor,R.string.shadow_behind)

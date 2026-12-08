@@ -151,9 +151,8 @@ import kotlin.math.roundToInt
         if(!enabled) disabled()
         customActions=if(enabled) listOf(CustomAccessibilityAction(resetLabel) {resetLatest();true}) else emptyList()
         setProgress { requested ->
-            if(!enabled) false else {
-                applyLatest(requested.toDouble().coerceIn(range));true
-            }
+            val accepted=accessibleProgress(enabled,requested,range)
+            if(accepted==null) false else {applyLatest(accepted);true}
         }
     }.pointerInput(axis,range.start,range.endInclusive,enabled) {
         if(!enabled) return@pointerInput

@@ -101,6 +101,9 @@ class GenericDeviceTest(unittest.TestCase):
             doc,binary=unpack(make_glb(d,24))
             meshes={m["name"]:m["primitives"][0] for m in doc["meshes"]}
             lenses={"phone":5,"tablet":1,"slab":3}[name]
+            rear=next(m for m in doc["materials"] if m["name"]=="rear-back")
+            self.assertEqual(.32,rear["pbrMetallicRoughness"]["roughnessFactor"])
+            self.assertEqual(0,rear["pbrMetallicRoughness"]["metallicFactor"])
             self.assertIn("front-selfie-glass",meshes)
             self.assertIn("front-selfie-surround",meshes)
             self.assertIn("rear-flash",meshes)

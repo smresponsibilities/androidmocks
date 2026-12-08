@@ -242,7 +242,7 @@ def make_glb(device, segments=12):
                       {"name":"machined-detail","pbrMetallicRoughness":{"baseColorFactor":[.30,.32,.36,1],"metallicFactor":.8,"roughnessFactor":.24}},
                       {"name":"lens-glass","pbrMetallicRoughness":{"baseColorFactor":[.012,.018,.035,1],"metallicFactor":0,"roughnessFactor":.04}},
                       {"name":"front-bezel","pbrMetallicRoughness":{"baseColorFactor":[.012,.014,.018,1],"metallicFactor":0,"roughnessFactor":.05}},
-                      {"name":"rear-back","pbrMetallicRoughness":{"baseColorFactor":[.11,.13,.16,1],"metallicFactor":0,"roughnessFactor":.42}},
+                      {"name":"rear-back","pbrMetallicRoughness":{"baseColorFactor":[.11,.13,.16,1],"metallicFactor":0,"roughnessFactor":.32}},
                       {"name":"flash-diffuser","pbrMetallicRoughness":{"baseColorFactor":[.82,.78,.65,1],"metallicFactor":0,"roughnessFactor":.35}}],
          "images":[],"textures":[{"source":0,"sampler":0}],
          "samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":33071,"wrapT":33071}]}

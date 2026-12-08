@@ -731,11 +731,11 @@ class StudioIntegrationTest {
         throw AssertionError("Landscape compositor did not present two visible Field Notes frames within 8s: ${trace.readText()}")
     }
 
-    private fun captureTurntable(scenario: ActivityScenario<MainActivity>, name: String) {
+    private fun captureTurntable(scenario: ActivityScenario<MainActivity>, name: String, transparent: Boolean = true) {
         val output=java.util.concurrent.atomic.AtomicReference<ByteArray>()
         val latch=CountDownLatch(1)
         scenario.onActivity { activity ->
-            assertTrue(requireNotNull(activity.studioViewport).captureStill(true,768) { size,rgba ->
+            assertTrue(requireNotNull(activity.studioViewport).captureStill(transparent,768) { size,rgba ->
                 try { output.set(StillPng.encode(size,rgba)) }
                 finally { latch.countDown() }
             })
@@ -747,7 +747,8 @@ class StudioIntegrationTest {
             val pixels=IntArray(image.width*image.height)
             image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
             assertTrue(pixels.count { Color.alpha(it)==255 }>100)
-            assertTrue(pixels.count { Color.alpha(it)==0 }>100)
+            if (transparent) assertTrue(pixels.count { Color.alpha(it)==0 }>100)
+            else assertTrue("Opaque radial rear render",pixels.all { Color.alpha(it)==255 })
             assertTrue(pixels.toSet().size>30)
         } finally { image.recycle() }
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
@@ -1040,6 +1041,20 @@ class StudioIntegrationTest {
                     assertEquals(1,viewport.engineOpenCount)
                 }
                 if (device==StudioDevice.TABLET) captureStudioEvidence("tablet-editor.png")
+                // Matched opaque radial backdrop, rear light and oblique pose for all archetypes.
+                scenario.onActivity {
+                    val original = requireNotNull(it.activeDocument).scene
+                    val rig = device.bound(device.homeRig().orbit(160.0,-8.0).dolly(.82))
+                    requireNotNull(it.studioViewport).showStudioScene(original.copy(
+                        lighting=com.androidmocks.model.StudioLighting.REAR,
+                        background=com.androidmocks.model.StudioBackground.GRADIENT_SLATE,
+                        customBackgroundRgb=null,studioRig=rig))
+                }
+                captureTurntable(scenario,"${device.name.lowercase()}-rear-opaque.png",transparent=false)
+                scenario.onActivity {
+                    requireNotNull(it.studioViewport).showStudioScene(requireNotNull(it.activeDocument).scene)
+                }
+                count=frame(scenario,count)
             }
             scenario.onActivity { it.zoom(0.85) }
             count = frame(scenario,count)

@@ -46,8 +46,9 @@ SOFTBOXES=(
     softbox((.92,.12,.36),(0,1,0),.10,.68,.025,(12.,12.8,14.)),
     softbox((-.96,.08,-.22),(0,1,0),.075,.54,.022,(2.3,2.7,3.2)),
     softbox((.05,.96,-.25),(0,0,1),.58,.24,.055,(3.,3.1,3.4)),
-    # Broad restrained rear fill, not another high-energy rim strip.
+    # Keep the broad rear fill restrained, with a narrow offset rear rim.
     softbox((.15,.28,-1.),(0,1,0),.52,.58,.09,(2.8,2.9,3.1)),
+    softbox((-.70,.18,-.72),(0,1,0),.07,.48,.023,(4.2,4.5,4.9)),
 )
 
 

@@ -56,7 +56,7 @@ import com.androidmocks.model.StillAspect
     tools:@Composable ColumnScope.(Int)->Unit) {
     val tabs=listOf(R.string.studio_device,R.string.studio_camera,R.string.studio_lighting,R.string.studio_background,R.string.studio_motion)
     val aspectLabel=stringResource(AspectLabels[aspect.ordinal])
-    val largeText=LocalDensity.current.fontScale>=1.5f
+    val largeText=LocalDensity.current.fontScale>=1.3f
     var actionsOpen by remember { mutableStateOf(false) }
     var aspectOpen by remember { mutableStateOf(false) }
     val dockAlpha by animateFloatAsState(if(dragging) .15f else 1f,
@@ -130,7 +130,7 @@ import com.androidmocks.model.StillAspect
         Column(Modifier.safeDrawingPadding().fillMaxSize()) {
             // Paint the opaque toolbar after the preview on older SurfaceView compositors.
             BoxWithConstraints(Modifier.fillMaxWidth().zIndex(1f)) {
-            val narrowActions=largeText || maxWidth<320.dp
+            val narrowActions=largeText || maxWidth<360.dp
             val fullModes=maxWidth>=376.dp
             val aspectWidth=if(maxWidth>=328.dp) 56.dp else 48.dp
             Row(Modifier.background(StudioSurround).fillMaxWidth().heightIn(min=48.dp).padding(horizontal=4.dp),
@@ -156,7 +156,7 @@ import com.androidmocks.model.StillAspect
                             DropdownMenuItem(text={Text(stringResource(R.string.studio_redo))},enabled=canRedo,
                                 onClick={actionsOpen=false;redo()},modifier=Modifier.heightIn(min=48.dp))
                             DropdownMenuItem(text={Text(aspectLabel)},enabled=enabled,
-                                onClick={actionsOpen=false;export()},modifier=Modifier.heightIn(min=48.dp))
+                                onClick={actionsOpen=false;aspectOpen=true},modifier=Modifier.heightIn(min=48.dp))
                         }
                     }
                 } else {

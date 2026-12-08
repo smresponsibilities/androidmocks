@@ -233,7 +233,7 @@ def make_glb(device, segments=12):
          "scene":0,"scenes":[{"nodes":[0,1]}],
          "nodes":[{"name":"enclosure","mesh":0},{"name":"screen","mesh":1}],
          "meshes":[],"accessors":[],"bufferViews":[],"buffers":[],
-         "extensionsUsed":["KHR_materials_unlit"],
+         "extensionsUsed":["KHR_materials_unlit","KHR_materials_clearcoat"],
          "materials":[{"name":"enclosure","pbrMetallicRoughness":{"baseColorFactor":[.22,.24,.28,1],
                        "metallicFactor":.92,"roughnessFactor":.22}},
                       {"name":"screen","extensions":{"KHR_materials_unlit":{}},
@@ -242,7 +242,8 @@ def make_glb(device, segments=12):
                       {"name":"machined-detail","pbrMetallicRoughness":{"baseColorFactor":[.30,.32,.36,1],"metallicFactor":.8,"roughnessFactor":.19}},
                       {"name":"lens-glass","pbrMetallicRoughness":{"baseColorFactor":[.018,.028,.050,1],"metallicFactor":0,"roughnessFactor":.065}},
                       {"name":"front-bezel","pbrMetallicRoughness":{"baseColorFactor":[.012,.014,.018,1],"metallicFactor":0,"roughnessFactor":.05}},
-                      {"name":"rear-back","pbrMetallicRoughness":{"baseColorFactor":[.11,.13,.16,1],"metallicFactor":0,"roughnessFactor":.32}},
+                      {"name":"rear-back","extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":.65,"clearcoatRoughnessFactor":.13}},
+                       "pbrMetallicRoughness":{"baseColorFactor":[.11,.13,.16,1],"metallicFactor":0,"roughnessFactor":.32}},
                       {"name":"flash-diffuser","pbrMetallicRoughness":{"baseColorFactor":[.82,.78,.65,1],"metallicFactor":0,"roughnessFactor":.35}}],
          "images":[],"textures":[{"source":0,"sampler":0}],
          "samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":33071,"wrapT":33071}]}

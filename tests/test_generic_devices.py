@@ -96,6 +96,21 @@ class GenericDeviceTest(unittest.TestCase):
                 self.assertAlmostEqual(v,.5-y/h,places=6)
                 self.assertTrue(0<=u<=1 and 0<=v<=1)
 
+    def test_rear_clearcoat_is_isolated_at_every_lod(self):
+        for device in PRESETS.values():
+            for segments in (4,12,24):
+                doc,_=unpack(make_glb(device,segments))
+                self.assertIn("KHR_materials_clearcoat",doc["extensionsUsed"])
+                coated=[m for m in doc["materials"]
+                        if "KHR_materials_clearcoat" in m.get("extensions",{})]
+                self.assertEqual(["rear-back"],[m["name"] for m in coated])
+                self.assertEqual({"clearcoatFactor":.65,"clearcoatRoughnessFactor":.13},
+                                 coated[0]["extensions"]["KHR_materials_clearcoat"])
+                self.assertEqual(0,coated[0]["pbrMetallicRoughness"]["metallicFactor"])
+                self.assertEqual(.32,coated[0]["pbrMetallicRoughness"]["roughnessFactor"])
+                self.assertEqual({"KHR_materials_unlit":{}},doc["materials"][1]["extensions"])
+                self.assertEqual([0,5,6],[p["material"] for p in doc["meshes"][0]["primitives"]])
+
     def test_original_detail_geometry_and_materials(self):
         for name,d in PRESETS.items():
             doc,binary=unpack(make_glb(d,24))

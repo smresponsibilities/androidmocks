@@ -82,6 +82,9 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s tests -p test_generic_devices.py -v
           python3 -m scripts.check_studio_assets app/build/outputs/apk/debug/app-debug.apk
+          python3 -m unittest discover -s tests -p test_asset_provenance.py -v
+          mkdir -p evidence
+          python3 -m scripts.audit_asset_provenance app/build/outputs/apk/release/app-release-unsigned.apk --manifest assets/licenses/manifest.json | tee evidence/release-asset-provenance.json
       - name: Verify generated fixture in debug APK
         run: |
           set -euo pipefail

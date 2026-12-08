@@ -7,3 +7,7 @@ Apache-2.0 applies to repository code/docs, not automatically to third-party ass
 `assets/licenses/manifest.json` lists every shipped asset with relative path, SHA-256, source URL or original-work record, creator, license identifier, redistribution decision and attribution. Empty manifest means no binary assets are approved. Preserve license text and required notices. HDR environments must be individually verified; do not infer rights from a search result. Fonts and icons need independent entries.
 
 CI checks asset inventory and hashes. Human review verifies legal provenance and records evidence; machine checks cannot determine legal permission. Remove disputed material promptly, including release packages if needed. For independent models document modeling process and input sources. No copied PoseKit assets.
+
+## Generated release asset identity
+
+The source inventory now records expected generated assets with review-pending rights decisions. The Studio fast build emits exact release APK asset SHA-256 and source-record digests in `evidence/release-asset-provenance.json`; unexpected, missing or duplicate asset paths fail the build. These digests supplement the existing deterministic model and fixture checks, not replace them. Runtime Canvas demo and compiled vector resource are listed separately; dependency profile origins, actual upstream notices and redistribution decisions must still be reviewed. A source-record digest does not prove complete transitive provenance or rights.

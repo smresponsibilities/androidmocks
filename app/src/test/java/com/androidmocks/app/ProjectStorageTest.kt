@@ -19,6 +19,69 @@ private object Codec:ProjectStorage.Codec<Doc> {
     }
 }
 class ProjectStorageTest {
+    @Test fun failedProviderCloseReleasesRealMediaPin() {
+        val root=Files.createTempDirectory("provider-close-fault").toFile()
+        try {
+            val storage=ProjectStorage(root,Codec)
+            val referenced=storage.ingest("keep".byteInputStream(),50) {}
+            storage.save(Doc("one",1,setOf(referenced.hash)))
+            referenced.close()
+            val failure=java.io.IOException("Injected provider close failure")
+            val input=object:java.io.ByteArrayInputStream("abandoned".toByteArray()) {
+                override fun close() { throw failure }
+            }
+            var promoted:String?=null
+            val result=runCatching {
+                withOwnedImport({input}) { stream ->
+                    storage.ingest(stream,50) {}.also { promoted=it.hash }
+                }
+            }
+            check(result.exceptionOrNull()===failure)
+            val abandoned=requireNotNull(promoted)
+            check(File(root,"media/.staging").listFiles()!!.isEmpty())
+            check(requireNotNull(storage.resolve(abandoned)).setLastModified(1))
+            check(requireNotNull(storage.resolve(referenced.hash)).setLastModified(1))
+            check(storage.collect(100,0)==ProjectStorage.Collection(1,false))
+            check(storage.resolve(abandoned)==null)
+            check(storage.resolve(referenced.hash)!=null)
+            check(storage.load("one")==ProjectStorage.Loaded.Found(Doc("one",1,setOf(referenced.hash)),false))
+            // Same input can be imported again without a retained failed lease.
+            withOwnedImport({"abandoned".byteInputStream()}) { storage.ingest(it,50) {} }.use { retry ->
+                check(retry.hash==abandoned)
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun failedSelectionWriteRetainsPriorPointerAndManifests() {
+        val root=Files.createTempDirectory("selection-space-fault").toFile()
+        try {
+            var fail=false
+            val injected=java.io.IOException("Injected ENOSPC during selection")
+            val storage=ProjectStorage(root,Codec) { temp,bytes ->
+                if(fail) {
+                    temp.writeBytes(bytes.copyOf(1))
+                    throw injected
+                }
+                java.io.FileOutputStream(temp).use { out -> out.write(bytes); out.fd.sync() }
+            }
+            val first=Doc("one",1,emptySet())
+            val second=Doc("two",1,emptySet())
+            storage.save(first)
+            storage.save(second)
+            storage.rememberSelection("one")
+            fail=true
+            check(runCatching { storage.rememberSelection("two") }.exceptionOrNull()===injected)
+            val reopened=ProjectStorage(root,Codec)
+            check(reopened.selectedId()=="one")
+            check(reopened.load("one")==ProjectStorage.Loaded.Found(first,false))
+            check(reopened.load("two")==ProjectStorage.Loaded.Found(second,false))
+            check(root.walkTopDown().none { it.name.startsWith("manifest-") && it.name.endsWith(".tmp") })
+            fail=false
+            storage.rememberSelection("two")
+            check(ProjectStorage(root,Codec).selectedId()=="two")
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun failedManifestWritesNeverReplaceCommittedProject() {
         val root = Files.createTempDirectory("manifest-space-fault").toFile()
         try {

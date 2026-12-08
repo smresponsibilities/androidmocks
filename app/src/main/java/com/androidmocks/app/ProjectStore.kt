@@ -104,17 +104,19 @@ internal class ProjectStore(private val context: Context) {
         var mime: String? = null
         var staged: ProjectStorage.Imported? = null
         try {
-            staged = source().use { input ->
-                storage.ingest(requireNotNull(input),PhotoImport.MAX_BYTES) { file ->
+            staged = withOwnedImport(source) { input ->
+                storage.ingest(input,PhotoImport.MAX_BYTES) { file ->
                     mime = mimeType(file)
                     preview = PhotoImport.decode(file)
                 }
             }
             val image = requireNotNull(preview)
             ImportedPhoto(ProjectMedia(staged.hash,requireNotNull(mime),image.width,image.height,staged.bytes),image,staged)
-        } catch (failure: Exception) {
-            preview?.recycle()
-            staged?.close()
+        } catch (failure: Throwable) {
+            try { preview?.recycle() }
+            catch(cleanup:Throwable) { if(cleanup!==failure) failure.addSuppressed(cleanup) }
+            try { staged?.close() }
+            catch(cleanup:Throwable) { if(cleanup!==failure) failure.addSuppressed(cleanup) }
             throw failure
         }
     })
@@ -143,9 +145,8 @@ internal class ProjectStore(private val context: Context) {
             var staged: ProjectStorage.Imported? = null
             var inspection: RecordingImport.Inspection? = null
             try {
-                source().use { input ->
-                    // Assign inside use: a provider close failure must not lose the pin.
-                    staged=storage.ingest(input,RecordingImport.MAX_BYTES) { file ->
+                staged=withOwnedImport(source) { input ->
+                    storage.ingest(input,RecordingImport.MAX_BYTES) { file ->
                         inspection=RecordingImport.inspect(file)
                     }
                 }
@@ -153,7 +154,8 @@ internal class ProjectStore(private val context: Context) {
                 val info=requireNotNull(inspection)
                 ImportedRecording(recordingMetadata(value.hash,value.bytes,info),value)
             } catch(failure: Throwable) {
-                try { staged?.close() } catch(cleanup: Exception) { failure.addSuppressed(cleanup) }
+                try { staged?.close() }
+                catch(cleanup:Throwable) { if(cleanup!==failure) failure.addSuppressed(cleanup) }
                 throw failure
             }
         })

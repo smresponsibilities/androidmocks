@@ -15,4 +15,4 @@ Baseline cd8b5ce30ac4d870948906bf1046af45c41fd4c3, [Run 66](https://github.com/s
 
 Do not infer Play or F-Droid acceptance from the pasted external report. Verify requirements on official sources for chosen channel; F-Droid feasibility must be checked rather than categorically asserted. No paid accounts or release publication without authorization.
 
-Next independently actionable defect: negotiated decoder output metadata is not validated at INFO_OUTPUT_FORMAT_CHANGED. Track the guard and negative tests under B03-T02-S03/B09-T03-S01/B11-T01-S01. Retain open/partial statuses until evidence. Physical, signing and dependency blockers remain unchanged.
+2026-12-08: candidate 9fdb0e370b2bb506c217c7db05c6f135b646e031 implements compressed-input and negotiated raw-decoder SDR validation; Run 67 (48066113464) fast build and API26 passed, API36 still running at audit. Do not infer still-photo P3/ICC/Ultra HDR completion or HEVC export/hardware acceptance. Next independently actionable packaging gate: EXTRA-T02/B15-T02/B15-T02-S01. Retain open/partial statuses until evidence. Physical, signing and dependency blockers remain unchanged.

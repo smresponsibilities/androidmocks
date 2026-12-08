@@ -39,3 +39,9 @@ The canonical JSON retains 50 principal and 92 leaf IDs, dependencies and origin
 ## Release-hardening execution order — 2026-12-08
 
 Run 66 remains the reference, not release certification. First independent code ticket: B03-T02-S03 / B09-T03-S01 / B11-T01-S01 — validate negotiated decoder SDR/profile metadata on output-format change and on each decoded buffer; distinguish compressed input from raw output; retain strict 8-bit YUV image admission. Add adversarial format assertions to existing native recording suite. Next: AAB/split alignment and license/provenance closure; B08-T03-S01 storage and journal failure injection; C2 ten-image cancellation/rotation; B4 texture reuse only after ownership and profiling evidence; settled visual/accessibility tests. FD growth remains suspected and requires matched controls and physical evidence, not a threshold change. No ticket promoted without actual tests and dependency acceptance. Work on a bounded candidate branch; no main mutation, merge, tag, paid service or production signing.
+
+## Run 67 incremental checkpoint
+
+2026-12-08: candidate 9fdb0e370b2bb506c217c7db05c6f135b646e031 implements compressed-input and negotiated raw-decoder SDR validation; Run 67 (48066113464) fast build and API26 passed, API36 still running at audit. Do not infer still-photo P3/ICC/Ultra HDR completion or HEVC export/hardware acceptance.
+
+2026-12-08 next gate: bundleRelease, SHA256-pinned Google bundletool 1.18.3 (official asset digest a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29), validate AAB, require PAGE_ALIGNMENT_16K, build default split APK set with ephemeral audit signature, check every APK with existing ELF/zipalign gate and compare all native payload hashes against bundle. Preserve artifacts/checksums. No actual 16KB device or production signing claim.

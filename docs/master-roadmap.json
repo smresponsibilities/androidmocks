@@ -454,7 +454,7 @@
         "M0-T01"
       ],
       "implementation": "Check every packaged native ELF PT_LOAD alignment and zipalign -c -P 16; release AAB config and generated split APKs later.",
-      "verification": "Debug and unsigned release APK 24 native entries, four ABIs, ELF/ZIP checks passed at 008de6e. AAB/splits and physical 16 KiB runtime still open.",
+      "verification": "Debug and unsigned release APK 24 native entries, four ABIs, ELF/ZIP checks passed at 008de6e. AAB/splits and physical 16 KiB runtime still open.\n2026-12-08 next gate: bundleRelease, SHA256-pinned Google bundletool 1.18.3 (official asset digest a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29), validate AAB, require PAGE_ALIGNMENT_16K, build default split APK set with ephemeral audit signature, check every APK with existing ELF/zipalign gate and compare all native payload hashes against bundle. Preserve artifacts/checksums. No actual 16KB device or production signing claim.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47358276890"
@@ -1465,7 +1465,7 @@
         "B15-T02-S02"
       ],
       "implementation": "R8/JNI, native symbol provenance, release APK/AAB and split alignment, signed outputs with maintainer-held key.",
-      "verification": "Install signed release; native and export gates, 16K runtime and checksums.",
+      "verification": "Install signed release; native and export gates, 16K runtime and checksums.\n2026-12-08 next gate: bundleRelease, SHA256-pinned Google bundletool 1.18.3 (official asset digest a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29), validate AAB, require PAGE_ALIGNMENT_16K, build default split APK set with ephemeral audit signature, check every APK with existing ELF/zipalign gate and compare all native payload hashes against bundle. Preserve artifacts/checksums. No actual 16KB device or production signing claim.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.",
@@ -2326,7 +2326,7 @@
         "B03-T02-S02"
       ],
       "implementation": "sRGB conversion and Gainmap detection; removing gainmap alone is not general HDR tone mapping.",
-      "verification": "P3/ICC/alpha/Ultra HDR reference tests.",
+      "verification": "P3/ICC/alpha/Ultra HDR reference tests.\n2026-12-08: candidate 9fdb0e370b2bb506c217c7db05c6f135b646e031 implements compressed-input and negotiated raw-decoder SDR validation; Run 67 (48066113464) fast build and API26 passed, API36 still running at audit. Do not infer still-photo P3/ICC/Ultra HDR completion or HEVC export/hardware acceptance.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.",
@@ -3807,7 +3807,7 @@
         "B05-T03"
       ],
       "implementation": "Separate clocks, verify SDR tone-map capability or reject clearly.",
-      "verification": "Stall-independent export and unsupported HDR case.",
+      "verification": "Stall-independent export and unsupported HDR case.\n2026-12-08: candidate 9fdb0e370b2bb506c217c7db05c6f135b646e031 implements compressed-input and negotiated raw-decoder SDR validation; Run 67 (48066113464) fast build and API26 passed, API36 still running at audit. Do not infer still-photo P3/ICC/Ultra HDR completion or HEVC export/hardware acceptance.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.",
@@ -3817,11 +3817,11 @@
         "scope": "targeted evidence; no blanket completion promotion",
         "implementationPaths": "RecordingPreviewController.kt; RecordingTrimDialog.kt; RecordingExportTest.kt:83–129",
         "evidence": "Run #66 https://github.com/smresponsibilities/androidmocks/actions/runs/48058099670, source cd8b5ce30ac4d870948906bf1046af45c41fd4c3, fast artifact 16166433677 (145 JVM tests, no failures/errors/skips; both lints clean), API26 artifact 16167673350 and API36 artifact 16167893555.",
-        "remaining": "Real-time preview and virtual export code, strict track HDR checks; output format changed branch ignores profile.",
+        "remaining": "Candidate implements output-format/per-buffer SDR guard; complete native evidence, true HEVC-backed export, mislabeled output, stall-independent parity and hardware remain open.",
         "disposition": "partial",
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
-        "nextAction": "Real-time preview and virtual export code, strict track HDR checks; output format changed branch ignores profile."
+        "nextAction": "Candidate implements output-format/per-buffer SDR guard; complete native evidence, true HEVC-backed export, mislabeled output, stall-independent parity and hardware remain open."
       },
       "releaseHardeningNext": {
         "state": "candidate-implemented",
@@ -4021,7 +4021,7 @@
         "B10-T01"
       ],
       "implementation": "Actual size/rate/alignment/profile; optional CodecDB only after artifact evidence.\n2026-12-06 parity refinement: 1080p30 H264 baseline; expose 60fps/2K/4K only after actual size/rate/crop and encoder test. HEVC alpha not assumed on Android.",
-      "verification": "No silent downgrade.\nAdditional acceptance: Probe and execute codec; unsupported capability hidden or explained; no silent downgrade.\nNative 47567675378 API36 direct surface 30-frame exact PTS pass, API26 configure failed before rendering. Legacy profile+level correction pending; independent decoded marker, physical and 1080p remain open.\nSlice 6C candidate: explicit output profiles, immutable plan and fail-closed pure job transitions, Android advertised AVC capability filter. Actual codec configuration/encode, snapshot media ownership, cancellation cleanup and transaction publication remain open.",
+      "verification": "No silent downgrade.\nAdditional acceptance: Probe and execute codec; unsupported capability hidden or explained; no silent downgrade.\nNative 47567675378 API36 direct surface 30-frame exact PTS pass, API26 configure failed before rendering. Legacy profile+level correction pending; independent decoded marker, physical and 1080p remain open.\nSlice 6C candidate: explicit output profiles, immutable plan and fail-closed pure job transitions, Android advertised AVC capability filter. Actual codec configuration/encode, snapshot media ownership, cancellation cleanup and transaction publication remain open.\n2026-12-08: candidate 9fdb0e370b2bb506c217c7db05c6f135b646e031 implements compressed-input and negotiated raw-decoder SDR validation; Run 67 (48066113464) fast build and API26 passed, API36 still running at audit. Do not infer still-photo P3/ICC/Ultra HDR completion or HEVC export/hardware acceptance.",
       "owner": "agent",
       "evidence": [
         "https://github.com/smresponsibilities/androidmocks/actions/runs/47567675378"
@@ -4469,7 +4469,7 @@
         "B01-T02"
       ],
       "implementation": "Targeted JNI keep rules, actual symbol availability, signed APK/AAB and split checks.",
-      "verification": "16K device, packaged permissions, release checksum.",
+      "verification": "16K device, packaged permissions, release checksum.\n2026-12-08 next gate: bundleRelease, SHA256-pinned Google bundletool 1.18.3 (official asset digest a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29), validate AAB, require PAGE_ALIGNMENT_16K, build default split APK set with ephemeral audit signature, check every APK with existing ELF/zipalign gate and compare all native payload hashes against bundle. Preserve artifacts/checksums. No actual 16KB device or production signing claim.",
       "owner": "agent",
       "evidence": [],
       "failure_policy": "Preserve exact head and logs; isolate actual failed gate; red-first regression; no blind retries or weakened checks; rollback bounded change; report blocked.",

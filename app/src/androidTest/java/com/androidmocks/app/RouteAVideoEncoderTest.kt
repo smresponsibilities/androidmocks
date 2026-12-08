@@ -55,6 +55,11 @@ class RouteAVideoEncoderTest {
         assertTrue(result.samples > 0)
         assertTrue(result.sampledPeakPssKiB > 0)
         assertTrue(result.encodeMillis >= 0)
+        assertTrue(result.publishCleanupMillis >= 0)
+        assertTrue(result.resources.contains("fd_class_delta="))
+        assertTrue(result.resources.contains("thermal_sampled_max="))
+        assertFalse(result.resources.contains("/data/"))
+        assertFalse(result.resources.contains("/dev/"))
         assertEquals(before, stages())
     }
 

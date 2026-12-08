@@ -153,13 +153,14 @@ internal object DeviceDiagnostics {
         val sampledPeakPssKiB: Int, val samples: Int,
         val fdBefore: Int?, val fdAfter: Int?,
         val thermalBefore: Int?, val thermalAfter: Int?,
-        val acceleration: CodecAcceleration, val galleryVerified: Boolean
+        val acceleration: CodecAcceleration, val galleryVerified: Boolean,
+        val resources: String, val publishCleanupMillis: Long
     ) {
         val millisPerFrame: Double get() = encodeMillis.toDouble() / frames
         fun report(): String = "frames=$frames, bytes=$bytes, encode_and_verify_ms=$encodeMillis, " +
             "ms_per_frame=$millisPerFrame, sampled_peak_pss_KiB=$sampledPeakPssKiB, samples=$samples, " +
             "fd_before=$fdBefore, fd_after=$fdAfter, thermal_before=$thermalBefore, " +
-            "thermal_after=$thermalAfter, acceleration=${acceleration.name}, gallery_verified=$galleryVerified"
+            "thermal_after=$thermalAfter, acceleration=${acceleration.name}, gallery_verified=$galleryVerified, publish_cleanup_ms=$publishCleanupMillis, $resources"
     }
 
     /** Production route with a synthetic scene. Hardware mode is explicitly
@@ -177,27 +178,32 @@ internal object DeviceDiagnostics {
         val plan = VideoExportPlan(Scene(device = device, motion = motion),
             VideoOutput(if (full) VideoQuality.FULL_HD else VideoQuality.HD, VideoFraming.PORTRAIT))
         check(plan.frameCount == if (full) 90L else 9L)
-        fun fd() = measure { collectFdClasses().values.sum() }
-        fun thermal() = measure { context.getSystemService(PowerManager::class.java)?.currentThermalStatus }
-        val fdBefore = fd()
-        val thermalBefore = thermal()
-        var peak = 0
-        var samples = 0
-        var lastSample = 0L
+        val trace = DiagnosticResourceTrace()
+        val traceStart = SystemClock.elapsedRealtime()
+        val before = resourceSample(context,traceStart)
+        trace.record(before)
+        var peak = before.pssKiB ?: 0
+        var samples = if(before.pssKiB != null) 1 else 0
+        var lastSample = SystemClock.elapsedRealtime()
+        var latest = before
+        // The encoder invokes progress on its producer/owner thread. No timer,
+        // background sampler, extra renderer or codec capability enumeration.
         fun sample(force: Boolean = false) {
             val now = SystemClock.elapsedRealtime()
             if (force || now - lastSample >= 250) {
-                val pss = measure { Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss }
-                if (pss != null) { peak = maxOf(peak, pss); samples++ }
-                lastSample = now
+                val observation = resourceSample(context,traceStart)
+                trace.record(observation)
+                latest = observation
+                observation.pssKiB?.let { peak = maxOf(peak,it); samples++ }
+                lastSample = SystemClock.elapsedRealtime()
             }
         }
-        sample(true)
         val start = SystemClock.elapsedRealtime()
         var elapsed: Long
         var frames: Long
         var bytes: Long
         var acceleration: CodecAcceleration
+        var publishCleanupMillis: Long
         RouteAVideoEncoder.encode(context, plan, null, cancelled = cancelled,
             progress = { sample() }).use { stage ->
             check(stage.report.frameCount == plan.frameCount)
@@ -208,6 +214,7 @@ internal object DeviceDiagnostics {
             acceleration = stage.codec.acceleration
             sample(true)
             if (cancelled()) throw java.io.InterruptedIOException("Diagnostic cancelled")
+            val publishStart = SystemClock.elapsedRealtime()
             val uri = GalleryVideoPublication.publish(context, stage.file, stage.report.identity,
                 "AndroidMocks-diagnostic-${java.util.UUID.randomUUID()}.mp4", cancelled)
             // Production publication reads back and verifies exact bytes before
@@ -219,10 +226,14 @@ internal object DeviceDiagnostics {
                     "Diagnostic video was published but could not be removed"
                 }
             }
+            check(PendingGalleryRows.pendingState(context.contentResolver, uri) == null)
+            publishCleanupMillis = SystemClock.elapsedRealtime() - publishStart
         }
-        sample(true)
-        return VideoSelfCheck(frames, bytes, elapsed, peak, samples, fdBefore, fd(),
-            thermalBefore, thermal(), acceleration, true)
+        sample(true) // Includes closed stage and retired native encoder.
+        return VideoSelfCheck(frames, bytes, elapsed, peak, samples,
+            before.fdClasses?.values?.sum(), latest.fdClasses?.values?.sum(),
+            before.thermalStatus, latest.thermalStatus, acceleration, true,
+            trace.report(), publishCleanupMillis)
     }
 
     /** Call off the UI thread; codec enumeration can query platform services. */

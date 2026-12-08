@@ -1245,3 +1245,12 @@ See [HANDOFF](HANDOFF.md) and the authoritative JSON ledger. API26/36 each passe
 ## Competitive parity refinement — 2026-12-06
 
 See [PoseKit parity audit](POSEKIT_PARITY.md) and authoritative JSON ledger. 33 existing tickets updated with concrete scope and acceptance gates; no new IDs, dependencies or automatic closures. Historical inventory/evidence retained. Prioritize timeline/encoder/media path before optional floor catcher and high-end polish. Combined native gate https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766: in progress at audit; no success claim. DOF candidate aa04028 is not certified. Physical and dependency gates unchanged.
+
+## Post-Wave 3 evidence checkpoint — 2026-12-08
+
+| Scope | Verified-done | Partial | Open | Blocked |
+| --- | ---: | ---: | ---: | ---: |
+| Principal | 2 | 38 | 8 | 2 |
+| Leaf | 4 | 60 | 26 | 2 |
+| All | 6 | 98 | 34 | 4 |
+Authoritative JSON includes a per-ticket postWave3Audit field. Historical tables above describe their original checkpoint; consult current JSON for status. See [independent audit](POST_WAVE_3_AUDIT.md). No new verified-done claims. No physical signoff.

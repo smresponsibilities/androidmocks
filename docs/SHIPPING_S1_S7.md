@@ -39,3 +39,7 @@ Exact revision 031ed88773e3e6a0a573b8ef1d0dd78ebbfe2399 passed [combined build a
 ## Approved product scope — ADR-0002
 
 API26–28 Still Studio only, API29+ Still and exact capability-gated Video Studio. See [ADR-0002](ADR-0002.md). Historical API26 portrait failures in runs 47659349732, 47693080684 and 47782651156 remain failed; not recertified. New acceptance requires legacy product rejection before staging for all six profiles, existing independent 320x320 diagnostic and all still/release smoke on API26, all five production video tests, recording and hero gates on API36. The provider predicate test is mandatory on API29+; no recovery journal certification yet. Physical signoff remains required. Candidate only until native evidence; no integration or release authorization.
+
+## Run 66 combined checkpoint
+
+Run #66 https://github.com/smresponsibilities/androidmocks/actions/runs/48058099670, source cd8b5ce30ac4d870948906bf1046af45c41fd4c3, fast artifact 16166433677 (145 JVM tests, no failures/errors/skips; both lints clean), API26 artifact 16167673350 and API36 artifact 16167893555. All three wave implementation batches pass automated gates. Not every acceptance criterion or hardware is certified; consult [audit](POST_WAVE_3_AUDIT.md) and [release blockers](RELEASE_BLOCKERS.md). Keep the eight-slice plan and all original IDs.

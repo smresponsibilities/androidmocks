@@ -1,0 +1,16 @@
+# Public release blockers
+
+Baseline cd8b5ce30ac4d870948906bf1046af45c41fd4c3, [Run 66](https://github.com/smresponsibilities/androidmocks/actions/runs/48058099670). No public release approval.
+
+| Priority | Blocker | Acceptance | Owner |
+| --- | --- | --- | --- |
+| P0 | Physical GPU/codec and resource behavior | Real Adreno/Mali or documented supported matrix; offline still/video, resource and crash evidence; FD finding adjudicated | Maintainer + engineering |
+| P0 | Dependency provenance | Complete selected runtime and build/test inventory, lock/provenance review and clean gates | Engineering |
+| P0 | Stable signing and package identity | Maintainer-controlled permanent key; verified install/upgrade; release identity decision | Maintainer + engineering |
+| P0 for Play | AAB/16KB splits | bundleRelease, bundletool split audit, actual 16KB device verification; current Play policy checked before submission | Engineering |
+| P0 for video scope | Negotiated codec/HDR, storage faults, actual hardware | Output format gate, real codec corpus, full disk and cancellation, physical encode | Engineering + maintainer |
+| P1 or P0 if offered | Batch stress | Ten images, cancel/rotate, exact counts, no pending rows or project mutation | Engineering |
+| P1 | Visual/accessibility | Settled screenshots, tablet framing, rear shading, font200 navigation/toggle and native picker proof | Engineering |
+| P1 for distribution | Legal/store metadata | License inventory/NOTICE, privacy URL and accurate data disclosures, current official channel rules | Engineering + maintainer |
+
+Do not infer Play or F-Droid acceptance from the pasted external report. Verify requirements on official sources for chosen channel; F-Droid feasibility must be checked rather than categorically asserted. No paid accounts or release publication without authorization.

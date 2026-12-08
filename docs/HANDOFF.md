@@ -291,3 +291,12 @@ B06 device preparation feea496 run47536893481 job145726224049 SUCCESS including 
 ## Fast-track shipping switch
 
 Use the [eight-slice shipping plan](STUDIO_SHIPPING_PLAN.md). Consolidate verified work onto feat/studio-integration and stop opening diagnostic branches. Existing formal gates remain; dependency full lock review and physical certification are not waived. Slice 1 implements launcher Studio, three high-LOD candidates, retained renderer and immutable camera/history; fast build and full emulator gate pending. Do not mark 142-ticket ledger done before evidence; update in batches at slice completion.
+
+## Run 66 audit handoff
+
+Production source cd8b5ce30ac4d870948906bf1046af45c41fd4c3, Run 48058099670 passed build/native both APIs and signed preview. Actual artifacts inspected. | Scope | Verified-done | Partial | Open | Blocked |
+| --- | ---: | ---: | ---: | ---: |
+| Principal | 2 | 38 | 8 | 2 |
+| Leaf | 4 | 60 | 26 | 2 |
+| All | 6 | 98 | 34 | 4 |
+Read [POST_WAVE_3_AUDIT](POST_WAVE_3_AUDIT.md), [release blockers](RELEASE_BLOCKERS.md), [physical plan](PHYSICAL_DEVICE_TEST_PLAN.md) and [user assistance](USER_ASSISTANCE_REQUIRED.md). API36 FD scalar 129→133; diagnostic returns zero intentionally. Do not certify zero leaks. Use one cohesive next batch, no repeated emulator pipe churn. Current audit branch is docs-only; no release tag or integration/main modification.

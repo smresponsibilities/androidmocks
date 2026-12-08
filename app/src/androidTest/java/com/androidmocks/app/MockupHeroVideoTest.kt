@@ -62,10 +62,15 @@ class MockupHeroVideoTest {
                 try { session.setScreen(screenPixels(bitmap,device,ScreenFit.CONTAIN)) }
                 finally { bitmap.recycle() }
                 val front=device.bound(device.homeRig().dolly(.72))
+                val rear=front.orbit(160.0,-8.0)
                 val poses=linkedMapOf("front" to front,
                     "middle" to front.orbit(12.0,-4.5).roll(-2.5),
                     "hero" to front.orbit(24.0,-9.0).roll(-5.0),
-                    "rear" to front.orbit(160.0,-8.0))
+                    "rear" to rear,
+                    "side" to front.orbit(90.0,0.0),
+                    "rear-straight" to front.orbit(180.0,0.0),
+                    "rear-edge" to rear,
+                    "rear-silver" to rear)
                 // Compare the same transparent export with/without the matte.
                 // Require exact clear corners and actual extra translucent pixels.
                 if(device==StudioDevice.PHONE) {
@@ -113,6 +118,10 @@ class MockupHeroVideoTest {
                 }
                 val hashes=mutableSetOf<String>()
                 for((label,rig) in poses) {
+                    // Same rear pose/background/exposure/source. Change one
+                    // variable per alternative; reset baseline on every shot.
+                    session.lighting(if(label=="rear-edge") StudioLighting.EDGE else StudioLighting.WARM)
+                    session.finish(if(label=="rear-silver") StudioFinish.SILVER else StudioFinish.TITANIUM)
                     val done=CountDownLatch(1)
                     var pixels:ByteBuffer?=null
                     session.captureStill(rig,size.width,size.height,size,false,rig) {
@@ -136,7 +145,7 @@ class MockupHeroVideoTest {
                             sample.getPixels(rgb,0,64,0,0,64,64)
                             val luma=rgb.map { (Color.red(it)*3+Color.green(it)*6+Color.blue(it))/10 }
                             assertTrue("Visible scene $device/$label",luma.max()-luma.min()>16)
-                            if(label!="rear") assertTrue("Visible imported screen $device/$label",
+                            if(label in setOf("front","middle","hero")) assertTrue("Visible imported screen $device/$label",
                                 rgb.count { Color.green(it)>Color.red(it)+12 && Color.green(it)>Color.blue(it)+8 }>12)
                         } finally { if(sample!==image) sample.recycle() }
                     } finally { image.recycle() }

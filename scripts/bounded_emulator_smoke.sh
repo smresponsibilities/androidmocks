@@ -561,7 +561,7 @@ if [[ "$api" -ge 29 ]]; then
     -e class com.androidmocks.app.MockupHeroVideoTest \
     com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$hero_dir/instrumentation.txt" || hero_rc=$?
   for name in shared-screen.png tablet-screen.png hero-fhd-portrait.mp4 front.png middle.png hero.png capture.txt \
-      shadow-on.png shadow-off.png shadow-on-low.png shadow-off-low.png phone-hero-glare-subtle.png phone-hero-glare-crisp.png {phone,slab,tablet}-{front,middle,hero,rear}-still.png; do
+      shadow-on.png shadow-off.png shadow-on-low.png shadow-off-low.png phone-hero-glare-subtle.png phone-hero-glare-crisp.png {phone,slab,tablet}-{front,middle,hero,rear,side,rear-straight,rear-edge,rear-silver}-still.png; do
     adb_cmd exec-out run-as com.androidmocks.app cat "cache/hero-video-evidence/$name" > "$hero_dir/$name" || true
   done
   adb_cmd logcat -b crash -d -v brief > "$hero_dir/crashes.txt"
@@ -594,6 +594,7 @@ for device in ("phone","slab","tablet"):
         hashes.add(hashlib.sha256(path.read_bytes()).hexdigest())
     assert len(hashes)==4,device
 PY
+  /usr/bin/python3 -m scripts.turntable_evidence "$hero_dir" | tee "$hero_dir/turntable-report.json"
 fi
 adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity --ez fixture_diagnostics true | tee "$out/after-instrumentation.txt"
 grep -q 'Status: ok' "$out/after-instrumentation.txt"

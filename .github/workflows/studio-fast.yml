@@ -8,7 +8,42 @@ concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  host-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify host tools
+        run: bash scripts/install_ci_host_packages.sh python3-pil ffmpeg
+      - name: Dry run complete host test suite before Android build
+        run: |
+          set -euo pipefail
+          python3 scripts/check_docs.py
+          /usr/bin/python3 -m unittest discover -s tests -v
+          /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
+      - name: Generate twice and audit simulated packaged assets
+        run: |
+          set -euo pipefail
+          python3 -m scripts.generate_generic_devices --high-only --output-dir "$RUNNER_TEMP/preflight-a"
+          python3 -m scripts.generate_generic_devices --high-only --output-dir "$RUNNER_TEMP/preflight-b"
+          diff -r "$RUNNER_TEMP/preflight-a" "$RUNNER_TEMP/preflight-b"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          with zipfile.ZipFile(root/"preflight-assets.zip","w") as z:
+              for file in sorted((root/"preflight-a").iterdir()):
+                  z.write(file,"assets/"+file.name)
+          PY
+          python3 -m scripts.check_studio_assets "$RUNNER_TEMP/preflight-assets.zip"
+      - name: Validate shell syntax before Android build
+        run: |
+          set -euo pipefail
+          for script in scripts/*.sh; do bash -n "$script"; done
   build:
+    needs: host-preflight
     outputs:
       artifact_id: ${{ steps.publish.outputs.artifact-id }}
       artifact_digest: ${{ steps.publish.outputs.artifact-digest }}

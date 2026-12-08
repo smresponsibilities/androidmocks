@@ -158,7 +158,7 @@ class GenericDeviceTest(unittest.TestCase):
                 glass=meshes[f"rear-lens-glass-{j}"]
                 rp=values(doc,binary,rim["attributes"]["POSITION"])
                 gp=values(doc,binary,glass["attributes"]["POSITION"])
-                self.assertAlmostEqual(min(z for _,_,z in gp)-min(z for _,_,z in rp),.00008,places=7)
+                self.assertAlmostEqual(min(z for _,_,z in gp)-min(z for _,_,z in rp),.000235,places=7)
                 # Center ray must miss every rim triangle: no cap can hide the glass.
                 cx=(min(x for x,_,_ in rp)+max(x for x,_,_ in rp))/2
                 cy=(min(y for _,y,_ in rp)+max(y for _,y,_ in rp))/2
@@ -191,6 +191,31 @@ class GenericDeviceTest(unittest.TestCase):
                     self.assertAlmostEqual(zz-z,.00020,places=7)
                 self.assertEqual(values(doc,binary,original["indices"]),values(doc,binary,glare["indices"]))
                 self.assertTrue(all(k==(0.,0.,1.) for k in values(doc,binary,glare["attributes"]["NORMAL"])))
+
+    def test_recess_and_optical_materials_at_every_lod(self):
+        for name,d in PRESETS.items():
+            for lod in (4,12,24):
+                with self.subTest(device=name,lod=lod):
+                    doc,binary=unpack(make_glb(d,lod))
+                    mats={m["name"]:m["pbrMetallicRoughness"] for m in doc["materials"]}
+                    self.assertEqual(.22,mats["enclosure"]["roughnessFactor"])
+                    self.assertEqual(.19,mats["machined-detail"]["roughnessFactor"])
+                    self.assertEqual(.065,mats["lens-glass"]["roughnessFactor"])
+                    self.assertEqual([.018,.028,.050,1],mats["lens-glass"]["baseColorFactor"])
+                    meshes={m["name"]:m["primitives"][0] for m in doc["meshes"]}
+                    for key,rim in meshes.items():
+                        if not key.startswith("rear-lens-rim-"):
+                            continue
+                        glass=meshes[key.replace("-rim-","-glass-")]
+                        rp=values(doc,binary,rim["attributes"]["POSITION"])
+                        gp=values(doc,binary,glass["attributes"]["POSITION"])
+                        recess=min(z for _,_,z in gp)-min(z for _,_,z in rp)
+                        self.assertAlmostEqual(.000235,recess,places=7)
+                        # The glass is still outside the backing, with positive
+                        # clearance from the rim's outward face; no buried lens.
+                        self.assertLess(min(z for _,_,z in gp),-d.thickness/2)
+                        self.assertGreater(recess,0)
+                        self.assertLess(recess,max(z for _,_,z in rp)-min(z for _,_,z in rp))
 
     def test_lod_monotonic(self):
         for d in PRESETS.values():

@@ -105,7 +105,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Actual SDK37 compile/target, Filament 1.81.1 and native matrix pass. Upstream exact-fix audit and physical certification not repeated."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B01-T01",
@@ -346,7 +347,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Seven native tests each API; no guarantee of presentation timing on all hardware."
-      }
+      },
+      "remainingGate": "PHYSICAL_HARDWARE_ONLY"
     },
     {
       "id": "B02-T04",
@@ -378,7 +380,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Demand scheduler and retained viewport tested; physical temporal/gesture behavior remains."
-      }
+      },
+      "remainingGate": "PHYSICAL_HARDWARE_ONLY"
     },
     {
       "id": "B02-T05",
@@ -442,7 +445,8 @@
         "physicalDeviceRequired": "yes",
         "userAssistance": "physical-device evidence required",
         "nextAction": "SDK37 build passed; FD diagnostic intentionally returns 0, not clearance. API36 +4; need measured attribution/physical threshold."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "EXTRA-T02",
@@ -471,7 +475,8 @@
         "physicalDeviceRequired": "yes",
         "userAssistance": "physical-device evidence required",
         "nextAction": "APK alignment verified by CI; AAB and installed splits/actual 16KB hardware not certified."
-      }
+      },
+      "remainingGate": "EMULATOR_PENDING"
     },
     {
       "id": "B03-T01",
@@ -502,7 +507,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Scoped picker, bounded private ingest and optional screen hit tap; native picker launch/denial/history journeys not comprehensive."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B03-T02",
@@ -532,7 +538,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Bounded photo import and live replacement covered; full EXIF/ICC/adversarial coverage not independently verified."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B03-T03",
@@ -563,7 +570,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Actual texture upload, mipmaps, fit and replacement tested; per-frame allocation cost and calibrated mapping remain."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B04-T01",
@@ -593,7 +601,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Offscreen still path with separate targets and native output; peak budget and physical checks remaining."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B04-T02",
@@ -624,7 +633,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "PNG conversion and native color probe pass; full alpha edge/resource corpus not certified."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B04-T03",
@@ -654,7 +664,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Gallery journal and two-image output pass, legacy SAF; real storage exhaustion, all formats and lifecycle not certified."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B05-T01",
@@ -690,7 +701,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "6 reducer and 9 scene JVM tests, drag/one undo journey; bounded history memory not fully audited."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B05-T02",
@@ -724,7 +736,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "7 camera tests, 6 presets, 2 hit tests; native pose and framing pass; full physical checks remain."
-      }
+      },
+      "remainingGate": "PHYSICAL_HARDWARE_ONLY"
     },
     {
       "id": "B05-T03",
@@ -755,7 +768,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "7 Studio plus font200 on both APIs; tab/mode stability tested; transition-overlap screenshot and font200 clipped toggle still need visual correction."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B06-T01",
@@ -789,7 +803,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Nine generated GLBs gate passed; original three devices visible; rear material looks flat, foldable deferred."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B06-T02",
@@ -819,7 +834,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Geometry and packaged asset checks passed; arbitrary external GLB parser/negative corpus not certified; third-party import deferred."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B07-T01",
@@ -849,7 +865,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Synthetic studio IBL and original asset path implemented; physical lighting/material quality and full rights audit remain."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B07-T02",
@@ -881,7 +898,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "3 shadow JVM tests plus native color and hero tests; upright transparent/opaque shadow quantitative proof not independently established."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B07-T03",
@@ -914,7 +932,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Focus, palette and gradients implemented; adaptive AA tiers, imported backdrop and measured DOF performance not certified."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T01",
@@ -953,7 +972,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Five native production tests; existing Route A selected for candidate; physical EGL/codec and minimal-copy route still need evidence."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T02",
@@ -984,7 +1004,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Rational timing unit tests and native recording export; independent full marker/PTS corpus and hardware not completely audited."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T03",
@@ -1012,7 +1033,8 @@
         "physicalDeviceRequired": "yes",
         "userAssistance": "physical-device evidence required",
         "nextAction": "Injected ENOSPC sub2s and pending row/cache checks passed; actual storage-full, codec/thermal device matrix remain."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B09-T01",
@@ -1040,7 +1062,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Metadata, sample order and hold-last VFR implementation, three native recording tests; seek/truncated/rotation corpus remains."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B09-T02",
@@ -1069,7 +1092,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "CPU YUV stride/crop and color path exists, not Stream/zero-copy. Full native nonaligned crop and external texture path unresolved."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B09-T03",
@@ -1098,7 +1122,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Trim/thumbnail/decoder retirement native test passed; output format changed branch ignores negotiated profile, no HEVC end-to-end export test; per-frame texture churn unprofiled."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B10-T01",
@@ -1129,7 +1154,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "10 timeline tests; camera interpolation and timing exist; focus track and complete acceptance not independently established."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B10-T02",
@@ -1162,7 +1188,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Timeline and playhead export implemented; full authoring/timecode accessibility and video parity need audit."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B11-T01",
@@ -1192,7 +1219,8 @@
         "physicalDeviceRequired": "yes",
         "userAssistance": "physical-device evidence required",
         "nextAction": "Capability checks tested, API26 still-only policy; physical codec matrix remaining."
-      }
+      },
+      "remainingGate": "PHYSICAL_HARDWARE_ONLY"
     },
     {
       "id": "B11-T02",
@@ -1220,7 +1248,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Frozen job, validation, Gallery recovery and cancellation paths; service/background lifetime, real faults and 10-item batch stress pending."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B12-T01",
@@ -1306,7 +1335,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Local durable projects and serialized saves implemented; process-death/physical storage and saved batch presets not fully certified."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B13-T02",
@@ -1334,7 +1364,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Schema/missing media behavior exists; migration and relink acceptance incomplete."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B13-T03",
@@ -1451,7 +1482,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Original demo and accessibility journeys; onboarding, reduced motion, localization and clipping not fully resolved."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B15-T02",
@@ -1480,7 +1512,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "maintainer-held signing key and distribution choice",
         "nextAction": "R8 test-signed launch twice on both APIs; sideload artifact 16166234985 uses one-off signing. Production key, AAB/splits and release export not certified."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B15-T03",
@@ -1545,7 +1578,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Native ROI and output captures; visual gaps and full golden/physical tolerances remain."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "QA-T02",
@@ -1570,7 +1604,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Partial synthetic adversarial corpus; real storage exhaustion, malformed provider/recording/archive corpus incomplete."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "QA-T03",
@@ -1597,7 +1632,8 @@
         "physicalDeviceRequired": "yes",
         "userAssistance": "physical-device evidence required",
         "nextAction": "Resource telemetry exists; hardware Perfetto/thermal and frame latency unavailable."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "SEC-T01",
@@ -1625,7 +1661,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Pinned actions and APK permission/alignment gates; full independent dependency acceptance unresolved."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "SEC-T02",
@@ -1675,7 +1712,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Preview signed and checks passed; public release signoff and production distribution not approved."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B01-T01-S01",
@@ -1859,7 +1897,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Seven native tests each API; no guarantee of presentation timing on all hardware."
-      }
+      },
+      "remainingGate": "PHYSICAL_HARDWARE_ONLY"
     },
     {
       "id": "B02-T04-S01",
@@ -2070,7 +2109,8 @@
         "physicalDeviceRequired": "yes",
         "userAssistance": "physical-device evidence required",
         "nextAction": "Both stress journeys passed. API36 scalar FD 129→133, fitted +4, threshold 2; API26 50→50, EGL/GL/GFX unavailable. Physical Adreno/Mali pending."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B02-T05-S02",
@@ -2206,7 +2246,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Scoped picker implemented; actual C1 picker launch not tested by the two hit-test JVM methods."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B03-T01-S02",
@@ -2233,7 +2274,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "ProjectStore importPhotoStream stages bounded private input and owns lease; provider-failure corpus open."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B03-T01-S03",
@@ -2287,7 +2329,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Photo import bounded decode present; total peak memory not measured."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B03-T02-S02",
@@ -2429,7 +2472,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Live fit/replacement journey passed; keep full numeric acceptance open."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B03-T03-S03",
@@ -2456,7 +2500,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Texture replacement flushes and retires old material/texture; repeated video churn unresolved."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B03-T03-S04",
@@ -2510,7 +2555,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Native offscreen output evidence exists; physical parity pending."
-      }
+      },
+      "remainingGate": "PHYSICAL_HARDWARE_ONLY"
     },
     {
       "id": "B04-T01-S02",
@@ -2537,7 +2583,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Shared crop math and unchanged viewport assertions exist; physical aspect parity pending."
-      }
+      },
+      "remainingGate": "PHYSICAL_HARDWARE_ONLY"
     },
     {
       "id": "B04-T01-S03",
@@ -2591,7 +2638,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Readback callback gate exists; full native lifetime faults not reviewed."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B04-T02-S02",
@@ -2618,7 +2666,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "StillPixelsTest 3 methods passed; actual transparent PNG and color probe evidence."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B04-T02-S03",
@@ -2647,7 +2696,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "PNG conversion and native color probe pass; full alpha edge/resource corpus not certified."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B04-T03-S01",
@@ -2701,7 +2751,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Gallery journal native two tests passed; legacy document path remains non-atomic."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B04-T03-S03",
@@ -2728,7 +2779,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Injected faults and simulated journal recovery; actual full-disk/process death absent."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B05-T01-S01",
@@ -2762,7 +2814,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "SceneTest 9/9; immutable model exists."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B05-T01-S02",
@@ -2796,7 +2849,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "EditorStateTest 6/6 and drag/undo instrumentation; complete memory/cancel matrix pending."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B05-T02-S01",
@@ -2828,7 +2882,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "CameraRigTest 7/7; quaternion projection implemented."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B05-T02-S02",
@@ -2860,7 +2915,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "CameraRigTest and StudioCropTest passed; extreme native layouts remaining."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B05-T02-S03",
@@ -2892,7 +2948,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "CameraRigTest 7/7; all original property gate details not re-read."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B05-T03-S01",
@@ -2920,7 +2977,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "ScreenImportTap and gesture handling present; native actual picker and history rejection pending."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B05-T03-S02",
@@ -2949,7 +3007,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "7 Studio plus font200 on both APIs; tab/mode stability tested; transition-overlap screenshot and font200 clipped toggle still need visual correction."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B06-T01-S01",
@@ -2981,7 +3040,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Nine generated GLB gate passed; geometry implementation evident."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B06-T01-S02",
@@ -3013,7 +3073,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Original screen/material slots implemented; physical depth precision pending."
-      }
+      },
+      "remainingGate": "PHYSICAL_HARDWARE_ONLY"
     },
     {
       "id": "B06-T01-S03",
@@ -3067,7 +3128,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "B06 gate and actual native hero/rear images inspected."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B06-T02-S01",
@@ -3177,7 +3239,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Synthetic studio IBL and original asset path implemented; physical lighting/material quality and full rights audit remain."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B07-T01-S03",
@@ -3204,7 +3267,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Finish swatches and native render visible; materials need visual/physical improvement."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B07-T02-S01",
@@ -3235,7 +3299,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "3 shadow JVM tests plus native color and hero tests; upright transparent/opaque shadow quantitative proof not independently established."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B07-T02-S02",
@@ -3262,7 +3327,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Native color probe passed; calibrated full range/corpus remains."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B07-T03-S01",
@@ -3293,7 +3359,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Focus, palette and gradients implemented; adaptive AA tiers, imported backdrop and measured DOF performance not certified."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B07-T03-S02",
@@ -3350,7 +3417,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Focus, palette and gradients implemented; adaptive AA tiers, imported backdrop and measured DOF performance not certified."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T01-S01",
@@ -3378,7 +3446,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Five native production tests; existing Route A selected for candidate; physical EGL/codec and minimal-copy route still need evidence."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T01-S02",
@@ -3408,7 +3477,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Five native production tests; existing Route A selected for candidate; physical EGL/codec and minimal-copy route still need evidence."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T01-S03",
@@ -3438,7 +3508,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Five native production tests; existing Route A selected for candidate; physical EGL/codec and minimal-copy route still need evidence."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T01-S04",
@@ -3519,7 +3590,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Rational timing unit tests and native recording export; independent full marker/PTS corpus and hardware not completely audited."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T02-S02",
@@ -3548,7 +3620,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Rational timing unit tests and native recording export; independent full marker/PTS corpus and hardware not completely audited."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T02-S03",
@@ -3577,7 +3650,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Rational timing unit tests and native recording export; independent full marker/PTS corpus and hardware not completely audited."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T03-S01",
@@ -3604,7 +3678,8 @@
         "physicalDeviceRequired": "yes",
         "userAssistance": "physical-device evidence required",
         "nextAction": "Injected mux fault and native cancellation pass; actual full storage and teardown faults outstanding."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B08-T03-S02",
@@ -3658,7 +3733,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "RecordingImport/Timeline decode order tests and actual fixture; negotiated output format gap remains."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B09-T01-S02",
@@ -3685,7 +3761,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Hold-last selection present; seek/generation corpus not certified."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B09-T01-S03",
@@ -3712,7 +3789,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Synthetic VFR fixtures pass; real-world rotations/truncated samples pending."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B09-T02-S01",
@@ -3767,7 +3845,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "CPU transform and fit path exists; exactly-once native edge/crop validation incomplete."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B09-T02-S03",
@@ -3794,7 +3873,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "YuvPlaneCopyTest 2/2; fixture 1080x1920 does not establish all nonaligned crop cases."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B09-T03-S01",
@@ -3828,7 +3908,8 @@
         "action": "Review target compile, lint, existing native SDR decode and new adversarial raw-format assertions; do not promote before full acceptance.",
         "baseline": "cd8b5ce30ac4d870948906bf1046af45c41fd4c3",
         "evidence": "RecordingDecoder.kt ignores INFO_OUTPUT_FORMAT_CHANGED; track admission alone insufficient."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B09-T03-S02",
@@ -3855,7 +3936,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Six bounded thumbnails and trimmed preview test; UI performance/precision not fully tested."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B10-T01-S01",
@@ -3885,7 +3967,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "10 timeline tests; camera interpolation and timing exist; focus track and complete acceptance not independently established."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B10-T01-S02",
@@ -3915,7 +3998,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "10 timeline tests; camera interpolation and timing exist; focus track and complete acceptance not independently established."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B10-T01-S03",
@@ -3945,7 +4029,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "10 timeline tests; camera interpolation and timing exist; focus track and complete acceptance not independently established."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B10-T02-S01",
@@ -3977,7 +4062,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Timeline and playhead export implemented; full authoring/timecode accessibility and video parity need audit."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B10-T02-S02",
@@ -4007,7 +4093,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Timeline and playhead export implemented; full authoring/timecode accessibility and video parity need audit."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B11-T01-S01",
@@ -4044,7 +4131,8 @@
         "action": "Review target compile, lint, existing native SDR decode and new adversarial raw-format assertions; do not promote before full acceptance.",
         "baseline": "cd8b5ce30ac4d870948906bf1046af45c41fd4c3",
         "evidence": "RecordingDecoder.kt ignores INFO_OUTPUT_FORMAT_CHANGED; track admission alone insufficient."
-      }
+      },
+      "remainingGate": "PHYSICAL_HARDWARE_ONLY"
     },
     {
       "id": "B11-T01-S02",
@@ -4071,7 +4159,8 @@
         "physicalDeviceRequired": "yes",
         "userAssistance": "physical-device evidence required",
         "nextAction": "Native encoder probe passed on both; physical matrix remains."
-      }
+      },
+      "remainingGate": "PHYSICAL_HARDWARE_ONLY"
     },
     {
       "id": "B11-T02-S01",
@@ -4098,7 +4187,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Frozen job, validation, Gallery recovery and cancellation paths; service/background lifetime, real faults and 10-item batch stress pending."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B11-T02-S02",
@@ -4125,7 +4215,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Frozen job, validation, Gallery recovery and cancellation paths; service/background lifetime, real faults and 10-item batch stress pending."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B11-T02-S03",
@@ -4152,7 +4243,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Native production cancellation, injected ENOSPC and two-image batch pass; real 10-image/rotation/full-disk/process kill pending."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B12-T01-S01",
@@ -4262,7 +4354,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "ProjectStore index and local list/open behavior; no claim of Room implementation."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B13-T01-S02",
@@ -4289,7 +4382,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "ProjectStorage/SaveQueue tests passed; physical atomic filesystem and process kill pending."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B13-T02-S01",
@@ -4316,7 +4410,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Schema/missing media code exists; full migration/relink matrix not independently checked."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B13-T03-S01",
@@ -4456,7 +4551,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Original demo visible; 200% font toggle clipped, reduced motion/localization pending."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B15-T02-S01",
@@ -4484,7 +4580,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "maintainer-held signing key and distribution choice",
         "nextAction": "Minified APK and one-off preview signing passed; permanent key, AAB and splits pending."
-      }
+      },
+      "remainingGate": "EMULATOR_PENDING"
     },
     {
       "id": "B15-T02-S02",
@@ -4511,7 +4608,8 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "maintainer-held signing key and distribution choice",
         "nextAction": "Minified launch twice on both APIs; actual release export not established."
-      }
+      },
+      "remainingGate": "CODE_REQUIRED"
     },
     {
       "id": "B15-T03-S01",
@@ -4745,5 +4843,33 @@
       }
     },
     "scope": "Conservative first-pass reconciliation across all 142 IDs; original acceptance, dependencies, history and evidence retained. Partial promotions only; no new verified-done claims. Deferred is an audit disposition, not a replacement canonical status. Completion verified-done/142 is ledger closure, not a feature or release readiness estimate."
+  },
+  "remainingGateCheckpoint": {
+    "sourceCommit": "a4e44e559537031d093069d6f29f82fd6d2dfd3e",
+    "scope": "Conservative first actionable gate for partial tickets, not status or release-scope change. CODE_REQUIRED includes missing automated test coverage and unresolved engineering evidence; no unverified ticket moves to hardware-only by default. Dependencies and original acceptance still apply. EMULATOR_PENDING includes automated packaging CI, not only emulator execution. Later physical or signing gates remain even when an earlier gate is listed.",
+    "counts": {
+      "CODE_REQUIRED": 86,
+      "EMULATOR_PENDING": 2,
+      "PHYSICAL_HARDWARE_ONLY": 10,
+      "USER_DECISION_ONLY": 0
+    },
+    "codeCandidateRun": "48071451014",
+    "physicalHardwareOnlyIds": [
+      "B02-T03",
+      "B02-T04",
+      "B02-T03-S01",
+      "B05-T02",
+      "B04-T01-S01",
+      "B04-T01-S02",
+      "B06-T01-S02",
+      "B11-T01",
+      "B11-T01-S01",
+      "B11-T01-S02"
+    ],
+    "emulatorPendingIds": [
+      "EXTRA-T02",
+      "B15-T02-S01"
+    ],
+    "userDecisionOnlyIds": []
   }
 }

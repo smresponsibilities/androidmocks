@@ -208,7 +208,7 @@
     <string name="recording_thumbnail">Trim start at %1$s seconds</string>
     <string name="tap_screen_import">Tap screen to import</string>
     <string name="batch_still_export">Batch still export (up to 10)</string>
-    <string name="batch_still_progress">%1$d of %2$d saved to Gallery</string>
+    <string name="batch_still_progress">Saved: %1$d / %2$d</string>
     <string name="aspect_fit_short">Fit</string>
     <string name="batch_still_limit">Select no more than 10 images.</string>
     <string name="batch_still_stale_picker">The original project or preview is no longer ready. Open the image picker again.</string>

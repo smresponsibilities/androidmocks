@@ -68,10 +68,35 @@ class MainActivity : ComponentActivity() {
     private var projectsOpen by mutableStateOf(false)
     private var diagnosticsOpen by mutableStateOf(false)
     private var diagnosticsSnapshot by mutableStateOf<DeviceDiagnostics.Snapshot?>(null)
+    private var diagnosticsCheckRunning by mutableStateOf(false)
+    private var diagnosticsCheckResult by mutableStateOf<DeviceDiagnostics.PngSelfCheck?>(null)
+    private var diagnosticsCheckFailed by mutableStateOf(false)
+
+    private fun runDiagnosticsCheck() {
+        if (!diagnosticsOpen || diagnosticsCheckRunning) return
+        diagnosticsCheckRunning = true
+        diagnosticsCheckResult = null
+        diagnosticsCheckFailed = false
+        photoWorker.execute {
+            val result = try { DeviceDiagnostics.checkSyntheticPngs() }
+                catch (_: Exception) { null }
+            runOnUiThread {
+                if (!isDestroyed) {
+                    diagnosticsCheckResult = result
+                    diagnosticsCheckFailed = result == null
+                    diagnosticsCheckRunning = false
+                }
+            }
+        }
+    }
 
     private fun openDiagnostics() {
         projectsOpen = false
         diagnosticsSnapshot = null
+        if (!diagnosticsCheckRunning) {
+            diagnosticsCheckResult = null
+            diagnosticsCheckFailed = false
+        }
         diagnosticsOpen = true
         photoWorker.execute {
             val snapshot = DeviceDiagnostics.collect(applicationContext)
@@ -106,6 +131,17 @@ class MainActivity : ComponentActivity() {
                         Text(stringResource(R.string.diagnostics_thermal, number(snapshot.thermalStatus)))
                         Text(stringResource(R.string.diagnostics_codec,
                             number(snapshot.advertisedAvcProfiles), snapshot.totalAvcProfiles))
+                        HorizontalDivider()
+                        Text(stringResource(R.string.diagnostics_png_scope))
+                        OutlinedButton(onClick = ::runDiagnosticsCheck, enabled = !diagnosticsCheckRunning,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.diagnostics_png_run))
+                        }
+                        if (diagnosticsCheckRunning) CircularProgressIndicator()
+                        if (diagnosticsCheckFailed) Text(stringResource(R.string.diagnostics_png_failed))
+                        diagnosticsCheckResult?.let { result ->
+                            Text(stringResource(R.string.diagnostics_png_result, result.verified, result.total))
+                        }
                     }
                 }
             },

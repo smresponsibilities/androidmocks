@@ -1,6 +1,10 @@
 package com.androidmocks.app
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import com.androidmocks.model.StillSize
+import java.nio.ByteBuffer
 import android.os.Build
 import android.os.Debug
 import android.os.PowerManager
@@ -27,6 +31,40 @@ internal object DeviceDiagnostics {
 
     private inline fun <T> measure(block: () -> T): T? =
         try { block() } catch (_: Exception) { null }
+
+    data class PngSelfCheck(val verified: Int, val total: Int)
+
+    /** Exercise the production still pixel conversion and PNG codec using only
+     * tiny generated buffers. No user project, storage, GPU or Gallery access.
+     * This is not the native render/batch publication test.
+     */
+    fun checkSyntheticPngs(): PngSelfCheck {
+        val size = StillSize(64, 32)
+        var verified = 0
+        repeat(10) { index ->
+            val red = 32 + index * 20
+            val rgba = ByteBuffer.allocate(size.byteCount)
+            repeat(size.height) {
+                repeat(size.width) { x ->
+                    if (x < size.width / 2) {
+                        rgba.put(0).put(0).put(0).put(0)
+                    } else {
+                        rgba.put(red.toByte()).put(90).put(40).put(255.toByte())
+                    }
+                }
+            }
+            rgba.flip()
+            val encoded = StillPng.encode(size, rgba)
+            val image = requireNotNull(BitmapFactory.decodeByteArray(encoded, 0, encoded.size))
+            try {
+                check(image.width == size.width && image.height == size.height)
+                check(Color.alpha(image.getPixel(8, 16)) == 0)
+                check(image.getPixel(48, 16) == Color.rgb(red, 90, 40))
+                verified++
+            } finally { image.recycle() }
+        }
+        return PngSelfCheck(verified, 10)
+    }
 
     /** Call off the UI thread; codec enumeration can query platform services. */
     fun collect(context: Context): Snapshot {

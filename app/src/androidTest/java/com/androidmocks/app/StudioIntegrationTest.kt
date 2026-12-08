@@ -73,6 +73,8 @@ class StudioIntegrationTest {
 
     @Test fun boundedPhotoDecodeFitAndLiveReplacement() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val selfCheck = DeviceDiagnostics.checkSyntheticPngs()
+        assertEquals(DeviceDiagnostics.PngSelfCheck(10, 10), selfCheck)
         val diagnostics = DeviceDiagnostics.collect(context)
         assertEquals(android.os.Build.VERSION.SDK_INT, diagnostics.sdk)
         assertTrue("Runtime memory page size unavailable", (diagnostics.pageBytes ?: 0L) > 0L)

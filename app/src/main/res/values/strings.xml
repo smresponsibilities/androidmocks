@@ -226,4 +226,8 @@
     <string name="diagnostics_storage">Available app-volume storage (MiB): %1$s</string>
     <string name="diagnostics_thermal">Android thermal status code: %1$s</string>
     <string name="diagnostics_codec">Advertised AVC output profiles: %1$s / %2$d</string>
+    <string name="diagnostics_png_scope">Synthetic PNG check: verifies pixel conversion, transparency and decoded colors across ten generated images. Does not test GPU rendering, Gallery publication or video.</string>
+    <string name="diagnostics_png_run">Run PNG self-check</string>
+    <string name="diagnostics_png_failed">PNG self-check failed.</string>
+    <string name="diagnostics_png_result">PNG self-check: %1$d / %2$d verified.</string>
 </resources>

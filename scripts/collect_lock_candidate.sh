@@ -23,7 +23,7 @@ for file in gradle/verification-metadata.xml buildscript-gradle.lockfile app/gra
   install -D -m 0644 "$file" "$out/$file"
 done
 ./gradlew "${args[@]}" "-Dandroidmocks.utp.output=$out/replayed-graphs.json" \
-  --dependency-verification strict "${tasks[@]}" 2>&1 | tee "$out/replay.log"
+  --dependency-verification strict --rerun-tasks --no-build-cache "${tasks[@]}" 2>&1 | tee "$out/replay.log"
 cmp "$out/generated-graphs.json" "$out/replayed-graphs.json"
 for file in gradle/verification-metadata.xml buildscript-gradle.lockfile app/gradle.lockfile core-model/gradle.lockfile; do
   cmp "$file" "$out/$file"

@@ -57,6 +57,7 @@ jobs:
           python3 scripts/check_backup_policy.py
           python3 -m unittest discover -s tests -p test_release_audit.py -v
           python3 -m unittest discover -s tests -p test_extract_studio_build.py -v
+          python3 -m unittest discover -s tests -p test_lock_candidate_replay.py -v
       - name: Build and unit test
         id: compile
         run: ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :core-model:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest

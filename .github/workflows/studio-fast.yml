@@ -116,6 +116,29 @@ jobs:
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-debug.txt
           python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ZIPALIGN" | tee evidence/16kb-release.txt
+      - name: Verify actual release AAB and generated APK splits
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 -m unittest discover -s tests -p test_bundle_splits.py -v
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:bundleRelease
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          test -s "$AAB"
+          jar="$RUNNER_TEMP/bundletool-all-1.18.3.jar"
+          curl --fail --location --retry 3 --connect-timeout 20 --max-time 180 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$jar"
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$jar" | sha256sum -c - | tee evidence/bundletool-sha256.txt
+          java -jar "$jar" validate --bundle="$AAB" | tee evidence/bundle-validate.txt
+          java -jar "$jar" dump config --bundle="$AAB" | tee evidence/bundle-config.txt
+          grep -Eq 'alignment:[[:space:]]*PAGE_ALIGNMENT_16K' evidence/bundle-config.txt
+          keydir="$(mktemp -d)"
+          trap 'rm -rf -- "$keydir"' EXIT
+          pass="$(openssl rand -hex 24)"
+          echo "::add-mask::$pass"
+          keytool -genkeypair -keystore "$keydir/audit.p12" -storetype PKCS12 -storepass "$pass" -keypass "$pass" -alias audit -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=AndroidMocks Bundle Audit Only"
+          java -jar "$jar" build-apks --bundle="$AAB" --output=evidence/release-audit.apks --ks="$keydir/audit.p12" --ks-key-alias=audit --ks-pass="pass:$pass" --key-pass="pass:$pass"
+          python3 -m scripts.check_bundle_splits "$AAB" evidence/release-audit.apks app/build/outputs/apk/release/app-release-unsigned.apk --zipalign "$ANDROID_HOME/build-tools/36.0.0/zipalign" | tee evidence/bundle-split-alignment.txt
+          sha256sum "$AAB" evidence/release-audit.apks > evidence/bundle-SHA256SUMS
+          sha256sum -c evidence/bundle-SHA256SUMS
       - name: Record selected Filament runtime dependencies
         if: always() && steps.compile.outcome == 'success'
         run: |
@@ -155,6 +178,7 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             app/build/outputs/apk/release/app-release-unsigned.apk
+            app/build/outputs/bundle/release/app-release.aab
             core-model/build/test-results/test/
             app/build/test-results/testDebugUnitTest/
           if-no-files-found: error

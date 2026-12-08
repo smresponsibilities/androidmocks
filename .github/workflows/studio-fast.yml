@@ -108,7 +108,7 @@ jobs:
           RELEASE=app/build/outputs/apk/release/app-release-unsigned.apk
           python3 scripts/verify_packaged_fixture.py "$RELEASE" | tee evidence/fixture-release.txt
           python3 -m scripts.check_studio_assets "$RELEASE"
-          python3 -m scripts.audit_asset_provenance "$RELEASE" --manifest assets/licenses/manifest.json | tee evidence/release-asset-provenance.json
+          python3 -m scripts.audit_asset_provenance "$RELEASE" --manifest config/release-asset-provenance.json | tee evidence/release-asset-provenance.json
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$RELEASE" | tee evidence/permissions-release.txt
           python3 scripts/check_release_permissions.py evidence/permissions-release.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$RELEASE" AndroidManifest.xml | tee evidence/manifest-release.txt

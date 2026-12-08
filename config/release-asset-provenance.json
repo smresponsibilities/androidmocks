@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "scope": "Release APK assets inventory observed in Run 68; actual digests emitted by audit_asset_provenance.py. No approval inferred.",
+  "assets": [
+    {
+      "path": "assets/fixture.glb",
+      "source": "scripts/generate_render_fixture.py",
+      "creator": "AndroidMocks contributors (repository source record)",
+      "license": "Apache-2.0 proposed for original generated output; rights confirmation pending",
+      "redistribution": "review-pending",
+      "attribution": "Generated locally by AndroidMocks; no external asset input identified in generator"
+    },
+    {
+      "path": "assets/phone-high.glb",
+      "source": "scripts/generate_generic_devices.py",
+      "creator": "AndroidMocks contributors (repository source record)",
+      "license": "Apache-2.0 proposed for original generated output; rights confirmation pending",
+      "redistribution": "review-pending",
+      "attribution": "Generated locally by AndroidMocks; no external asset input identified in generator"
+    },
+    {
+      "path": "assets/tablet-high.glb",
+      "source": "scripts/generate_generic_devices.py",
+      "creator": "AndroidMocks contributors (repository source record)",
+      "license": "Apache-2.0 proposed for original generated output; rights confirmation pending",
+      "redistribution": "review-pending",
+      "attribution": "Generated locally by AndroidMocks; no external asset input identified in generator"
+    },
+    {
+      "path": "assets/slab-high.glb",
+      "source": "scripts/generate_generic_devices.py",
+      "creator": "AndroidMocks contributors (repository source record)",
+      "license": "Apache-2.0 proposed for original generated output; rights confirmation pending",
+      "redistribution": "review-pending",
+      "attribution": "Generated locally by AndroidMocks; no external asset input identified in generator"
+    },
+    {
+      "path": "assets/manifest.json",
+      "source": "scripts/generate_generic_devices.py",
+      "creator": "AndroidMocks contributors (repository source record)",
+      "license": "Apache-2.0 proposed for original generated output; rights confirmation pending",
+      "redistribution": "review-pending",
+      "attribution": "Generated locally by AndroidMocks; no external asset input identified in generator"
+    },
+    {
+      "path": "assets/studio-reflections.amibl",
+      "source": "scripts/generate_studio_probe.py",
+      "creator": "AndroidMocks contributors (repository source record)",
+      "license": "Apache-2.0 proposed for original generated output; rights confirmation pending",
+      "redistribution": "review-pending",
+      "attribution": "Generated locally by AndroidMocks; no external asset input identified in generator"
+    },
+    {
+      "path": "assets/dexopt/baseline.prof",
+      "source": "app/build.gradle.kts",
+      "creator": "AGP/dependency build output; contributor inventory pending",
+      "license": "dependency-specific review pending",
+      "redistribution": "review-pending",
+      "attribution": "Build configuration anchor only, not complete upstream profile provenance"
+    },
+    {
+      "path": "assets/dexopt/baseline.profm",
+      "source": "app/build.gradle.kts",
+      "creator": "AGP/dependency build output; contributor inventory pending",
+      "license": "dependency-specific review pending",
+      "redistribution": "review-pending",
+      "attribution": "Build configuration anchor only, not complete upstream profile provenance"
+    }
+  ],
+  "runtimeAndResources": [
+    {
+      "source": "app/src/main/java/com/androidmocks/app/FieldNotesDemo.kt",
+      "description": "Original Canvas-generated demo including tablet variant; platform sans-serif, no bundled bitmap or font",
+      "redistribution": "review-pending"
+    },
+    {
+      "source": "app/src/main/res/drawable/ic_androidmocks.xml",
+      "description": "Repository vector launcher icon; compiled resource, not assets/ entry",
+      "redistribution": "review-pending"
+    }
+  ]
+}

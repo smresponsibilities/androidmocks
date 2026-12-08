@@ -25,8 +25,8 @@ import java.util.concurrent.TimeUnit
 @RequiresApi(29)
 internal object HardwareStillDiagnostics {
     data class Report(val transparent: Boolean, val playRgb: Boolean,
-        val batchVerified: Int, val elapsedMs: Long) {
-        fun report() = "transparent=$transparent, play_rgb24=$playRgb, batch=$batchVerified, elapsed_ms=$elapsedMs"
+        val batchVerified: Int, val elapsedMs: Long, val resources: String) {
+        fun report() = "transparent=$transparent, play_rgb24=$playRgb, batch=$batchVerified, elapsed_ms=$elapsedMs, $resources"
     }
 
     fun run(context: Context, cancelled: () -> Boolean, batchCount: Int = 10): Report {
@@ -36,6 +36,9 @@ internal object HardwareStillDiagnostics {
         }
         active()
         val start = SystemClock.elapsedRealtime()
+        val resources = DiagnosticResourceTrace()
+        fun sample() { resources.record(DeviceDiagnostics.resourceSample(context,start)) }
+        sample()
         val device = StudioDevice.PHONE
         val rig = device.bound(device.homeRig().dolly(.72))
         Filament.init()
@@ -114,18 +117,20 @@ internal object HardwareStillDiagnostics {
                 try { check(PendingGalleryRows.pendingState(resolver, uri) == 0) }
                 finally { check(resolver.delete(uri, null, null) == 1) { "Diagnostic PNG cleanup failed" } }
                 check(PendingGalleryRows.pendingState(resolver, uri) == null)
+                sample()
             }
             capture(Color.RED, StillSize(640, 640), true, false)
             capture(Color.GREEN, StillSize(1080, 1920), false, true)
             repeat(batchCount) { index ->
                 capture(if (index % 2 == 0) Color.RED else Color.GREEN, StillSize(640, 640), false, false)
             }
-            return Report(true, true, batchCount, SystemClock.elapsedRealtime() - start)
         } catch (failure: Throwable) {
             unsafe = failure is NativeCleanupFailure || (failure is Error && failure !is AssertionError)
             throw failure
         } finally {
             if (!unsafe) session.close()
         }
+        sample() // Only after the native session has fully retired.
+        return Report(true, true, batchCount, SystemClock.elapsedRealtime() - start, resources.report())
     }
 }

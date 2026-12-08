@@ -103,6 +103,17 @@ internal object DeviceDiagnostics {
     private inline fun <T> measure(block: () -> T): T? =
         try { block() } catch (_: Exception) { null }
 
+    /** Lightweight snapshot on the diagnostic worker, not a capability rescan. */
+    @RequiresApi(29)
+    fun resourceSample(context: Context, startMs: Long): DiagnosticResourceSample =
+        DiagnosticResourceSample(
+            elapsedMs = SystemClock.elapsedRealtime() - startMs,
+            pssKiB = measure { Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss.takeIf { it >= 0 } },
+            nativeHeapBytes = measure { Debug.getNativeHeapAllocatedSize().takeIf { it >= 0 } },
+            fdClasses = measure { collectFdClasses() },
+            thermalStatus = measure { context.getSystemService(PowerManager::class.java)?.currentThermalStatus }
+        )
+
     data class PngSelfCheck(val verified: Int, val total: Int)
 
     /** Exercise the production still pixel conversion and PNG codec using only

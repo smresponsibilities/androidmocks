@@ -631,9 +631,16 @@ if [[ "$api" -ge 29 ]]; then
   release_gallery="$release_dir/gallery"
   mkdir -p "$release_gallery"
   release_dump() {
-    adb_cmd shell rm -f /sdcard/mocks-release-action.xml
-    adb_cmd shell uiautomator dump /sdcard/mocks-release-action.xml >/dev/null
-    adb_cmd shell cat /sdcard/mocks-release-action.xml > "$release_gallery/window.xml"
+    for retry in {1..4}; do
+      adb_cmd shell rm -f /sdcard/mocks-release-action.xml
+      if adb_cmd shell uiautomator dump /sdcard/mocks-release-action.xml >/dev/null &&
+         adb_cmd shell cat /sdcard/mocks-release-action.xml > "$release_gallery/window.xml" &&
+         grep -q '<hierarchy' "$release_gallery/window.xml"; then
+        return 0
+      fi
+      sleep 1
+    done
+    return 1
   }
   release_tap() {
     local label="$1" xy
@@ -643,7 +650,8 @@ if [[ "$api" -ge 29 ]]; then
     adb_cmd shell input tap "$x" "$y"
   }
   release_files() {
-    adb_cmd shell 'if [ -d /sdcard/Pictures/AndroidMocks ]; then ls -1 /sdcard/Pictures/AndroidMocks; fi' | tr -d '\r' | awk '/^AndroidMocks-[0-9]+\.png$/' | sort -u
+    adb_cmd shell 'if [ -d /sdcard/Pictures/AndroidMocks ]; then ls -1 /sdcard/Pictures/AndroidMocks; fi' | tr -d '\r' > "$release_gallery/raw-files.txt"
+    /usr/bin/python3 scripts/fixture_smoke.py release_names "$release_gallery/raw-files.txt"
   }
   release_files > "$release_gallery/before.txt"
   release_dump
@@ -673,10 +681,13 @@ if [[ "$api" -ge 29 ]]; then
     sleep 1
   done
   [[ "$found" == 1 ]]
+  cp "$release_gallery/window.xml" "$release_gallery/before-save-window.xml"
   found=0
   for poll in {1..30}; do
     release_dump
+    cp "$release_gallery/window.xml" "$release_gallery/save-poll-$poll.xml"
     release_files > "$release_gallery/after.txt"
+    cp "$release_gallery/raw-files.txt" "$release_gallery/files-poll-$poll.txt"
     comm -13 "$release_gallery/before.txt" "$release_gallery/after.txt" > "$release_gallery/new.txt"
     if grep -Fq 'Image saved' "$release_gallery/window.xml" && [[ "$(wc -l < "$release_gallery/new.txt")" == 1 ]]; then
       found=1; break
@@ -685,7 +696,7 @@ if [[ "$api" -ge 29 ]]; then
   done
   [[ "$found" == 1 ]]
   name=$(cat "$release_gallery/new.txt")
-  [[ "$name" =~ ^AndroidMocks-[0-9]+\.png$ ]]
+  [[ "$(/usr/bin/python3 scripts/fixture_smoke.py release_names "$release_gallery/new.txt")" == "$name" ]]
   adb_cmd pull "/sdcard/Pictures/AndroidMocks/$name" "$release_gallery/export.png"
   /usr/bin/python3 scripts/fixture_smoke.py release_png "$release_gallery/export.png"
   sha256sum "$release_gallery/export.png" > "$release_gallery/sha256.txt"

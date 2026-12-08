@@ -76,6 +76,16 @@ def tap_control(path, label):
     print(*control_center(path, label))
 
 
+# Production Journal.prepare appends its own canonical UUID to the original
+# timestamped export filename; exact consumer still names only.
+RELEASE_PNG = re.compile(r"AndroidMocks-[0-9]+-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png")
+
+def release_names(path):
+    for name in sorted(set(Path(path).read_text().splitlines())):
+        if RELEASE_PNG.fullmatch(name):
+            print(name)
+
+
 def verify_release_png(path):
     from PIL import Image
     with Image.open(path) as image:
@@ -184,4 +194,4 @@ def demo_pixels(path, hierarchy):
 
 
 if __name__ == "__main__":
-    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels, "demo_pixels": demo_pixels, "tap_control": tap_control, "release_png": verify_release_png, "large_text_layout": large_text_layout}[sys.argv[1]](*sys.argv[2:])
+    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels, "demo_pixels": demo_pixels, "tap_control": tap_control, "release_png": verify_release_png, "release_names": release_names, "large_text_layout": large_text_layout}[sys.argv[1]](*sys.argv[2:])

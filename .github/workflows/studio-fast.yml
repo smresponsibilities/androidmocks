@@ -84,6 +84,7 @@ jobs:
           python3 -m scripts.check_studio_assets app/build/outputs/apk/debug/app-debug.apk
           python3 -m unittest discover -s tests -p test_asset_provenance.py -v
           python3 -m unittest discover -s tests -p test_check_lock_candidate.py -v
+          python3 -m unittest discover -s tests -p test_release_control.py -v
           mkdir -p evidence
       - name: Verify generated fixture in debug APK
         run: |

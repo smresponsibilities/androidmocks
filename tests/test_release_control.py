@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from scripts.fixture_smoke import control_center, large_text_layout, verify_release_png
+from scripts.fixture_smoke import control_center, large_text_layout, verify_release_png, release_names
 
 
 class ReleaseControlTest(unittest.TestCase):
@@ -47,3 +47,17 @@ class ReleaseControlTest(unittest.TestCase):
             image.crop((0, 0, 640, 480)).save(path)
             with self.assertRaises(ValueError):
                 verify_release_png(path)
+
+    def test_release_names_accept_exact_journal_uuid_only(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "names.txt"
+            good = "AndroidMocks-1796745600000-01234567-abcd-4def-8123-123456789abc.png"
+            path.write_text("\n".join([good, good, "AndroidMocks-1796745600000.png",
+                "AndroidMocks-Batch-1796745600000-01234567-abcd-4def-8123-123456789abc.png",
+                good.replace(".png", ".jpg"), "other.png", "../"+good]))
+            out = StringIO()
+            with redirect_stdout(out):
+                release_names(path)
+            self.assertEqual(out.getvalue().splitlines(), [good])

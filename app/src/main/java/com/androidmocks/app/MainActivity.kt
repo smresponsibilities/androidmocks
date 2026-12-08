@@ -135,6 +135,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun copyDiagnosticsReport() {
+        val snapshot = diagnosticsSnapshot ?: return
+        val report = buildString {
+            append(snapshot.report()).append('\n')
+            val png = diagnosticsCheckResult
+            append("PNG codec self-check: ").append(when {
+                diagnosticsCheckRunning -> "running"
+                diagnosticsCheckFailed -> "failed"
+                png != null -> "${png.verified}/${png.total} verified"
+                else -> "not run"
+            }).append('\n')
+            val video = diagnosticsVideoResult
+            append("Native AVC stage self-check: ").append(when {
+                diagnosticsVideoRunning -> "running"
+                diagnosticsVideoFailed -> "failed or cancelled"
+                video != null -> "${video.frames} frames, ${video.bytes} bytes verified"
+                else -> "not run"
+            }).append('\n')
+            append("Full hardware certification, Gallery smoke, GL driver strings and peak timing are not included.")
+        }
+        getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
+            android.content.ClipData.newPlainText("AndroidMocks diagnostics", report))
+    }
+
     @Composable private fun DiagnosticsDialog() {
         if (!diagnosticsOpen) return
         val snapshot = diagnosticsSnapshot
@@ -160,6 +184,11 @@ class MainActivity : ComponentActivity() {
                         Text(stringResource(R.string.diagnostics_thermal, number(snapshot.thermalStatus)))
                         Text(stringResource(R.string.diagnostics_codec,
                             number(snapshot.advertisedAvcProfiles), snapshot.totalAvcProfiles))
+                        Text(snapshot.report(), style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = ::copyDiagnosticsReport,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.diagnostics_copy_report))
+                        }
                         HorizontalDivider()
                         Text(stringResource(R.string.diagnostics_png_scope))
                         OutlinedButton(onClick = ::runDiagnosticsCheck, enabled = !diagnosticsCheckRunning && !diagnosticsVideoRunning,

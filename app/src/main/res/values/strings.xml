@@ -234,4 +234,5 @@
     <string name="diagnostics_video_run">Run native video self-check</string>
     <string name="diagnostics_video_failed">Video self-check failed or was cancelled.</string>
     <string name="diagnostics_video_result">Video self-check: %1$d frames, %2$d bytes verified.</string>
+    <string name="diagnostics_copy_report">Copy diagnostic report</string>
 </resources>

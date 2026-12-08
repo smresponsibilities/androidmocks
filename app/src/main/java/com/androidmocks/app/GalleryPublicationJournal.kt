@@ -162,23 +162,38 @@ internal object GalleryPublicationJournal {
         }
     }
 
+    fun <T> publish(context:Context,name:String,mime:String,action:(Uri)->T):T =
+        publishWithJournal(context,name,mime,PREFS,{ _,_ -> },action)
+
+    internal enum class WriteBoundary { PREPARE, REMEMBER, FORGET }
+
+    /** Shared production transaction with per-call boundary observer for isolated
+     * native fault tests. No global fault state or provider replacement.
+     * An injected IOException models a failed write, not physical exhaustion.
+     */
     @Synchronized
-    fun <T> publish(context:Context,name:String,mime:String,action:(Uri)->T):T {
-        recover(context)
-        var entry=prepare(context,name,mime)
+    internal fun <T> publishWithJournal(context:Context,name:String,mime:String,namespace:String,
+        beforeWrite:(WriteBoundary,Uri?)->Unit,action:(Uri)->T):T {
+        recover(context,namespace)
+        beforeWrite(WriteBoundary.PREPARE,null)
+        var entry=prepare(context,name,mime,namespace)
         try {
             val uri=insert(context,entry)
-            entry=remember(context,entry,uri)
+            beforeWrite(WriteBoundary.REMEMBER,uri)
+            entry=remember(context,entry,uri,namespace)
             val result=action(uri)
             check(PendingGalleryRows.pendingState(context.contentResolver,uri)==0) {
                 "Gallery publication not confirmed"
             }
             // A failed journal clear after commit must not report export failure.
-            try { forget(context,PREFS,entry) }
+            try {
+                beforeWrite(WriteBoundary.FORGET,uri)
+                forget(context,namespace,entry)
+            }
             catch(failure:IOException) { Log.w(TAG,"Published item remains journaled",failure) }
             return result
         } catch(failure:Throwable) {
-            try { if(reconcile(context,entry)) forget(context,PREFS,entry) }
+            try { if(reconcile(context,entry)) forget(context,namespace,entry) }
             catch(cleanup:Exception) { failure.addSuppressed(cleanup) }
             throw failure
         }

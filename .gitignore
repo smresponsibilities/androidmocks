@@ -6,3 +6,6 @@ local.properties
 *.jks
 *.keystore
 .env
+*.p12
+*.pfx
+*.pkcs12

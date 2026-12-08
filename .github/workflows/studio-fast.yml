@@ -84,7 +84,6 @@ jobs:
           python3 -m scripts.check_studio_assets app/build/outputs/apk/debug/app-debug.apk
           python3 -m unittest discover -s tests -p test_asset_provenance.py -v
           mkdir -p evidence
-          python3 -m scripts.audit_asset_provenance app/build/outputs/apk/release/app-release-unsigned.apk --manifest assets/licenses/manifest.json | tee evidence/release-asset-provenance.json
       - name: Verify generated fixture in debug APK
         run: |
           set -euo pipefail
@@ -109,6 +108,7 @@ jobs:
           RELEASE=app/build/outputs/apk/release/app-release-unsigned.apk
           python3 scripts/verify_packaged_fixture.py "$RELEASE" | tee evidence/fixture-release.txt
           python3 -m scripts.check_studio_assets "$RELEASE"
+          python3 -m scripts.audit_asset_provenance "$RELEASE" --manifest assets/licenses/manifest.json | tee evidence/release-asset-provenance.json
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$RELEASE" | tee evidence/permissions-release.txt
           python3 scripts/check_release_permissions.py evidence/permissions-release.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$RELEASE" AndroidManifest.xml | tee evidence/manifest-release.txt
@@ -150,6 +150,10 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:dependencyInsight --configuration debugRuntimeClasspath --dependency com.google.android.filament | tee evidence/filament-dependencies.txt
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true -Dandroidmocks.utp.resolveArtifacts=true -Dandroidmocks.utp.output="$PWD/evidence/selected-app-utp-graphs.json" :app:writeUtpCandidateGraphs
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:buildEnvironment | tee evidence/selected-build-classpath.txt
+          python3 scripts/check_build_classpath.py after evidence/selected-build-classpath.txt
+          test -s evidence/selected-app-utp-graphs.json
       # Diagnostic branch only: collect runtime evidence before the unchanged strict lint gate.
       - name: Strict lint (mandatory)
         if: always() && steps.compile.outcome == 'success'

@@ -5,6 +5,32 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// Optional maintainer-owned production signing. Never silently use a debug key.
+// A partially configured environment is a hard error rather than an unsigned release.
+val releaseSigningNames = listOf(
+    "ANDROIDMOCKS_KEYSTORE_PATH", "ANDROIDMOCKS_KEYSTORE_PASSWORD",
+    "ANDROIDMOCKS_KEY_ALIAS", "ANDROIDMOCKS_KEY_PASSWORD"
+)
+val releaseSigningValues = releaseSigningNames.associateWith {
+    providers.environmentVariable(it).orNull
+}
+val releaseSigningRequested = releaseSigningValues.values.any { it != null }
+if (releaseSigningRequested) {
+    require(releaseSigningValues.values.all { !it.isNullOrBlank() }) {
+        "Release signing requires all four ANDROIDMOCKS signing environment variables."
+    }
+}
+val releaseKeystore = if (releaseSigningRequested) {
+    java.io.File(releaseSigningValues.getValue("ANDROIDMOCKS_KEYSTORE_PATH")!!).also {
+        require(it.isAbsolute && it.isFile && it.canRead()) {
+            "Release signing requires a readable absolute keystore file path."
+        }
+        require(!it.canonicalFile.toPath().startsWith(rootProject.projectDir.canonicalFile.toPath())) {
+            "Keep the production keystore outside the repository."
+        }
+    }
+} else null
+
 android {
     namespace = "com.androidmocks.app"
     compileSdk { version = release(37) }
@@ -21,8 +47,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    if (releaseKeystore != null) {
+        signingConfigs.create("productionRelease") {
+            storeFile = releaseKeystore
+            storePassword = releaseSigningValues.getValue("ANDROIDMOCKS_KEYSTORE_PASSWORD")
+            keyAlias = releaseSigningValues.getValue("ANDROIDMOCKS_KEY_ALIAS")
+            keyPassword = releaseSigningValues.getValue("ANDROIDMOCKS_KEY_PASSWORD")
+        }
+    }
     buildTypes {
         release {
+            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("productionRelease")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

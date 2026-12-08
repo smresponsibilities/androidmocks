@@ -329,7 +329,7 @@ class MainActivity : ComponentActivity() {
         if(document==null || studioViewport==null || importing || exportBusy || projectLoading || missingMedia ||
             editor.activeGestureId!=null || !started) return
         pauseMotion()
-        val spec=studioViewport?.batchCaptureSpec(options.aspect.size(options.longEdge))
+        val spec=studioViewport?.batchCaptureSpec(options.aspect.size(options.longEdge),options.longEdge)
         if(spec==null) { batchResult=R.string.batch_still_failed; return }
         batchHolder.start(applicationContext,uris,options,screenFit,spec,onItemPublished)
     }

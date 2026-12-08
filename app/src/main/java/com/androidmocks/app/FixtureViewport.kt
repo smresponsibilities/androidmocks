@@ -242,11 +242,12 @@ internal class FixtureViewport(
 
     /** Freeze the actual preview geometry and displayed scene before handing a
      * batch to its offscreen worker. No Surface/View crosses that boundary. */
-    internal fun batchCaptureSpec(size: StillSize): BatchCaptureSpec? {
+    internal fun batchCaptureSpec(exact: StillSize?, longEdge: Int): BatchCaptureSpec? {
         check(Looper.myLooper()==Looper.getMainLooper())
         val editing=studioScene ?: return null
         if(!active || disposed || !ready || !surfaceBound || stillGate.active!=null ||
             screenPreparationPending || screenPreparationFailed || w<=0 || h<=0) return null
+        val size=exact ?: StillSize.fromViewport(w,h,longEdge)
         return try { BatchCaptureSpec(editing,StillCrop.fit(w,h,size)) }
         catch (_:IllegalArgumentException) { null }
     }

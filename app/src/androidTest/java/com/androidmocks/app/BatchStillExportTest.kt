@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.androidmocks.model.StillAspect
+import com.androidmocks.model.StillSize
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -104,15 +105,22 @@ class BatchStillExportTest {
                 val resume=java.util.concurrent.CountDownLatch(1)
                 var original:ProjectDocument?=null
                 var originalActivity:MainActivity?=null
+                var outputSize=StillSize(640,640)
+                val aspect=if(rotate) StillAspect.MATCH else StillAspect.SQUARE
                 scenario.onActivity {
                     original=it.activeDocument
                     originalActivity=it
+                    if(rotate) {
+                        val spec=requireNotNull(it.studioViewport?.batchCaptureSpec(null,640))
+                        outputSize=StillSize.fromViewport(spec.crop.previewWidth,spec.crop.previewHeight,640)
+                        assertEquals(outputSize,spec.crop.output)
+                    }
                     assertThrows(IllegalArgumentException::class.java) {
                         it.startBatch(List(11){red},MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null))
                     }
                     assertFalse(it.batchRunning)
                     it.startBatch(List(10) { index -> if (index % 2 == 0) red else green },
-                        MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null)) { count,gate ->
+                        MainActivity.BatchOptions(false,aspect,640,StillFormat.PNG,null)) { count,gate ->
                         // Worker checkpoint after confirmed publication, before the next
                         // admission. No captured Activity or polling race.
                         if(expected < 10 && count == expected) check(gate.cancel())
@@ -177,7 +185,7 @@ class BatchStillExportTest {
                 val identities=added.keys.map { uri ->
                     val bitmap=requireNotNull(resolver.openInputStream(uri)).use { requireNotNull(BitmapFactory.decodeStream(it)) }
                     try {
-                        assertEquals(640,bitmap.width);assertEquals(640,bitmap.height)
+                        assertEquals(outputSize.width,bitmap.width);assertEquals(outputSize.height,bitmap.height)
                         val pixels=IntArray(bitmap.width*bitmap.height)
                         bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
                         val redCount=pixels.count {Color.red(it)>Color.green(it)+60 && Color.red(it)>Color.blue(it)+60}

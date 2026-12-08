@@ -104,6 +104,9 @@ class GenericDeviceTest(unittest.TestCase):
             rear=next(m for m in doc["materials"] if m["name"]=="rear-back")
             self.assertEqual(.32,rear["pbrMetallicRoughness"]["roughnessFactor"])
             self.assertEqual(0,rear["pbrMetallicRoughness"]["metallicFactor"])
+            glass=next(m for m in doc["materials"] if m["name"]=="lens-glass")["pbrMetallicRoughness"]
+            self.assertEqual(.065,glass["roughnessFactor"])
+            self.assertEqual(0,glass["metallicFactor"])
             self.assertIn("front-selfie-glass",meshes)
             self.assertIn("front-selfie-surround",meshes)
             self.assertIn("rear-flash",meshes)

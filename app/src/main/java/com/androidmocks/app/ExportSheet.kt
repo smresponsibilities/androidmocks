@@ -29,7 +29,9 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
     videoAvailable:Boolean,pickBatch:()->Unit,openVideo:(()->Unit)?) {
     ModalBottomSheet(onDismissRequest=dismiss,containerColor=StudioDock,
         sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
+        Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=8.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f,fill=false).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.studio_current_frame),style=MaterialTheme.typography.headlineSmall,
@@ -88,12 +90,21 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
                 FilterChip(selected=!transparent,enabled=!busy,onClick={chooseTransparent(false)},modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_background))})
             }
             if(transparent && focus!=StudioFocus.OFF) Text(stringResource(R.string.focus_transparent_export_note),style=MaterialTheme.typography.bodySmall)
-            Button(onClick={save(false)},enabled=!busy && status==R.string.fixture_ready,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(if(format==StillFormat.PNG) R.string.still_save else R.string.still_save_jpeg)) }
-            if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) OutlinedButton(onClick={save(true)},enabled=!busy && status==R.string.fixture_ready,
-                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_gallery)) }
             if(Build.VERSION.SDK_INT>=29) OutlinedButton(onClick=pickBatch,enabled=!busy && status==R.string.fixture_ready,
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {Text(stringResource(R.string.batch_still_export))}
-            if(message!=0) Text(stringResource(message))
+        }
+        HorizontalDivider(color=StudioStroke)
+        // Primary actions stay outside the settings scroll region.
+        val saveEnabled=!busy && status==R.string.fixture_ready
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),
+            verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+            Button(onClick={save(false)},enabled=saveEnabled,modifier=Modifier.weight(1f).heightIn(min=48.dp)) {
+                Text(stringResource(if(format==StillFormat.PNG) R.string.still_save else R.string.still_save_jpeg))
+            }
+            if(Build.VERSION.SDK_INT>=29) OutlinedButton(onClick={save(true)},enabled=saveEnabled,
+                modifier=Modifier.weight(1f).heightIn(min=48.dp)) {Text(stringResource(R.string.still_gallery))}
+        }
+        if(message!=0) Text(stringResource(message),modifier=Modifier.heightIn(max=72.dp).verticalScroll(rememberScrollState()))
         }
     }
 }

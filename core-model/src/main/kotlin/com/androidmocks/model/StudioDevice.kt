@@ -55,7 +55,7 @@ enum class StudioLighting(val x: Float, val y: Float, val z: Float,
 }
 
 enum class StudioComposition(val yaw: Double, val pitch: Double, val distanceScale: Double) {
-    FRONT(0.0,0.0,1.0), HERO(28.0,-12.0,1.05), SIDE(-48.0,8.0,1.1), DETAIL(18.0,-8.0,0.78);
+    FRONT(0.0,0.0,1.0), HERO(24.0,-9.0,0.82), SIDE(-48.0,8.0,1.1), DETAIL(18.0,-8.0,0.78);
     fun rig(device: StudioDevice): CameraRig = device.homeRig().orbit(yaw,pitch).let {
         device.bound(it.dolly(distanceScale))
     }

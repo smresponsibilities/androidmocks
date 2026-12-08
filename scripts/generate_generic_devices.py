@@ -179,7 +179,7 @@ def device_details(d):
         center=base-.00045
         glass_d=diameter-.0018
         yield f"rear-lens-rim-{i}",disc(diameter,rim_t,.00025),(x,y,center),"rear",3
-        yield f"rear-lens-glass-{i}",disc(glass_d,.00105,.00018),(x,y,center+.000055),"rear",4
+        yield f"rear-lens-glass-{i}",disc(glass_d,.00105,.00018),(x,y,center+.00021),"rear",4
     if ultra:
         # Individual rings: three large vertical optics, two smaller offset
         # optics. The arrangement is an original generic product study.
@@ -235,12 +235,12 @@ def make_glb(device, segments=12):
          "meshes":[],"accessors":[],"bufferViews":[],"buffers":[],
          "extensionsUsed":["KHR_materials_unlit"],
          "materials":[{"name":"enclosure","pbrMetallicRoughness":{"baseColorFactor":[.22,.24,.28,1],
-                       "metallicFactor":.92,"roughnessFactor":.26}},
+                       "metallicFactor":.92,"roughnessFactor":.22}},
                       {"name":"screen","extensions":{"KHR_materials_unlit":{}},
                        "pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0,"roughnessFactor":1}},
                       {"name":"camera-plate","pbrMetallicRoughness":{"baseColorFactor":[.05,.055,.07,1],"metallicFactor":0,"roughnessFactor":.14}},
-                      {"name":"machined-detail","pbrMetallicRoughness":{"baseColorFactor":[.30,.32,.36,1],"metallicFactor":.8,"roughnessFactor":.24}},
-                      {"name":"lens-glass","pbrMetallicRoughness":{"baseColorFactor":[.012,.018,.035,1],"metallicFactor":0,"roughnessFactor":.04}},
+                      {"name":"machined-detail","pbrMetallicRoughness":{"baseColorFactor":[.30,.32,.36,1],"metallicFactor":.8,"roughnessFactor":.19}},
+                      {"name":"lens-glass","pbrMetallicRoughness":{"baseColorFactor":[.018,.028,.050,1],"metallicFactor":0,"roughnessFactor":.065}},
                       {"name":"front-bezel","pbrMetallicRoughness":{"baseColorFactor":[.012,.014,.018,1],"metallicFactor":0,"roughnessFactor":.05}},
                       {"name":"rear-back","pbrMetallicRoughness":{"baseColorFactor":[.11,.13,.16,1],"metallicFactor":0,"roughnessFactor":.32}},
                       {"name":"flash-diffuser","pbrMetallicRoughness":{"baseColorFactor":[.82,.78,.65,1],"metallicFactor":0,"roughnessFactor":.35}}],

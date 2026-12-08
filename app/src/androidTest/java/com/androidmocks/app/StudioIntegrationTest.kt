@@ -558,7 +558,7 @@ class StudioIntegrationTest {
             val home = StudioDevice.PHONE.homeRig()
             val hero = com.androidmocks.model.StudioComposition.HERO.rig(StudioDevice.PHONE)
             scenario.onActivity {
-                assertEquals(StudioDevice.PHONE.bound(home.orbit(22.0,-8.0).dolly(.76)),requireNotNull(it.studioViewport).displayedStudioRig)
+                assertEquals(StudioDevice.PHONE.bound(home.orbit(18.0,-6.0).dolly(.66)),requireNotNull(it.studioViewport).displayedStudioRig)
                 it.selectComposition(com.androidmocks.model.StudioComposition.FRONT)
                 it.addMotionPose()
                 it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
@@ -1024,9 +1024,15 @@ class StudioIntegrationTest {
                 }
             }
             if(font200) {
+                // The compact aspect action now opens its own menu, not Export.
                 clickStudioText(R.string.studio_actions)
                 clickStudioText(R.string.still_match)
+                clickStudioText(R.string.ratio_square)
+                assertEquals("Compact aspect menu must not resize canvas",initialBounds,studioBounds(scenario))
+                clickStudioText(R.string.studio_export)
             } else clickStudioText(R.string.studio_export)
+            clickStudioText(R.string.still_save,performClick=false)
+            if(android.os.Build.VERSION.SDK_INT>=29) clickStudioText(R.string.still_gallery,performClick=false)
             if(!font200) captureStudioEvidence("phone-export-menu.png")
             clickStudioText(R.string.ratio_square)
             dismissStudioExport(scenario,"square")

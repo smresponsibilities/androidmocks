@@ -25,7 +25,11 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=29)
 class BatchStillExportTest {
-    @Test fun tenImagesPublishSequentiallyWithoutChangingProject() {
+    @Test fun tenImagesPublishSequentiallyWithoutChangingProject() = verifyBatch(10)
+
+    @Test fun cancellationAfterFourthPublicationLeavesExactlyFourImages() = verifyBatch(4)
+
+    private fun verifyBatch(expected: Int) {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val resolver=context.contentResolver
         val collection=MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -101,7 +105,12 @@ class BatchStillExportTest {
                         it.startBatch(List(11){red},MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null))
                     }
                     assertFalse(it.batchRunning)
-                    it.startBatch(List(10) { index -> if (index % 2 == 0) red else green },MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null))
+                    it.startBatch(List(10) { index -> if (index % 2 == 0) red else green },
+                        MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null)) { count ->
+                        // Runs on the Activity main thread after confirmed publication,
+                        // before the next item is scheduled. No polling race.
+                        if(expected < 10 && count == expected) it.cancelBatch()
+                    }
                     assertTrue(it.batchRunning)
                     stem=requireNotNull(it.batchExportStem)
                 }
@@ -113,13 +122,17 @@ class BatchStillExportTest {
                 }
                 assertFalse("Batch did not retire",running)
                 scenario.onActivity {
-                    assertEquals(10 to 10,it.batchProgress)
+                    assertEquals(expected to 10,it.batchProgress)
                     assertEquals(original,it.activeDocument)
                     assertEquals(1,it.studioViewport?.engineOpenCount)
                 }
                 val added=outputs()
-                assertEquals(10,added.size)
+                assertEquals(expected,added.size)
                 assertTrue(added.values.all {it==0})
+                // Allow delayed callbacks to run: a cancelled batch may not publish a late fifth row.
+                SystemClock.sleep(1_000)
+                assertEquals(added,outputs())
+                scenario.onActivity { assertFalse(it.batchRunning) }
                 val identities=added.keys.map { uri ->
                     val bitmap=requireNotNull(resolver.openInputStream(uri)).use { requireNotNull(BitmapFactory.decodeStream(it)) }
                     try {
@@ -132,8 +145,8 @@ class BatchStillExportTest {
                         if(redCount>greenCount)"red" else "green"
                     } finally {bitmap.recycle()}
                 }
-                assertEquals(5,identities.count { it == "red" })
-                assertEquals(5,identities.count { it == "green" })
+                assertEquals(expected / 2,identities.count { it == "red" })
+                assertEquals(expected / 2,identities.count { it == "green" })
             }
         } catch(failure:Throwable) {
             primary=failure

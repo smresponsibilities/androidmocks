@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
     private var batchCancelled by mutableStateOf(false)
     internal val batchProgress:Pair<Int,Int> get()=batchCompleted to batchTotal
     internal val batchRunning:Boolean get()=batchBusy
+    internal fun cancelBatch() { if(batchBusy) batchCancelled=true }
     internal var batchExportStem:String?=null
         private set
     private val batchPicker=registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
@@ -195,7 +196,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @androidx.annotation.RequiresApi(29)
-    internal fun startBatch(uris:List<android.net.Uri>,options:BatchOptions) {
+    internal fun startBatch(uris:List<android.net.Uri>,options:BatchOptions,
+                            onItemPublished: (Int)->Unit = {}) {
         require(uris.size in 1..10 && uris.all {it.scheme=="content"})
         require(options.play==null || (options.aspect==options.play.aspect && options.longEdge==options.play.longEdge))
         if(document==null || studioViewport==null || importing || exportBusy || projectLoading || missingMedia ||
@@ -247,7 +249,13 @@ class MainActivity : ComponentActivity() {
                             }.isSuccess
                             runOnUiThread {
                                 if(current()) {
-                                    if(ok) {batchCompleted++;next(index+1)} else finish()
+                                    if(ok) {
+                                        batchCompleted++
+                                        // A completed publication is the cancellation boundary.
+                                        // Never schedule the next item before notifying the observer.
+                                        onItemPublished(batchCompleted)
+                                        next(index+1)
+                                    } else finish()
                                 }
                             }
                         }
@@ -685,7 +693,7 @@ class MainActivity : ComponentActivity() {
                 text={Column {
                     Text(stringResource(R.string.batch_still_progress,batchCompleted,batchTotal))
                     LinearProgressIndicator(progress={batchCompleted.toFloat()/batchTotal.coerceAtLeast(1)},modifier=Modifier.fillMaxWidth())
-                }},confirmButton={TextButton(onClick={batchCancelled=true},enabled=!batchCancelled) {
+                }},confirmButton={TextButton(onClick=::cancelBatch,enabled=!batchCancelled) {
                     Text(stringResource(android.R.string.cancel))
                 }})
             if(!batchBusy && batchResult!=0) AlertDialog(onDismissRequest={batchResult=0},

@@ -25,8 +25,8 @@ import java.util.concurrent.TimeUnit
 @RequiresApi(29)
 internal object HardwareStillDiagnostics {
     data class Report(val transparent: Boolean, val playRgb: Boolean,
-        val batchVerified: Int, val elapsedMs: Long, val resources: String) {
-        fun report() = "transparent=$transparent, play_rgb24=$playRgb, batch=$batchVerified, elapsed_ms=$elapsedMs, $resources"
+        val batchVerified: Int, val elapsedMs: Long, val resources: String, val timings: String) {
+        fun report() = "transparent=$transparent, play_rgb24=$playRgb, batch=$batchVerified, elapsed_ms=$elapsedMs, $resources, $timings"
     }
 
     fun run(context: Context, cancelled: () -> Boolean, batchCount: Int = 10): Report {
@@ -37,6 +37,7 @@ internal object HardwareStillDiagnostics {
         active()
         val start = SystemClock.elapsedRealtime()
         val resources = DiagnosticResourceTrace()
+        val timings = DiagnosticStillTiming()
         fun sample() { resources.record(DeviceDiagnostics.resourceSample(context,start)) }
         sample()
         val device = StudioDevice.PHONE
@@ -65,13 +66,17 @@ internal object HardwareStillDiagnostics {
                 session.resize(size.width, size.height)
                 val done = CountDownLatch(1)
                 var pixels: ByteBuffer? = null
+                val readbackStart = SystemClock.elapsedRealtimeNanos()
                 session.captureStill(rig, size.width, size.height, size, transparent, rig) {
                     pixels = it
                     done.countDown()
                 }
                 check(done.await(15, TimeUnit.SECONDS)) { "Diagnostic readback callback timed out" }
+                val readbackEnd = SystemClock.elapsedRealtimeNanos()
                 active()
+                val encodeStart = SystemClock.elapsedRealtimeNanos()
                 val png = StillPng.encode(size, requireNotNull(pixels), requireOpaque = rgb24)
+                val encodeEnd = SystemClock.elapsedRealtimeNanos()
                 val image = requireNotNull(BitmapFactory.decodeByteArray(png, 0, png.size))
                 try {
                     check(image.width == size.width && image.height == size.height)
@@ -90,7 +95,9 @@ internal object HardwareStillDiagnostics {
                         }
                     }
                 } finally { image.recycle() }
+                val verifyEnd = SystemClock.elapsedRealtimeNanos()
                 active()
+                val publishStart = SystemClock.elapsedRealtimeNanos()
                 val resolver = context.contentResolver
                 val uri = GalleryPublicationJournal.publish(context,
                     "AndroidMocks-diagnostic-${UUID.randomUUID()}.png", "image/png") { pending ->
@@ -117,6 +124,9 @@ internal object HardwareStillDiagnostics {
                 try { check(PendingGalleryRows.pendingState(resolver, uri) == 0) }
                 finally { check(resolver.delete(uri, null, null) == 1) { "Diagnostic PNG cleanup failed" } }
                 check(PendingGalleryRows.pendingState(resolver, uri) == null)
+                val publishEnd = SystemClock.elapsedRealtimeNanos()
+                timings.record(readbackEnd-readbackStart, encodeEnd-encodeStart,
+                    verifyEnd-encodeEnd, publishEnd-publishStart)
                 sample()
             }
             capture(Color.RED, StillSize(640, 640), true, false)
@@ -131,6 +141,6 @@ internal object HardwareStillDiagnostics {
             if (!unsafe) session.close()
         }
         sample() // Only after the native session has fully retired.
-        return Report(true, true, batchCount, SystemClock.elapsedRealtime() - start, resources.report())
+        return Report(true, true, batchCount, SystemClock.elapsedRealtime() - start, resources.report(), timings.report())
     }
 }

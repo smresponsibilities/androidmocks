@@ -175,6 +175,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m scripts.analyze_device_fd evidence/telemetry | tee evidence/telemetry/device-fd-analysis.txt
+      - name: Enforce class-specific FD growth gate
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p test_gate_fd_classes.py -v
+          python3 -m scripts.gate_fd_classes evidence/telemetry | tee evidence/telemetry/fd-class-gate.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

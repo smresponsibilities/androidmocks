@@ -6,7 +6,7 @@ from pathlib import Path
 from scripts.collect_fixture_telemetry import read_metadata
 from scripts.parse_meminfo_slope import parse_meminfo, trend
 
-CLASSES = ("sync_file", "other_anon_inode", "socket", "pipe", "device", "memfd", "other", "vanished")
+CLASSES = ("sync_file", "other_anon_inode", "socket", "pipe", "device", "memfd", "file", "other", "vanished")
 PHASES = {"collector": "control-", "activity": "activity-", "fixture": ""}
 
 

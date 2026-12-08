@@ -392,6 +392,7 @@ class FirstFramePixelCopyTest {
                         "device"
                     }
                     target.startsWith("/memfd:") || target.startsWith("memfd:") -> "memfd"
+                    target.startsWith("/") -> "file"
                     else -> "other"
                 }
             } catch (failure: ErrnoException) {

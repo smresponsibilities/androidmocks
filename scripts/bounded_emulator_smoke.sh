@@ -740,5 +740,6 @@ adb_cmd uninstall com.androidmocks.app
 rm -rf -- "$release_tmp"
 release_tmp=''
 python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
+python3 scripts/filament_driver_evidence.py "$out/live-logcat.txt" | tee "$out/filament-driver-evidence.json"
 [[ "$studio_failed" == 0 ]]
 echo "PASS: API $api debug journeys and test-signed R8 release launched twice with verified viewport pixels"

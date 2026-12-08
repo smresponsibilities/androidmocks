@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from scripts.check_bundle_splits import check
+from scripts.check_bundle_splits import check, check_config
 
 LIBS = {'lib/arm64-v8a/libtest.so': b'arm', 'lib/x86_64/libtest.so': b'x86'}
 
@@ -28,6 +28,20 @@ class BundleSplitsTest(unittest.TestCase):
             apks.write_bytes(archive(splits))
             check(bundle, apks, release, 'zipalign')
             return [c.kwargs['require_native'] for c in audit.call_args_list]
+
+    def test_bundle_config_requires_enabled_16kb(self):
+        def config(enabled, alignment):
+            return {"optimizations": {"uncompressNativeLibraries": {
+                "enabled": enabled, "alignment": alignment}}}
+        check_config(config(True, "PAGE_ALIGNMENT_16K"))
+        for value in ({}, config(False, "PAGE_ALIGNMENT_16K"),
+                      config(True, "PAGE_ALIGNMENT_4K"),
+                      config("true", "PAGE_ALIGNMENT_16K")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "PAGE_ALIGNMENT_16K"):
+                check_config(value)
+
+    def test_universal_apk(self):
+        self.assertEqual(self.run_case({'universal.apk': archive(LIBS)}), [True])
 
     def test_all_splits_including_resources(self):
         self.assertEqual(self.run_case({'arm.apk': archive(dict([list(LIBS.items())[0]])),

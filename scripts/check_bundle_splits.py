@@ -11,6 +11,13 @@ import zipfile
 from scripts.check_16kb_alignment import audit
 
 
+def check_config(config):
+    """Require the actual bundletool JSON policy, not a textual substring."""
+    native = config.get("optimizations", {}).get("uncompressNativeLibraries", {})
+    if native.get("enabled") is not True or native.get("alignment") != "PAGE_ALIGNMENT_16K":
+        raise ValueError("Bundle must enable uncompressed native libraries with PAGE_ALIGNMENT_16K")
+
+
 def native_payloads(archive, pattern, stored=False):
     result = {}
     for entry in archive.infolist():

@@ -152,7 +152,9 @@ class MainActivity : ComponentActivity() {
                 else -> "not run"
             }).append('\n')
             val video = diagnosticsVideoResult
-            append("Native still and batch self-check: ").append(diagnosticsStillResult?.report() ?: "not completed").append('\n')
+            append("Native still and batch self-check: ").append(
+                if (Build.VERSION.SDK_INT >= 29) diagnosticsStillResult?.report() ?: "not completed"
+                else "requires API 29").append('\n')
             append("Native AVC stage self-check: ").append(when {
                 diagnosticsVideoRunning -> "running"
                 diagnosticsVideoFailed -> "failed or cancelled"

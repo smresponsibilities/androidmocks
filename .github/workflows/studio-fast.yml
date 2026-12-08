@@ -77,6 +77,11 @@ jobs:
               printf '%s  %s\n' "$expected" "$artifact" | sha256sum -c - | tee -a evidence/filament-aar-sha256.txt
             done
           done
+      - name: Install image verification dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil
+          /usr/bin/python3 -c 'from PIL import Image; print(Image.__version__)'
       - name: Verify Studio assets
         run: |
           set -euo pipefail
@@ -84,7 +89,7 @@ jobs:
           python3 -m scripts.check_studio_assets app/build/outputs/apk/debug/app-debug.apk
           python3 -m unittest discover -s tests -p test_asset_provenance.py -v
           python3 -m unittest discover -s tests -p test_check_lock_candidate.py -v
-          python3 -m unittest discover -s tests -p test_release_control.py -v
+          /usr/bin/python3 -m unittest discover -s tests -p test_release_control.py -v
           mkdir -p evidence
       - name: Verify generated fixture in debug APK
         run: |

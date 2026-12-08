@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import com.androidmocks.model.*
 import com.google.android.filament.Filament
 import com.google.android.filament.gltfio.Gltfio
@@ -52,7 +54,7 @@ internal object HardwareStillDiagnostics {
             session.glare(StudioGlare.OFF)
             fun capture(color: Int, size: StillSize, transparent: Boolean, rgb24: Boolean) {
                 active()
-                val source = Bitmap.createBitmap(320, 640, Bitmap.Config.ARGB_8888)
+                val source = createBitmap(320, 640, Bitmap.Config.ARGB_8888)
                 try {
                     source.eraseColor(color)
                     session.setScreen(screenPixels(source, device, ScreenFit.COVER))
@@ -70,13 +72,13 @@ internal object HardwareStillDiagnostics {
                 val image = requireNotNull(BitmapFactory.decodeByteArray(png, 0, png.size))
                 try {
                     check(image.width == size.width && image.height == size.height)
-                    val center = image.getPixel(size.width / 2, size.height / 2)
+                    val center = image[size.width / 2, size.height / 2]
                     check(Color.alpha(center) == 255)
                     if (color == Color.RED) check(Color.red(center) > Color.green(center) + 60)
                     else check(Color.green(center) > Color.red(center) + 60)
                     if (transparent) {
-                        check(Color.alpha(image.getPixel(0, 0)) == 0)
-                        check(Color.alpha(image.getPixel(size.width - 1, size.height - 1)) == 0)
+                        check(Color.alpha(image[0, 0]) == 0)
+                        check(Color.alpha(image[size.width - 1, size.height - 1]) == 0)
                     } else {
                         val row = IntArray(size.width)
                         repeat(size.height) { y ->

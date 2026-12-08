@@ -17,6 +17,7 @@ import com.androidmocks.model.VideoOutput
 import com.androidmocks.model.VideoQuality
 import com.androidmocks.model.VideoFraming
 import androidx.annotation.RequiresApi
+import androidx.core.graphics.get
 import java.nio.ByteBuffer
 import android.os.Build
 import android.os.Debug
@@ -128,8 +129,8 @@ internal object DeviceDiagnostics {
             val image = requireNotNull(BitmapFactory.decodeByteArray(encoded, 0, encoded.size))
             try {
                 check(image.width == size.width && image.height == size.height)
-                check(Color.alpha(image.getPixel(8, 16)) == 0)
-                check(image.getPixel(48, 16) == Color.rgb(red, 90, 40))
+                check(Color.alpha(image[8, 16]) == 0)
+                check(image[48, 16] == Color.rgb(red, 90, 40))
                 verified++
             } finally { image.recycle() }
         }

@@ -300,3 +300,7 @@ Production source cd8b5ce30ac4d870948906bf1046af45c41fd4c3, Run 48058099670 pass
 | Leaf | 4 | 60 | 26 | 2 |
 | All | 6 | 98 | 34 | 4 |
 Read [POST_WAVE_3_AUDIT](POST_WAVE_3_AUDIT.md), [release blockers](RELEASE_BLOCKERS.md), [physical plan](PHYSICAL_DEVICE_TEST_PLAN.md) and [user assistance](USER_ASSISTANCE_REQUIRED.md). API36 FD scalar 129→133; diagnostic returns zero intentionally. Do not certify zero leaks. Use one cohesive next batch, no repeated emulator pipe churn. Current audit branch is docs-only; no release tag or integration/main modification.
+
+## Release-hardening execution order — 2026-12-08
+
+Run 66 remains the reference, not release certification. First independent code ticket: B03-T02-S03 / B09-T03-S01 / B11-T01-S01 — validate negotiated decoder SDR/profile metadata on output-format change and on each decoded buffer; distinguish compressed input from raw output; retain strict 8-bit YUV image admission. Add adversarial format assertions to existing native recording suite. Next: AAB/split alignment and license/provenance closure; B08-T03-S01 storage and journal failure injection; C2 ten-image cancellation/rotation; B4 texture reuse only after ownership and profiling evidence; settled visual/accessibility tests. FD growth remains suspected and requires matched controls and physical evidence, not a threshold change. No ticket promoted without actual tests and dependency acceptance. Work on a bounded candidate branch; no main mutation, merge, tag, paid service or production signing.

@@ -11,3 +11,7 @@ Only tasks requiring hardware/authority are requested. Engineering owns code, CI
 | Optional matched PoseKit still/video comparison using same synthetic input | Exported files, no proprietary assets reused | Quality comparison, not mandatory store submission |
 
 No request for manual repo audit or CI inspection. Physical second GPU can be borrowed or obtained through authorized testing; do not claim it was tested.
+
+## Maintainer actions after engineering validation
+
+No manual repository or CI work is requested. Once a new validated preview is available, install it on a physical Android phone, report model/Android version and test offline photo import, still export, recording playback/export and ten-image batch cancellation. Report failures with non-sensitive logs/screenshots. Before public distribution, choose the channel and retain a permanent signing key offline; never upload the key or password here. A second GPU family, actual 16KB runtime and real SDR/HDR corpus may still be needed; emulator evidence is not a substitute. No immediate maintainer action blocks the independent codec work.

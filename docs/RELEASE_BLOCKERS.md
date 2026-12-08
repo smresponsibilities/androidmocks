@@ -14,3 +14,5 @@ Baseline cd8b5ce30ac4d870948906bf1046af45c41fd4c3, [Run 66](https://github.com/s
 | P1 for distribution | Legal/store metadata | License inventory/NOTICE, privacy URL and accurate data disclosures, current official channel rules | Engineering + maintainer |
 
 Do not infer Play or F-Droid acceptance from the pasted external report. Verify requirements on official sources for chosen channel; F-Droid feasibility must be checked rather than categorically asserted. No paid accounts or release publication without authorization.
+
+Next independently actionable defect: negotiated decoder output metadata is not validated at INFO_OUTPUT_FORMAT_CHANGED. Track the guard and negative tests under B03-T02-S03/B09-T03-S01/B11-T01-S01. Retain open/partial statuses until evidence. Physical, signing and dependency blockers remain unchanged.

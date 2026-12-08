@@ -1254,3 +1254,7 @@ See [PoseKit parity audit](POSEKIT_PARITY.md) and authoritative JSON ledger. 33 
 | Leaf | 4 | 60 | 26 | 2 |
 | All | 6 | 98 | 34 | 4 |
 Authoritative JSON includes a per-ticket postWave3Audit field. Historical tables above describe their original checkpoint; consult current JSON for status. See [independent audit](POST_WAVE_3_AUDIT.md). No new verified-done claims. No physical signoff.
+
+## Release-hardening execution order — 2026-12-08
+
+Run 66 remains the reference, not release certification. First independent code ticket: B03-T02-S03 / B09-T03-S01 / B11-T01-S01 — validate negotiated decoder SDR/profile metadata on output-format change and on each decoded buffer; distinguish compressed input from raw output; retain strict 8-bit YUV image admission. Add adversarial format assertions to existing native recording suite. Next: AAB/split alignment and license/provenance closure; B08-T03-S01 storage and journal failure injection; C2 ten-image cancellation/rotation; B4 texture reuse only after ownership and profiling evidence; settled visual/accessibility tests. FD growth remains suspected and requires matched controls and physical evidence, not a threshold change. No ticket promoted without actual tests and dependency acceptance. Work on a bounded candidate branch; no main mutation, merge, tag, paid service or production signing.

@@ -2341,6 +2341,12 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Bounded photo import and live replacement covered; full EXIF/ICC/adversarial coverage not independently verified."
+      },
+      "releaseHardeningNext": {
+        "state": "planned",
+        "action": "Validate negotiated decoder output SDR/profile metadata at format change and per output buffer; reject contradictory HDR/10-bit metadata before consumption; native regression and full CI required.",
+        "baseline": "cd8b5ce30ac4d870948906bf1046af45c41fd4c3",
+        "evidence": "RecordingDecoder.kt ignores INFO_OUTPUT_FORMAT_CHANGED; track admission alone insufficient."
       }
     },
     {
@@ -3816,6 +3822,12 @@
         "physicalDeviceRequired": "assess by original acceptance criterion",
         "userAssistance": "none identified for current repository task",
         "nextAction": "Real-time preview and virtual export code, strict track HDR checks; output format changed branch ignores profile."
+      },
+      "releaseHardeningNext": {
+        "state": "planned",
+        "action": "Validate negotiated decoder output SDR/profile metadata at format change and per output buffer; reject contradictory HDR/10-bit metadata before consumption; native regression and full CI required.",
+        "baseline": "cd8b5ce30ac4d870948906bf1046af45c41fd4c3",
+        "evidence": "RecordingDecoder.kt ignores INFO_OUTPUT_FORMAT_CHANGED; track admission alone insufficient."
       }
     },
     {
@@ -4026,6 +4038,12 @@
         "physicalDeviceRequired": "yes",
         "userAssistance": "physical-device evidence required",
         "nextAction": "Capability checks tested, API26 still-only policy; physical codec matrix remaining."
+      },
+      "releaseHardeningNext": {
+        "state": "planned",
+        "action": "Validate negotiated decoder output SDR/profile metadata at format change and per output buffer; reject contradictory HDR/10-bit metadata before consumption; native regression and full CI required.",
+        "baseline": "cd8b5ce30ac4d870948906bf1046af45c41fd4c3",
+        "evidence": "RecordingDecoder.kt ignores INFO_OUTPUT_FORMAT_CHANGED; track admission alone insufficient."
       }
     },
     {

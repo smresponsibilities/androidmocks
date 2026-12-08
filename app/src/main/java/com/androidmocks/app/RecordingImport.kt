@@ -82,7 +82,24 @@ internal object RecordingImport {
         require(mime==MediaFormat.MIMETYPE_VIDEO_AVC || mime==MediaFormat.MIMETYPE_VIDEO_HEVC) {
             "Only AVC and 8-bit SDR HEVC recordings are supported"
         }
+        validateProfile(mime, format, requireHevcProfile = true)
+        validateSdrColor(format)
+        return mime
+    }
+
+    /** Decoder formats normally describe raw video, not the compressed input.
+     * A missing output profile is not proof of 8-bit; the track must already
+     * have passed admission and the actual Image must be YUV_420_888. */
+    internal fun validateDecodedSdrFormat(sourceMime: String, format: MediaFormat) {
+        require(sourceMime==MediaFormat.MIMETYPE_VIDEO_AVC ||
+            sourceMime==MediaFormat.MIMETYPE_VIDEO_HEVC)
+        validateProfile(sourceMime, format, requireHevcProfile = false)
+        validateSdrColor(format)
+    }
+
+    private fun validateProfile(mime: String, format: MediaFormat, requireHevcProfile: Boolean) {
         val profile=if(format.containsKey(MediaFormat.KEY_PROFILE)) format.getInteger(MediaFormat.KEY_PROFILE) else null
+        if(!requireHevcProfile && profile==null) return
         if(mime==MediaFormat.MIMETYPE_VIDEO_HEVC) {
             require(profile==MediaCodecInfo.CodecProfileLevel.HEVCProfileMain) {
                 "HEVC requires a verified 8-bit Main profile"
@@ -96,12 +113,19 @@ internal object RecordingImport {
                  profile==MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedHigh)
             require(standard || constrained) { "Unsupported AVC profile" }
         }
+    }
+
+    private fun validateSdrColor(format: MediaFormat) {
         val transfer=if(format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null
         require(transfer==null || transfer==0 || transfer==MediaFormat.COLOR_TRANSFER_SDR_VIDEO) { "Non-SDR transfer unsupported" }
-        require(!format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO)) { "HDR input unsupported" }
+        require(!format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO) &&
+            !(Build.VERSION.SDK_INT>=29 && format.containsKey(MediaFormat.KEY_HDR10_PLUS_INFO))) {
+            "HDR recordings are unsupported"
+        }
         require(!format.containsKey(MediaFormat.KEY_COLOR_STANDARD) ||
-            format.getInteger(MediaFormat.KEY_COLOR_STANDARD)!=MediaFormat.COLOR_STANDARD_BT2020)
-        return mime
+            format.getInteger(MediaFormat.KEY_COLOR_STANDARD)!=MediaFormat.COLOR_STANDARD_BT2020) {
+            "BT.2020 recordings are unsupported"
+        }
     }
 
     private fun active(cancelled: () -> Boolean) {

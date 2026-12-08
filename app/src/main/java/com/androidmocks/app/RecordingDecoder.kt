@@ -32,7 +32,10 @@ internal class RecordingYuvFrame private constructor(
     companion object {
         fun copy(image: Image, ptsUs: Long, info: RecordingImport.Inspection,
                  format: MediaFormat): RecordingYuvFrame {
-            require(image.format == ImageFormat.YUV_420_888 && image.planes.size == 3)
+            RecordingImport.validateDecodedSdrFormat(info.mime,format)
+            require(image.format == ImageFormat.YUV_420_888 && image.planes.size == 3) {
+                "Decoder must produce 8-bit YUV420 images"
+            }
             val crop=image.cropRect
             require(crop.left>=0 && crop.top>=0 && crop.right<=image.width && crop.bottom<=image.height)
             val w=crop.width()
@@ -46,9 +49,6 @@ internal class RecordingYuvFrame private constructor(
             val standard=field(MediaFormat.KEY_COLOR_STANDARD)
             val range=field(MediaFormat.KEY_COLOR_RANGE)
             val transfer=field(MediaFormat.KEY_COLOR_TRANSFER)
-            require(transfer==null || transfer==0 || transfer==MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
-            require(standard!=MediaFormat.COLOR_STANDARD_BT2020 &&
-                !format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO))
             fun copyPlane(index: Int,scale: Int): ByteArray {
                 val plane=image.planes[index]
                 return YuvPlaneCopy.copy(plane.buffer,plane.rowStride,plane.pixelStride,
@@ -129,7 +129,8 @@ internal object RecordingDecoder {
                 }
                 when(val output=decoder.dequeueOutputBuffer(bufferInfo,POLL_US)) {
                     MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
-                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
+                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED ->
+                        RecordingImport.validateDecodedSdrFormat(info.mime,decoder.outputFormat)
                     MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
                     else -> {
                         check(output>=0) { "Unexpected decoder output status $output" }

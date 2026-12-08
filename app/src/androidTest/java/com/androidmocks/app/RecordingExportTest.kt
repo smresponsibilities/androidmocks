@@ -75,6 +75,44 @@ class RecordingExportTest {
         assertThrows(IllegalArgumentException::class.java){RecordingImport.validateSdrFormat(hevc)}
         hevc.setInteger(transfer,android.media.MediaFormat.COLOR_TRANSFER_HLG)
         assertThrows(IllegalArgumentException::class.java){RecordingImport.validateSdrFormat(hevc)}
+        // Raw negotiated output may omit profile, unlike compressed HEVC input.
+        // Contradictory output metadata must never reach the frame consumer.
+        val raw=android.media.MediaFormat.createVideoFormat("video/raw",1080,1920)
+        RecordingImport.validateDecodedSdrFormat("video/hevc",raw)
+        raw.setInteger(profile,android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
+        RecordingImport.validateDecodedSdrFormat("video/hevc",raw)
+        raw.setInteger(profile,android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+        assertThrows(IllegalArgumentException::class.java) {
+            RecordingImport.validateDecodedSdrFormat("video/hevc",raw)
+        }
+        raw.setInteger(profile,android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
+        for(value in listOf(android.media.MediaFormat.COLOR_TRANSFER_ST2084,
+            android.media.MediaFormat.COLOR_TRANSFER_HLG)) {
+            raw.setInteger(transfer,value)
+            assertThrows(IllegalArgumentException::class.java) {
+                RecordingImport.validateDecodedSdrFormat("video/hevc",raw)
+            }
+        }
+        raw.setInteger(transfer,android.media.MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+        raw.setByteBuffer(android.media.MediaFormat.KEY_HDR10_PLUS_INFO,java.nio.ByteBuffer.allocate(4))
+        assertThrows(IllegalArgumentException::class.java) {
+            RecordingImport.validateDecodedSdrFormat("video/hevc",raw)
+        }
+        val bt2020=android.media.MediaFormat.createVideoFormat("video/raw",1080,1920)
+        bt2020.setInteger(android.media.MediaFormat.KEY_COLOR_STANDARD,android.media.MediaFormat.COLOR_STANDARD_BT2020)
+        assertThrows(IllegalArgumentException::class.java) {
+            RecordingImport.validateDecodedSdrFormat("video/avc",bt2020)
+        }
+        val avc=android.media.MediaFormat.createVideoFormat("video/raw",1080,1920)
+        avc.setInteger(profile,android.media.MediaCodecInfo.CodecProfileLevel.AVCProfileHigh10)
+        assertThrows(IllegalArgumentException::class.java) {
+            RecordingImport.validateDecodedSdrFormat("video/avc",avc)
+        }
+        val staticHdr=android.media.MediaFormat.createVideoFormat("video/raw",1080,1920)
+        staticHdr.setByteBuffer(android.media.MediaFormat.KEY_HDR_STATIC_INFO,java.nio.ByteBuffer.allocate(25))
+        assertThrows(IllegalArgumentException::class.java) {
+            RecordingImport.validateDecodedSdrFormat("video/avc",staticHdr)
+        }
         val hdr=File(folder,"pattern-hdr.mp4")
         assertTrue(hdr.isFile)
         assertThrows(IllegalArgumentException::class.java){RecordingImport.inspect(hdr)}

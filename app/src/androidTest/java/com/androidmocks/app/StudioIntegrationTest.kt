@@ -790,7 +790,12 @@ class StudioIntegrationTest {
         throw AssertionError("Landscape compositor did not present two visible Field Notes frames within 8s: ${trace.readText()}")
     }
 
-    private fun captureTurntable(scenario: ActivityScenario<MainActivity>, name: String, transparent: Boolean = true) {
+    private data class FramingBounds(val left:Int,val top:Int,val right:Int,val bottom:Int,val width:Int,val height:Int) {
+        val subjectHeight: Int get() = bottom-top+1
+        fun hasMargin(): Boolean = left>0 && top>0 && right<width-1 && bottom<height-1
+    }
+
+    private fun captureTurntable(scenario: ActivityScenario<MainActivity>, name: String, transparent: Boolean = true): FramingBounds {
         val output=java.util.concurrent.atomic.AtomicReference<ByteArray>()
         val latch=CountDownLatch(1)
         scenario.onActivity { activity ->
@@ -802,16 +807,50 @@ class StudioIntegrationTest {
         assertTrue("Turntable readback timed out",latch.await(20,TimeUnit.SECONDS))
         val bytes=requireNotNull(output.get())
         val image=requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
-        try {
+        val bounds = try {
             val pixels=IntArray(image.width*image.height)
             image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
             assertTrue(pixels.count { Color.alpha(it)==255 }>100)
             if (transparent) assertTrue(pixels.count { Color.alpha(it)==0 }>100)
             else assertTrue("Opaque radial rear render",pixels.all { Color.alpha(it)==255 })
             assertTrue(pixels.toSet().size>30)
+            var left=image.width;var top=image.height;var right=-1;var bottom=-1
+            for(index in pixels.indices) if(Color.alpha(pixels[index])>=240) {
+                val x=index%image.width;val y=index/image.width
+                left=minOf(left,x);top=minOf(top,y);right=maxOf(right,x);bottom=maxOf(bottom,y)
+            }
+            FramingBounds(left,top,right,bottom,image.width,image.height)
         } finally { image.recycle() }
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         java.io.File(java.io.File(context.cacheDir,"studio-visual").apply { mkdirs() },name).writeBytes(bytes)
+        return bounds
+    }
+
+    /** Same engine, materials, screen, output dimensions and alpha; only camera differs.
+     * This measures framing improvement, not photorealism or PoseKit parity. */
+    private fun captureMatchedDefaultFraming(scenario: ActivityScenario<MainActivity>) {
+        lateinit var scene:com.androidmocks.model.Scene
+        scenario.onActivity {
+            scene=requireNotNull(it.activeDocument).scene
+            val old=StudioDevice.PHONE.bound(StudioDevice.PHONE.homeRig().orbit(22.0,-8.0).dolly(.76))
+            requireNotNull(it.studioViewport).showStudioScene(scene.copy(studioRig=old,contactShadows=false))
+        }
+        val old:FramingBounds
+        val updated:FramingBounds
+        try {
+            old=captureTurntable(scenario,"default-framing-before.png")
+            scenario.onActivity { requireNotNull(it.studioViewport).showStudioScene(scene.copy(contactShadows=false)) }
+            updated=captureTurntable(scenario,"default-framing-after.png")
+        } finally {
+            scenario.onActivity { requireNotNull(it.studioViewport).showStudioScene(scene) }
+        }
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        java.io.File(java.io.File(context.cacheDir,"studio-visual").apply { mkdirs() },"default-framing-metrics.txt").writeText(
+            "old=$old\nupdated=$updated\nheight_ratio=${updated.subjectHeight.toDouble()/old.subjectHeight}\n")
+        assertEquals(old.width to old.height,updated.width to updated.height)
+        assertTrue("Updated device silhouette is clipped: $updated",updated.hasMargin())
+        assertTrue("New default must enlarge subject by at least 7%: $old -> $updated",
+            updated.subjectHeight >= old.subjectHeight * 1.07)
     }
 
     /** Real accessibility actions against Compose virtual nodes, not direct calls to editor state.
@@ -981,6 +1020,10 @@ class StudioIntegrationTest {
             }
             scenario.onActivity { assertTrue("Consumer launch must use Field Notes",requireNotNull(it.studioViewport).demoScreenActive) }
             captureStudioEvidence("phone-editor.png")
+            if(!font200) {
+                captureMatchedDefaultFraming(scenario)
+                count=frame(scenario,count)
+            }
             val initialBounds=studioBounds(scenario)
             clickStudioText(R.string.studio_camera)
             assertEquals("Tab must not resize canvas",initialBounds,studioBounds(scenario))

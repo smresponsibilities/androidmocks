@@ -13,6 +13,16 @@ class StudioPresetsTest {
         }
     }
 
+    @Test fun heroPresetTightensFramingWithoutChangingReset() {
+        for (device in StudioDevice.entries) {
+            val old = device.bound(device.homeRig().orbit(28.0,-12.0).dolly(1.05))
+            val updated = StudioComposition.HERO.rig(device)
+            assertTrue(updated.distanceMeters < old.distanceMeters * .85)
+            assertTrue(updated.distanceMeters >= device.minimumFor(updated))
+            assertEquals(device.homeRig(),StudioComposition.FRONT.rig(device))
+        }
+    }
+
     @Test fun telephotoPreservesTargetPlaneScaleAndLegacyPoses() {
         for (device in StudioDevice.entries) {
             val legacy = CameraRig(distanceMeters=device.legacyHomeDistance)

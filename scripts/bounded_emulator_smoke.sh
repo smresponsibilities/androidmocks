@@ -181,7 +181,7 @@ studio_rc=0
 timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.StudioIntegrationTest \
   com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/studio-instrumentation.txt" || studio_rc=$?
-if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(10 tests\)$' "$out/studio-instrumentation.txt" ||
+if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(13 tests\)$' "$out/studio-instrumentation.txt" ||
    ! grep -q '^INSTRUMENTATION_CODE: -1' "$out/studio-instrumentation.txt"; then
   studio_failed=1
 fi

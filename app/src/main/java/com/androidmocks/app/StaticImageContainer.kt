@@ -10,7 +10,7 @@ import java.io.RandomAccessFile
 internal object StaticImageContainer {
     private const val MAX_CHUNKS = 65_536
 
-    fun requirePng(file: File) = RandomAccessFile(file,"r").use { input ->
+    fun requirePng(file: File, dimensions: (Int, Int) -> Unit) = RandomAccessFile(file,"r").use { input ->
         require(input.length()>=8 && input.readLong()==0x89504e470d0a1a0aUL.toLong())
         var chunks=0
         var hasData=false
@@ -20,9 +20,16 @@ internal object StaticImageContainer {
             val type=input.readInt()
             require(size<=input.length()-input.filePointer-4)
             require(type!=0x6163544c && type!=0x6663544c && type!=0x66644154) { "Animated PNG is unsupported" }
-            if(chunks==1) require(type==0x49484452 && size==13L)
+            val end=input.filePointer+size+4
+            if(chunks==1) {
+                require(type==0x49484452 && size==13L)
+                val width=input.readInt()
+                val height=input.readInt()
+                require(width>0 && height>0)
+                dimensions(width,height)
+            }
             if(type==0x49444154) hasData=true
-            input.seek(input.filePointer+size+4) // payload and CRC; decoder validates pixels
+            input.seek(end) // payload and CRC; decoder validates pixels
             if(type==0x49454e44) {
                 require(size==0L && hasData && input.filePointer==input.length())
                 return@use

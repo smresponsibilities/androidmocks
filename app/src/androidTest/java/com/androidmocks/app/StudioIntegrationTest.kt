@@ -55,6 +55,115 @@ class StudioIntegrationTest {
         } finally { file.delete() }
     }
 
+    @Test fun jpegExifAllEightOrientationsPreserveQuadrantIdentity() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val file=java.io.File.createTempFile("exif-corpus-", ".jpg",context.cacheDir)
+        val original=androidx.core.graphics.createBitmap(96,64)
+        val colors=listOf(Color.RED,Color.GREEN,Color.BLUE,Color.YELLOW)
+        val expected=listOf("RGBY","GRYB","YBGR","BYRG","RBGY","BRYG","YGBR","GYRB")
+        try {
+            for(y in 0 until original.height) for(x in 0 until original.width) {
+                original.setPixel(x,y,colors[(y/32)*2+x/48])
+            }
+            for(orientation in 1..8) {
+                file.outputStream().use { assertTrue(original.compress(Bitmap.CompressFormat.JPEG,100,it)) }
+                androidx.exifinterface.media.ExifInterface(file.path).apply {
+                    setAttribute(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,orientation.toString())
+                    saveAttributes()
+                }
+                val bitmap=PhotoImport.decode(file)
+                try {
+                    assertEquals(if(orientation>=5)64 else 96,bitmap.width)
+                    assertEquals(if(orientation>=5)96 else 64,bitmap.height)
+                    val actual=StringBuilder()
+                    for(y in listOf(1,3)) for(x in listOf(1,3)) {
+                        val pixel=bitmap.getPixel(bitmap.width*x/4,bitmap.height*y/4)
+                        fun distance(c:Int):Int = kotlin.math.abs(Color.red(c)-Color.red(pixel))+
+                            kotlin.math.abs(Color.green(c)-Color.green(pixel))+
+                            kotlin.math.abs(Color.blue(c)-Color.blue(pixel))
+                        val index=colors.indices.minByOrNull {distance(colors[it])}!!
+                        assertTrue("JPEG orientation $orientation: wrong quadrant color",distance(colors[index])<45)
+                        assertEquals(255,Color.alpha(pixel))
+                        actual.append("RGBY"[index])
+                    }
+                    assertEquals("EXIF orientation $orientation",expected[orientation-1],actual.toString())
+                } finally { bitmap.recycle() }
+            }
+        } finally { original.recycle();file.delete() }
+    }
+
+    @Test fun displayP3PngConvertsToOpaqueSrgb() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        // Original 16x16 PNG, Display P3 chromaticities + D65 + sRGB transfer,
+        // ICC generated with LittleCMS. Independent LCMS sRGB reference below.
+        val encoded="iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAABcmlDQ1BJQ0MgUHJvZmlsZQAAeJx1kDtIA0EQhr88xKAREVNYWFyhYpGAqKCCgsYiIiIxKvhqkstLyMXjLkGsbSwFWxtFsBMtxSKWKQVBG9FeLETBRmSdSwIJYnbZnY9/5x9mB9xzOd2wvdNg5AtWLBLW1tY3tNZX/PgIMIEW121zJhpdoOn6esDlxPuQU6t53r+rPZmydXD5hEd10yoITwov7BZMhw+EA3o2nhQ+Fg5a0qBw2dETVX5yOFPld4etldgsuL3CWqaBEw2sZy1DuE+4z8gV9Vo/zk/8qfzqssQeOb3EiBBGI0GRbXIUCEnMN/EMVTyL7IhDl9tkD0vyM2TFGRS1iE1KYlr0lOwce87M/87STo8MV6v7w9DyrNRnP7Qewc+hUt8nSv2cgkf+fpuv+/dfYKqklLqpa4Pj0NUO5eu6Nl+CqzFouzbjVrwieeS402n4OIeOdei+k/fN6pxq71wEYOkNZh/h8gwGJL9z6xfPemlleZpFTAAAAC1JREFUeJxj3JIXwIANzHHTwCrOhFUUDxjVQAxgmfMtBauEwZkz1LFhVAMxAAA+4wZcniLIEAAAAABJRU5ErkJggg=="
+        val file=java.io.File.createTempFile("p3-corpus-", ".png",context.cacheDir)
+        try {
+            file.writeBytes(android.util.Base64.decode(encoded,android.util.Base64.DEFAULT))
+            val bitmap=PhotoImport.decode(file)
+            try {
+                assertEquals(16,bitmap.width);assertEquals(16,bitmap.height)
+                assertEquals(Bitmap.Config.ARGB_8888,bitmap.config)
+                assertTrue(requireNotNull(bitmap.colorSpace).isSrgb)
+                val expected=listOf(Color.rgb(191,106,73),Color.rgb(0,183,114),
+                    Color.rgb(75,101,186),Color.rgb(128,128,128))
+                var index=0
+                for(y in listOf(4,12)) for(x in listOf(4,12)) {
+                    val pixel=bitmap.getPixel(x,y)
+                    val reference=expected[index++]
+                    assertEquals(255,Color.alpha(pixel))
+                    // Different decoder/ICC implementations may round slightly differently.
+                    assertTrue("P3 red channel",kotlin.math.abs(Color.red(pixel)-Color.red(reference))<=10)
+                    assertTrue("P3 green channel",kotlin.math.abs(Color.green(pixel)-Color.green(reference))<=10)
+                    assertTrue("P3 blue channel",kotlin.math.abs(Color.blue(pixel)-Color.blue(reference))<=10)
+                }
+            } finally { bitmap.recycle() }
+        } finally { file.delete() }
+    }
+
+    @Test fun pngSourcePixelBudgetRejectsBeforeDecoderAndBoundsAcceptedImage() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val file=java.io.File.createTempFile("pixel-budget-", ".png",context.cacheDir)
+        // Complete, valid 1-bit grayscale PNG. Stream compressed zero scanlines:
+        // no huge Bitmap allocation is needed to generate the adversarial input.
+        fun writePng(width:Int,height:Int) {
+            val compressed=java.io.ByteArrayOutputStream()
+            java.util.zip.DeflaterOutputStream(compressed).use { out ->
+                val row=ByteArray((width+7)/8+1)
+                repeat(height) { out.write(row) }
+            }
+            val header=java.io.ByteArrayOutputStream()
+            java.io.DataOutputStream(header).use { out ->
+                out.writeInt(width);out.writeInt(height)
+                out.write(byteArrayOf(1,0,0,0,0))
+            }
+            java.io.DataOutputStream(file.outputStream()).use { out ->
+                out.writeLong(0x89504e470d0a1a0aUL.toLong())
+                fun chunk(type:String,data:ByteArray) {
+                    val tag=type.toByteArray(Charsets.US_ASCII)
+                    val crc=java.util.zip.CRC32().apply { update(tag);update(data) }
+                    out.writeInt(data.size);out.write(tag);out.write(data);out.writeInt(crc.value.toInt())
+                }
+                chunk("IHDR",header.toByteArray())
+                chunk("IDAT",compressed.toByteArray())
+                chunk("IEND",byteArrayOf())
+            }
+        }
+        try {
+            writePng(10001,10000)
+            assertTrue(file.length()<100_000L)
+            val failure=assertThrows(IllegalArgumentException::class.java) { PhotoImport.decode(file).recycle() }
+            assertEquals("Image dimensions exceed source pixel budget",failure.message)
+            writePng(3000,100)
+            val accepted=PhotoImport.decode(file)
+            try {
+                assertTrue(accepted.width in 1..2048 && accepted.height in 1..2048)
+                assertTrue(kotlin.math.abs(accepted.width.toDouble()/accepted.height-30.0)<1.0)
+                assertEquals(Color.BLACK,accepted.getPixel(accepted.width/2,accepted.height/2))
+            } finally { accepted.recycle() }
+        } finally { file.delete() }
+    }
+
     private fun launchProject(): ActivityScenario<MainActivity> {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val intent=android.content.Intent(context,MainActivity::class.java)

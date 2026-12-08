@@ -692,6 +692,40 @@ if [[ "$api" -ge 29 ]]; then
   adb_cmd logcat -b crash -d -v brief > "$release_gallery/crashes.txt"
   python3 scripts/fixture_smoke.py crashes "$release_gallery/crashes.txt"
 fi
+# Real accessibility layout gate in the isolated guest, after release export.
+# The guest is disposable; restore the original font scale before teardown.
+if [[ "$api" -ge 29 ]]; then
+  large_dir="$release_dir/large-text"
+  mkdir -p "$large_dir"
+  original_scale=$(adb_cmd shell settings get system font_scale | tr -d '\r')
+  adb_cmd shell settings put system font_scale 2.0
+  [[ "$(adb_cmd shell settings get system font_scale | tr -d '\r')" == 2.0 ]]
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$large_dir/launch.txt"
+  grep -q 'Status: ok' "$large_dir/launch.txt"
+  density=$(adb_cmd shell wm density | tr -d '\r' | tail -1 | awk '{print $NF}')
+  read -r width height <<< "$(adb_cmd shell wm size | tr -d '\r' | tail -1 | sed -E 's/.*: ([0-9]+)x([0-9]+)/\1 \2/')"
+  found=0
+  for poll in {1..10}; do
+    adb_cmd shell rm -f /sdcard/mocks-large-text.xml
+    if adb_cmd shell uiautomator dump /sdcard/mocks-large-text.xml >/dev/null &&
+       adb_cmd shell cat /sdcard/mocks-large-text.xml > "$large_dir/window.xml" &&
+       /usr/bin/python3 scripts/fixture_smoke.py large_text_layout "$large_dir/window.xml" "$density" "$width" "$height"; then
+      found=1
+      break
+    fi
+    sleep 2
+  done
+  adb_cmd exec-out screencap -p > "$large_dir/screen.png"
+  if [[ "$original_scale" == null ]]; then
+    adb_cmd shell settings delete system font_scale
+  else
+    adb_cmd shell settings put system font_scale "$original_scale"
+  fi
+  [[ "$found" == 1 ]]
+  adb_cmd logcat -b crash -d -v brief > "$large_dir/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$large_dir/crashes.txt"
+fi
 adb_cmd uninstall com.androidmocks.app
 rm -rf -- "$release_tmp"
 release_tmp=''

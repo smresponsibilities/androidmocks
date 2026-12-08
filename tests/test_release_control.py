@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from scripts.fixture_smoke import control_center
+from scripts.fixture_smoke import control_center, large_text_layout
 
 
 class ReleaseControlTest(unittest.TestCase):
@@ -19,3 +19,19 @@ class ReleaseControlTest(unittest.TestCase):
             path.write_text('<hierarchy>' + item + item.replace('[0,10][80,50]', '[0,60][80,100]') + '</hierarchy>')
             with self.assertRaises(ValueError):
                 control_center(path, 'Gallery')
+
+    def test_large_text_layout_rejects_overlap_and_small_targets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'window.xml'
+            def node(label, box):
+                return f'<node package="com.androidmocks.app" text="{label}" enabled="true" clickable="true" bounds="{box}" />'
+            view = '<node package="com.androidmocks.app" content-desc="Interactive synthetic 3D device" bounds="[0,60][320,300]" />'
+            actions = node('Actions', '[0,0][160,48]')
+            def write(export):
+                path.write_text('<hierarchy>' + actions + export + view + '</hierarchy>')
+            write(node('Export', '[160,0][320,48]'))
+            large_text_layout(path, 160, 320, 640)
+            for box in ('[150,0][320,48]', '[160,0][320,40]', '[160,0][330,48]'):
+                write(node('Export', box))
+                with self.assertRaises(ValueError):
+                    large_text_layout(path, 160, 320, 640)

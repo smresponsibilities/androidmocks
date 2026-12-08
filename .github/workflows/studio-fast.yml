@@ -151,7 +151,7 @@ jobs:
           mkdir -p evidence
           ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:dependencyInsight --configuration debugRuntimeClasspath --dependency com.google.android.filament | tee evidence/filament-dependencies.txt
           ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true -Dandroidmocks.utp.resolveArtifacts=true -Dandroidmocks.utp.output="$PWD/evidence/selected-app-utp-graphs.json" :app:writeUtpCandidateGraphs
-          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:buildEnvironment | tee evidence/selected-build-classpath.txt
+          ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :buildEnvironment | tee evidence/selected-build-classpath.txt
           python3 scripts/check_build_classpath.py after evidence/selected-build-classpath.txt
           test -s evidence/selected-app-utp-graphs.json
       # Diagnostic branch only: collect runtime evidence before the unchanged strict lint gate.

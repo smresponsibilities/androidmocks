@@ -26,7 +26,7 @@ def bounds(node):
     return x0, y0, x1, y1
 
 
-def control_center(path, label):
+def control_bounds(path, label):
     """Find one enabled clickable control by exact text or accessibility label."""
     root = ET.parse(path)
     parents = {child: node for node in root.iter() for child in node}
@@ -41,13 +41,35 @@ def control_center(path, label):
             if (current.get("package") == "com.androidmocks.app"
                     and current.get("clickable") == "true"
                     and current.get("enabled") == "true"):
-                x0, y0, x1, y1 = bounds(current)
-                matches.add(((x0+x1)//2, (y0+y1)//2))
+                matches.add(bounds(current))
                 break
             current = parents.get(current)
     if len(matches) != 1:
         raise ValueError(f"Expected one enabled {label!r} control, found {len(matches)}")
     return next(iter(matches))
+
+
+def control_center(path, label):
+    x0, y0, x1, y1 = control_bounds(path, label)
+    return (x0+x1)//2, (y0+y1)//2
+
+
+def large_text_layout(hierarchy, density, width, height):
+    density, width, height = map(int, (density, width, height))
+    if min(density, width, height) <= 0:
+        raise ValueError("Invalid guest display metrics")
+    minimum = 48 * density / 160
+    actions = control_bounds(hierarchy, "Actions")
+    export = control_bounds(hierarchy, "Export")
+    viewport = viewport_bounds(hierarchy)
+    for label, (x0, y0, x1, y1) in (("Actions", actions), ("Export", export)):
+        if x1 > width or y1 > height or min(x1-x0, y1-y0) + 1 < minimum:
+            raise ValueError(f"{label} is clipped or below 48dp: {(x0,y0,x1,y1)}")
+    if min(actions[2], export[2]) > max(actions[0], export[0]) and min(actions[3], export[3]) > max(actions[1], export[1]):
+        raise ValueError("Primary controls overlap")
+    if viewport[2] > width or viewport[3] > height or viewport[3]-viewport[1] < minimum:
+        raise ValueError("Viewport is clipped or too small")
+    print("PASS: large-text primary controls and viewport fit the guest display")
 
 
 def tap_control(path, label):
@@ -162,4 +184,4 @@ def demo_pixels(path, hierarchy):
 
 
 if __name__ == "__main__":
-    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels, "demo_pixels": demo_pixels, "tap_control": tap_control, "release_png": verify_release_png}[sys.argv[1]](*sys.argv[2:])
+    {"tap": tap, "ready": ready, "crashes": crashes, "pixels": pixels, "demo_pixels": demo_pixels, "tap_control": tap_control, "release_png": verify_release_png, "large_text_layout": large_text_layout}[sys.argv[1]](*sys.argv[2:])

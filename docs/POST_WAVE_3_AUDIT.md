@@ -45,3 +45,7 @@ Run 66 remains the reference, not release certification. First independent code 
 2026-12-08: candidate 9fdb0e370b2bb506c217c7db05c6f135b646e031 implements compressed-input and negotiated raw-decoder SDR validation; Run 67 (48066113464) fast build and API26 passed, API36 still running at audit. Do not infer still-photo P3/ICC/Ultra HDR completion or HEVC export/hardware acceptance.
 
 2026-12-08 next gate: bundleRelease, SHA256-pinned Google bundletool 1.18.3 (official asset digest a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29), validate AAB, require PAGE_ALIGNMENT_16K, build default split APK set with ephemeral audit signature, check every APK with existing ELF/zipalign gate and compare all native payload hashes against bundle. Preserve artifacts/checksums. No actual 16KB device or production signing claim.
+
+Run 67 completed SUCCESS at 9fdb0e370b2bb506c217c7db05c6f135b646e031: fast and API26/API36 plus sideload signing all green. API36 job 147480864622 actual log: Studio 7/7, PixelCopy 7/7, production video 5/5, recording 3/3, signed R8 twice. FD growth diagnostic threshold 2 exceeded, remains unresolved. One-off preview artifact 16171792967.
+
+Bundle packaging candidate 84753809759146ae748628178d2a8450cf226744 adds mandatory bundleRelease/config/actual split checks in existing fast build. Five isolated synthetic archive tests passed locally with alignment audit mocked; both exact remote Git blob hashes match host source. Actual Android AAB, generated split and native alignment result pending CI. No production key retained.

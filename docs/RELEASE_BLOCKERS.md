@@ -16,3 +16,7 @@ Baseline cd8b5ce30ac4d870948906bf1046af45c41fd4c3, [Run 66](https://github.com/s
 Do not infer Play or F-Droid acceptance from the pasted external report. Verify requirements on official sources for chosen channel; F-Droid feasibility must be checked rather than categorically asserted. No paid accounts or release publication without authorization.
 
 2026-12-08: candidate 9fdb0e370b2bb506c217c7db05c6f135b646e031 implements compressed-input and negotiated raw-decoder SDR validation; Run 67 (48066113464) fast build and API26 passed, API36 still running at audit. Do not infer still-photo P3/ICC/Ultra HDR completion or HEVC export/hardware acceptance. Next independently actionable packaging gate: EXTRA-T02/B15-T02/B15-T02-S01. Retain open/partial statuses until evidence. Physical, signing and dependency blockers remain unchanged.
+
+Run 67 completed SUCCESS at 9fdb0e370b2bb506c217c7db05c6f135b646e031: fast and API26/API36 plus sideload signing all green. API36 job 147480864622 actual log: Studio 7/7, PixelCopy 7/7, production video 5/5, recording 3/3, signed R8 twice. FD growth diagnostic threshold 2 exceeded, remains unresolved. One-off preview artifact 16171792967.
+
+Bundle packaging candidate 84753809759146ae748628178d2a8450cf226744 adds mandatory bundleRelease/config/actual split checks in existing fast build. Five isolated synthetic archive tests passed locally with alignment audit mocked; both exact remote Git blob hashes match host source. Actual Android AAB, generated split and native alignment result pending CI. No production key retained.

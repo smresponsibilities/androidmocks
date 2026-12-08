@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
     private var diagnosticsCheckFailed by mutableStateOf(false)
     private var diagnosticsVideoRunning by mutableStateOf(false)
     private var diagnosticsVideoResult by mutableStateOf<DeviceDiagnostics.VideoSelfCheck?>(null)
+    private var diagnosticsStillResult by mutableStateOf<HardwareStillDiagnostics.Report?>(null)
     private var diagnosticsVideoFailed by mutableStateOf(false)
     private val diagnosticsVideoCancel = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -82,10 +83,13 @@ class MainActivity : ComponentActivity() {
         diagnosticsVideoCancel.set(false)
         diagnosticsVideoRunning = true
         diagnosticsVideoResult = null
+        diagnosticsStillResult = null
         diagnosticsVideoFailed = false
         val app = applicationContext
         photoWorker.execute {
+            var still: HardwareStillDiagnostics.Report? = null
             val result = try {
+                still = HardwareStillDiagnostics.run(app, diagnosticsVideoCancel::get)
                 DeviceDiagnostics.checkSyntheticVideo(app, diagnosticsVideoCancel::get, full = true)
             } catch (failure: Exception) {
                 if (failure is NativeCleanupFailure || failure is VideoNativeOwnershipFailure) throw failure
@@ -93,6 +97,7 @@ class MainActivity : ComponentActivity() {
             }
             runOnUiThread {
                 if (!isDestroyed) {
+                    diagnosticsStillResult = still
                     diagnosticsVideoResult = result
                     diagnosticsVideoFailed = result == null
                     diagnosticsVideoRunning = false
@@ -147,13 +152,14 @@ class MainActivity : ComponentActivity() {
                 else -> "not run"
             }).append('\n')
             val video = diagnosticsVideoResult
+            append("Native still and batch self-check: ").append(diagnosticsStillResult?.report() ?: "not completed").append('\n')
             append("Native AVC stage self-check: ").append(when {
                 diagnosticsVideoRunning -> "running"
                 diagnosticsVideoFailed -> "failed or cancelled"
                 video != null -> video.report()
                 else -> "not run"
             }).append('\n')
-            append("Full hardware certification, native still/batch smoke and GL driver strings are not included. PSS peak is sampled, not an absolute maximum.")
+            append("GL driver strings and physical-device certification outside this smoke are not included. PSS peak is sampled, not an absolute maximum.")
         }
         getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
             android.content.ClipData.newPlainText("AndroidMocks diagnostics", report))
@@ -216,6 +222,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             if (diagnosticsVideoFailed) Text(stringResource(R.string.diagnostics_video_failed))
+                            diagnosticsStillResult?.let { Text(it.report(), style = MaterialTheme.typography.bodySmall) }
                             diagnosticsVideoResult?.let { result ->
                                 Text(stringResource(R.string.diagnostics_video_result, result.frames, result.bytes))
                                 Text(result.report(), style = MaterialTheme.typography.bodySmall)

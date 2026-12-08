@@ -38,7 +38,10 @@ class RouteAVideoEncoderTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         fun stages() = context.cacheDir.listFiles()!!.filter { it.name.startsWith("video-export-") }.map { it.name }.toSet()
         val before = stages()
-        val result = DeviceDiagnostics.checkSyntheticVideo(context) { false }
+        val still = HardwareStillDiagnostics.run(context, { false }, batchCount = 1)
+        assertTrue(still.transparent && still.playRgb)
+        assertEquals(1, still.batchVerified)
+        val result = DeviceDiagnostics.checkSyntheticVideo(context, { false })
         assertEquals(9L, result.frames)
         assertTrue(result.bytes > 0)
         assertTrue(result.galleryVerified)

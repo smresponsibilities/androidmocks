@@ -230,8 +230,8 @@
     <string name="diagnostics_png_run">Run PNG self-check</string>
     <string name="diagnostics_png_failed">PNG self-check failed.</string>
     <string name="diagnostics_png_result">PNG self-check: %1$d / %2$d verified.</string>
-    <string name="diagnostics_video_scope">Render a synthetic three-second 1080p30 AVC clip, verify frame timing and Gallery bytes, then remove the temporary clip. Records elapsed time, sampled PSS, thermal status and FD counts. Does not test decoded image quality.</string>
-    <string name="diagnostics_video_run">Run 1080p hardware video check</string>
+    <string name="diagnostics_video_scope">Render a transparent PNG, a 24-bit 1080 × 1920 PNG, ten synthetic stills and a three-second 1080p30 AVC clip. Verify Gallery bytes and remove each temporary output. Records timings, sampled video PSS, thermal status and FD counts. Uses no project media.</string>
+    <string name="diagnostics_video_run">Run hardware smoke check</string>
     <string name="diagnostics_video_failed">Video self-check failed or was cancelled.</string>
     <string name="diagnostics_video_result">Video self-check: %1$d frames, %2$d bytes verified.</string>
     <string name="diagnostics_copy_report">Copy diagnostic report</string>

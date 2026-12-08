@@ -271,7 +271,13 @@ class MainActivity : ComponentActivity() {
     private var batchCancelled by mutableStateOf(false)
     internal val batchProgress:Pair<Int,Int> get()=batchCompleted to batchTotal
     internal val batchRunning:Boolean get()=batchBusy
-    internal fun cancelBatch() { if(batchBusy) batchCancelled=true }
+    private var batchCommitGate:BatchCommitGate?=null
+    internal fun cancelBatch() {
+        if(batchBusy) {
+            batchCommitGate?.cancel()
+            batchCancelled=true
+        }
+    }
     internal var batchExportStem:String?=null
         private set
     private val batchPicker=registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
@@ -329,6 +335,8 @@ class MainActivity : ComponentActivity() {
             editor.activeGestureId!=null || !started) return
         pauseMotion()
         batchResult=0;batchBusy=true;batchCancelled=false;batchTotal=uris.size;batchCompleted=0
+        val commitGate=BatchCommitGate(uris.size)
+        batchCommitGate=commitGate
         val token=++batchGeneration
         val stem="AndroidMocks-Batch-${java.util.UUID.randomUUID()}"
         batchExportStem=stem
@@ -338,6 +346,8 @@ class MainActivity : ComponentActivity() {
         fun current()=batchBusy && batchGeneration==token && !isDestroyed
         fun finish() {
             if(!current())return
+            check(commitGate.finish()==batchCompleted)
+            batchCommitGate=null
             studioViewport?.clearRecordingPreview()
             batchBusy=false
             batchResult=when {
@@ -367,15 +377,23 @@ class MainActivity : ComponentActivity() {
                         if(!current())return@captureStill
                         if(batchCancelled || !started) {finish();return@captureStill}
                         photoWorker.execute {
-                            val ok=runCatching {
+                            val committed=runCatching {
                                 val bytes=StillPng.encode(size,rgba,options.format,requireOpaque=options.play!=null)
                                 val name="$stem-${index+1}.${options.format.extension}"
-                                StillPng.writeGallery(context,name,bytes,options.format)
-                            }.isSuccess
+                                // Cancellation during compression must not admit a later publication.
+                                if(!commitGate.beginPublication(index)) return@runCatching null
+                                try {
+                                    StillPng.writeGallery(context,name,bytes,options.format)
+                                } catch(failure:Throwable) {
+                                    commitGate.failPublication(index)
+                                    throw failure
+                                }
+                                commitGate.completePublication(index)
+                            }.getOrNull()
                             runOnUiThread {
                                 if(current()) {
-                                    if(ok) {
-                                        batchCompleted++
+                                    if(committed!=null) {
+                                        batchCompleted=committed
                                         // A completed publication is the cancellation boundary.
                                         // Never schedule the next item before notifying the observer.
                                         onItemPublished(batchCompleted)
@@ -1072,12 +1090,12 @@ class MainActivity : ComponentActivity() {
         if(Build.VERSION.SDK_INT>=29 && !recordingStartingExport && recordingDraft==null && recordingThumbnails.isEmpty())
             pendingRecording?.let {loadRecordingThumbnails(it.media)}
     }
-    override fun onStop() { diagnosticsVideoCancel.set(true); if(batchBusy) batchCancelled=true; stopRecordingPreview(); pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onStop() { diagnosticsVideoCancel.set(true); cancelBatch(); stopRecordingPreview(); pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
         batchHandler.removeCallbacksAndMessages(null)
-        batchCancelled=true;batchGeneration++;batchBusy=false
+        cancelBatch();batchCommitGate=null;batchGeneration++;batchBusy=false
         dismissRecording()
         recordingPreview.close()
         // Pending imports/restores still own results; let their stale callbacks dispose safely.

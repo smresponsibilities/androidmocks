@@ -19,6 +19,42 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(AndroidJUnit4::class)
 class StudioIntegrationTest {
+    @Test fun staticImageContainersRejectAnimationAndTruncation() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        // Original generated 16x24 solid-color images, encoded with Pillow.
+        // The animation fixtures contain two real differently colored frames.
+        val static=listOf(
+            "iVBORw0KGgoAAAANSUhEUgAAABAAAAAYCAIAAAB8wupbAAAAGklEQVR4nGP8z0AaYCJR/aiGUQ2jGkY1kAgABYwBL9c9L2YAAAAASUVORK5CYII=",
+            "UklGRkgAAABXRUJQVlA4IDwAAAAwAwCdASoQABgAPm0skUWkIqGYBABABsSgC7LoB+AACEUAAP7wm0P/kFywuuRr/8gP+QH/ID/+PgIkAAA=",
+            "UklGRhwAAABXRUJQVlA4TA8AAAAvD8AFAAcQ/Y/+ByKi/wEA"
+        )
+        val animated=listOf(
+            "iVBORw0KGgoAAAANSUhEUgAAABAAAAAYCAIAAAB8wupbAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAQAAAAGAAAAAAAAAAAAAEACgAArM8DogAAABpJREFUeJxj/M9AGmAiUf2ohlENoxpGNZAIAAWMAS/XPS9mAAAAGmZjVEwAAAABAAAAEAAAABgAAAAAAAAAAAABAAoAADe86XYAAAAhZmRBVAAAAAJ4nGNkYPjPQApgIkn1qIZRDaMaRjWQrAEAA44BL46+D/IAAAAASUVORK5CYII=",
+            "UklGRtYAAABXRUJQVlA4WAoAAAACAAAADwAAFwAAQU5JTQYAAAAAAAAAAABBTk1GVAAAAAAAAAAAAA8AABcAAGQAAAJWUDggPAAAADADAJ0BKhAAGAA+bSySRaQioZgEAEAGxKALsugH4AAIRQAA/vCbQ/+QXLC65Gv/yA/5Af8gP/496kAAAEFOTUZOAAAAAAAAAAAADwAAFwAAZAAAAFZQOCA2AAAAlAIAnQEqEAAYAD5tLJJFgwCAAADYlADsAAmKpXAA/vkd2//+QH/+QH/+QH/8gP/+IXeyAwAA"
+        )
+        val file=java.io.File.createTempFile("media-corpus-", ".tmp",context.cacheDir)
+        try {
+            for(encoded in static) {
+                val bytes=android.util.Base64.decode(encoded,android.util.Base64.DEFAULT)
+                file.writeBytes(bytes)
+                val bitmap=PhotoImport.decode(file)
+                try {
+                    assertEquals(16,bitmap.width)
+                    assertEquals(24,bitmap.height)
+                    val center=bitmap.getPixel(8,12)
+                    assertTrue(Color.red(center)>200 && Color.green(center)<40 && Color.blue(center)<40)
+                    assertEquals(255,Color.alpha(center))
+                } finally { bitmap.recycle() }
+                file.writeBytes(bytes.copyOf(bytes.size-1))
+                assertThrows(IllegalArgumentException::class.java) { PhotoImport.decode(file).recycle() }
+            }
+            for(encoded in animated) {
+                file.writeBytes(android.util.Base64.decode(encoded,android.util.Base64.DEFAULT))
+                assertThrows(IllegalArgumentException::class.java) { PhotoImport.decode(file).recycle() }
+            }
+        } finally { file.delete() }
+    }
+
     private fun launchProject(): ActivityScenario<MainActivity> {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val intent=android.content.Intent(context,MainActivity::class.java)

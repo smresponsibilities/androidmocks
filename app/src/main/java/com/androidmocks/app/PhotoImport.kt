@@ -73,6 +73,8 @@ internal object PhotoImport {
         val webp = header.size >= 12 && String(header,0,4,Charsets.US_ASCII) == "RIFF" &&
             String(header,8,4,Charsets.US_ASCII) == "WEBP"
         require(jpeg || png || webp)
+        if(png) StaticImageContainer.requirePng(file)
+        if(webp) StaticImageContainer.requireWebp(file)
         val decoded = if (Build.VERSION.SDK_INT >= 28) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                 dimensions(info.size.width, info.size.height)

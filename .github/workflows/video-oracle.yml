@@ -23,8 +23,7 @@ jobs:
           persist-credentials: false
       - name: Install Ubuntu FFmpeg
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y ffmpeg
+          bash scripts/install_ci_host_packages.sh ffmpeg
       - name: Confirm runner software
         run: |
           ffmpeg -version

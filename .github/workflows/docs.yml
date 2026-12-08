@@ -19,8 +19,7 @@ jobs:
         run: python3 scripts/check_docs.py
       - name: Install image verification dependency
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-pil
+          bash scripts/install_ci_host_packages.sh python3-pil
           /usr/bin/python3 -c 'from PIL import Image; print(Image.__version__)'
       - name: Test validation rules
         run: /usr/bin/python3 -m unittest discover -s tests -v

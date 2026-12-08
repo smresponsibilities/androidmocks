@@ -206,7 +206,7 @@ for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-matc
     if [[ "$name" == *.txt ]]; then
       grep -q '^elapsed=' "$target" || rm -f "$target"
     else
-      python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format=="PNG"; im.verify()' "$target" || rm -f "$target"
+      /usr/bin/python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format=="PNG"; im.verify()' "$target" || rm -f "$target"
     fi
   else
     rm -f "$target"
@@ -245,7 +245,7 @@ for name in dismiss-square.txt dismiss-square.png dismiss-match.txt dismiss-matc
     if [[ "$name" == *.txt ]]; then
       grep -q '^elapsed=' "$target" || rm -f "$target"
     else
-      python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format=="PNG"; im.verify()' "$target" || rm -f "$target"
+      /usr/bin/python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format=="PNG"; im.verify()' "$target" || rm -f "$target"
     fi
   else
     rm -f "$target"

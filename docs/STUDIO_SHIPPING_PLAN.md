@@ -65,3 +65,23 @@ Exact 0c87d3d logs: API26 and API36 each passed the existing encoder probe and a
 ## External source review — revised execution order
 
 See [reconciled source audit](EXTERNAL_SOURCE_AUDIT.md) for twelve findings, verified source locations, rejected unsafe proposed patches, and a still-first execution order: durable media and still safety, original Studio UX, look development and physical still release gate, production video/recording import. Keep existing ticket IDs and all historical gates; no status promotion on documentation alone. Preserve Route A and pre-beginFrame timestamps; no new dependencies or runtime change in this documentation update.
+
+## Current execution checkpoint — Run 76 (2026-12-08)
+
+Source tested: `321d36ae9b49b393881d31bcb59239cb5166caeb`. [Run 76](https://github.com/smresponsibilities/androidmocks/actions/runs/48110683077): mandatory host preflight job 147634543951 passed 149 host tests and seven renderer host tests, docs/links, shell syntax, deterministic high-only generation twice and simulated ZIP asset verification. [Docs 376](https://github.com/smresponsibilities/androidmocks/actions/runs/48110682790) and [B06 40](https://github.com/smresponsibilities/androidmocks/actions/runs/48110683233) passed, including Khronos validation of all nine GLBs. Android build was running when recorded. Simulated packaging and controls are not actual APK/runtime results.
+
+Run 74: fast build and API26 native passed on 00a0abe, API36 cancelled during regional apt downloads, not an app failure. Run 75: three workflows failed the same obsolete 0.080mm recess assertion after intentional 0.235mm geometry. Run 76 corrected that exact test and added all-LOD assertions. No physical signoff. Formal ledger remains 6 verified-done, 98 partial, 34 open, 4 blocked; first-action triage remains 86 CODE_REQUIRED, 2 EMULATOR_PENDING, 10 PHYSICAL_HARDWARE_ONLY. Original acceptance and historical evidence retained.
+
+### Next work, ordered by release value
+
+| Order | Work | Exact exit gate |
+| --- | --- | --- |
+| 1 | Finish Run 76 on exact tested commit | Strict build/lint, real AAB/splits, forced strict lock replay, both native APIs, real minified Gallery export and sideload artifact; fix first actual failing step |
+| 2 | Review P0 native visual evidence | Old/new same-scene exports, at least 7% larger alpha silhouette with margin, all three rear renders, no-scroll Save/Gallery 48dp targets; inspect real output, not mockups |
+| 3 | Batch 1 trust and distribution | Independently authenticate generated checksums, reconcile default/B05/UTP graphs, lock adoption only after review; license/NOTICE, signing and 16KB real-device gate |
+| 4 | Batch 2 correctness | Retained rotation/cancel with exact 10/4 publications, zero orphan rows, ENOSPC journal and muxer faults, EXIF/P3/oversize/corrupt and SDR/HEVC/HDR rejection corpus, same-engine still/video FD attribution |
+| 5 | Batch 3 offline diagnostic and accessibility | Actual GL identity/MSAA/HALF evidence, one-tap 10 stills and 90-frame FHD AVC on hardware, timing/PSS/thermal/FD, true split-screen, TalkBack and 200% layout |
+| 6 | Physical and competitive acceptance | Named Adreno/Mali/16KB device checks; same source, output size, pose/footprint in installed PoseKit and AndroidMocks, blinded exports and independent scores; no invented parity |
+| 7 | Release decision | Exact tested preview APK/AAB with hashes, explicit maintainer approval before public release/merge/tag |
+
+Do not start B12 motion sensors, B13 portable archive, B14 multi-device/text/stickers, HDR/4K/HEVC alpha or other expansion before initial scope is usable. No changes to original dependencies or ticket statuses merely because a candidate exists. Do not launch redundant native CI while an exact candidate is still executing; stage independent verified fixes or documentation with skip CI.

@@ -858,7 +858,7 @@ class StudioIntegrationTest {
      * Android's provider text-search shortcut need not enumerate all virtual descendants.
      * Walk the current application window explicitly, keeping touch size and action assertions.
      */
-    private fun clickStudioText(labelId: Int, performClick: Boolean=true) {
+    private fun clickStudioText(labelId: Int, performClick: Boolean=true, required: Boolean=true): Boolean {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=instrumentation.uiAutomation
         val label=instrumentation.targetContext.getString(labelId)
@@ -869,7 +869,7 @@ class StudioIntegrationTest {
         automation.serviceInfo=service
         val seen=linkedSetOf<String>()
         try {
-            val deadline=SystemClock.elapsedRealtime()+8_000L
+            val deadline=SystemClock.elapsedRealtime()+(if(required) 8_000L else 2_000L)
             while(SystemClock.elapsedRealtime()<deadline) {
                 val active=automation.rootInActiveWindow
                 val root=active?.takeIf { it.packageName?.toString()==packageName }
@@ -904,10 +904,10 @@ class StudioIntegrationTest {
                                     return@repeat
                                 }
                                 assertTrue("$label touch target: ${bounds.width()}x${bounds.height()} px",bounds.height()>=minimum && bounds.width()>=minimum)
-                                if(!performClick) return
+                                if(!performClick) return true
                                 if(candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
                                     instrumentation.waitForIdleSync()
-                                    return
+                                    return true
                                 }
                             } else if(performClick) candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
                             item=candidate.parent
@@ -917,6 +917,7 @@ class StudioIntegrationTest {
                 }
                 SystemClock.sleep(100)
             }
+            if(!required) return false
             throw AssertionError("Accessible editor action unavailable: $label; nodes=$seen")
         } finally {
             service.flags=previousFlags
@@ -1060,9 +1061,13 @@ class StudioIntegrationTest {
                 }
                 count=frame(scenario,count)
                 if(android.os.Build.VERSION.SDK_INT>=29) {
+                    // The actual safe-area width can select the compact toolbar even at normal font scale.
+                    // Exercise the real Actions menu when present, otherwise the direct mode button.
+                    val compact=clickStudioText(R.string.studio_actions,required=false)
                     clickStudioText(R.string.studio_mode_video)
                     assertEquals("Video mode must not resize canvas",initialBounds,studioBounds(scenario))
                     captureStudioEvidence("phone-video-mode.png")
+                    if(compact) clickStudioText(R.string.studio_actions)
                     clickStudioText(R.string.studio_mode_photo)
                     assertEquals("Photo mode must not resize canvas",initialBounds,studioBounds(scenario))
                 }

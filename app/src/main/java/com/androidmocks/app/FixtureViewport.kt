@@ -85,16 +85,23 @@ internal class FixtureViewport(
     /** Live preview may skip an upload if both native staging slots are busy.
      * Batch still export deliberately continues using the synchronous path.
      */
-    internal fun showLiveRecordingPreview(pixels: ScreenPixels) {
+    internal fun showLiveRecordingPreview(pixels: ScreenPixels): Boolean {
         check(Looper.myLooper() == Looper.getMainLooper())
-        if (disposed) return
+        if (disposed) return false
         try {
-            val current = session ?: return
+            val current = session ?: return false
             if (current.tryUpdateLiveScreen(pixels)) {
                 recordingPreview = pixels
                 requestRender()
+                return true
             }
         } catch (failure: RuntimeException) { fail(failure) }
+        return false
+    }
+
+    internal fun previewUploadStats(): PreviewUploadStats? {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        return session?.previewUploadStats()
     }
 
     internal fun clearRecordingPreview() {
@@ -522,6 +529,13 @@ internal class FixtureViewport(
 }
 
 /** Owns one engine and scene plus a replaceable surface lease. Owner thread only. */
+internal data class PreviewUploadStats(
+    val allocations: Long,
+    val completions: Long,
+    val pending: Int,
+    val replacements: Long
+)
+
 internal class RenderSession private constructor(private val engine: Engine) {
     private var renderer: Renderer? = null
     private var scene: Scene? = null
@@ -550,6 +564,9 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var model: FilamentAsset? = null
     private var screenTexture: Texture? = null
     private val liveScreenUploads = PreviewUploadRing()
+    private var screenReplacements = 0L
+    fun previewUploadStats() = PreviewUploadStats(liveScreenUploads.allocationCount,
+        liveScreenUploads.completionCount, liveScreenUploads.pendingCount, screenReplacements)
     private var screenOriginal: com.google.android.filament.MaterialInstance? = null
     private var screenMaterial: com.google.android.filament.MaterialInstance? = null
     var studioDevice: StudioDevice? = null
@@ -791,6 +808,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val oldTexture = screenTexture
         screenMaterial = replacement
         screenTexture = next
+        screenReplacements++
         try {
             manager.setMaterialInstanceAt(instance,0,replacement)
             engine.flushAndWait()

@@ -71,6 +71,91 @@ class StudioIntegrationTest {
         throw AssertionError("Studio device did not render")
     }
 
+    @Test fun livePreviewReusesNativeTextureAndRetiresUploadLeases() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        launchProject().use { scenario ->
+            frame(scenario, 0)
+            val bitmap = Bitmap.createBitmap(240, 480, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            val paint = android.graphics.Paint()
+            for ((index, color) in listOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW).withIndex()) {
+                paint.color = color
+                val x = (index % 2) * 120f
+                val y = (index / 2) * 240f
+                canvas.drawRect(x, y, x + 120f, y + 240f, paint)
+            }
+            val pixels = try { screenPixels(bitmap, StudioDevice.PHONE, ScreenFit.COVER) }
+                finally { bitmap.recycle() }
+            var original: ProjectDocument? = null
+            scenario.onActivity {
+                original = it.activeDocument
+                requireNotNull(it.studioViewport).showRecordingPreview(pixels)
+            }
+            lateinit var initial: PreviewUploadStats
+            scenario.onActivity { initial = requireNotNull(it.studioViewport?.previewUploadStats()) }
+            val sync = mutableListOf<Long>()
+            repeat(5) {
+                scenario.onActivity {
+                    val view = requireNotNull(it.studioViewport)
+                    val t = SystemClock.elapsedRealtimeNanos()
+                    view.showRecordingPreview(pixels)
+                    sync.add(SystemClock.elapsedRealtimeNanos() - t)
+                }
+            }
+            lateinit var baseline: PreviewUploadStats
+            scenario.onActivity { baseline = requireNotNull(it.studioViewport?.previewUploadStats()) }
+            assertEquals(5L, baseline.replacements - initial.replacements)
+            val heapBefore = android.os.Debug.getNativeHeapAllocatedSize()
+            val async = mutableListOf<Long>()
+            val deadline = SystemClock.elapsedRealtime() + 20_000
+            var attempts = 0
+            while (async.size < 10 && SystemClock.elapsedRealtime() < deadline) {
+                scenario.onActivity {
+                    val view = requireNotNull(it.studioViewport)
+                    val t = SystemClock.elapsedRealtimeNanos()
+                    val accepted = view.showLiveRecordingPreview(pixels)
+                    val elapsed = SystemClock.elapsedRealtimeNanos() - t
+                    attempts++
+                    if (accepted) async.add(elapsed)
+                }
+                SystemClock.sleep(50)
+            }
+            assertEquals("Accepted asynchronous uploads", 10, async.size)
+            val retireDeadline = SystemClock.elapsedRealtime() + 10_000
+            var retired = false
+            while (!retired && SystemClock.elapsedRealtime() < retireDeadline) {
+                scenario.onActivity {
+                    val stats = requireNotNull(it.studioViewport?.previewUploadStats())
+                    retired = stats.pending == 0 && stats.completions - baseline.completions == 10L
+                }
+                if (!retired) SystemClock.sleep(50)
+            }
+            assertTrue("Native descriptor callbacks did not retire ten leases", retired)
+            lateinit var after: PreviewUploadStats
+            scenario.onActivity {
+                val view = requireNotNull(it.studioViewport)
+                after = requireNotNull(view.previewUploadStats())
+                assertEquals(1, view.engineOpenCount)
+                assertEquals(original, it.activeDocument)
+                view.clearRecordingPreview()
+            }
+            assertEquals("Live preview replaced a matching texture", baseline.replacements, after.replacements)
+            assertTrue(after.allocations - baseline.allocations in 1L..2L)
+            frame(scenario, 0)
+            fun percentile(values: List<Long>, p: Double): Long =
+                values.sorted()[(kotlin.math.ceil(values.size * p).toInt() - 1).coerceIn(0, values.lastIndex)]
+            val heapAfter = android.os.Debug.getNativeHeapAllocatedSize()
+            val evidence = java.io.File(context.cacheDir, "studio-visual").apply { mkdirs() }
+            java.io.File(evidence, "preview-upload-metrics.txt").writeText(
+                "scope=owner-thread submit latency; not end-to-end frame latency\n" +
+                "sync_samples=${sync.size},sync_median_ns=${percentile(sync, .5)},sync_p95_ns=${percentile(sync, .95)}\n" +
+                "async_samples=${async.size},async_median_ns=${percentile(async, .5)},async_p95_ns=${percentile(async, .95)}\n" +
+                "attempts=$attempts,completed=10,allocations=${after.allocations-baseline.allocations}\n" +
+                "native_heap_before=$heapBefore,native_heap_after=$heapAfter\n"
+            )
+        }
+    }
+
     @Test fun boundedPhotoDecodeFitAndLiveReplacement() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val selfCheck = DeviceDiagnostics.checkSyntheticPngs()

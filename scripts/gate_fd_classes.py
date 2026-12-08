@@ -46,7 +46,7 @@ def analyze(directory):
     for cycle in range(2, 7):
         raw = read_histogram(directory / f"fd-{cycle}.txt")
         rows.append({**raw, **device["phases"]["fixture"]["samples"][cycle-1]})
-    tail = {**read_histogram(directory / "tail-fd-5.txt"), **device["tail"][0]["device"]}
+    tail = {**read_histogram(directory / "tail-fd-30.txt"), **device["tail"][-1]["device"]}
     return evaluate(rows, tail)
 
 

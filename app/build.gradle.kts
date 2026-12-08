@@ -1,3 +1,4 @@
+import java.io.File
 import org.gradle.process.ExecOperations
 import javax.inject.Inject
 
@@ -21,7 +22,7 @@ if (releaseSigningRequested) {
     }
 }
 val releaseKeystore = if (releaseSigningRequested) {
-    java.io.File(releaseSigningValues.getValue("ANDROIDMOCKS_KEYSTORE_PATH")!!).also {
+    File(releaseSigningValues.getValue("ANDROIDMOCKS_KEYSTORE_PATH")!!).also {
         require(it.isAbsolute && it.isFile && it.canRead()) {
             "Release signing requires a readable absolute keystore file path."
         }

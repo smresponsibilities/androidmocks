@@ -66,6 +66,56 @@ class MainActivity : ComponentActivity() {
     private var projectId = "default"
     private var testProject = false
     private var projectsOpen by mutableStateOf(false)
+    private var diagnosticsOpen by mutableStateOf(false)
+    private var diagnosticsSnapshot by mutableStateOf<DeviceDiagnostics.Snapshot?>(null)
+
+    private fun openDiagnostics() {
+        projectsOpen = false
+        diagnosticsSnapshot = null
+        diagnosticsOpen = true
+        photoWorker.execute {
+            val snapshot = DeviceDiagnostics.collect(applicationContext)
+            runOnUiThread {
+                if (!isDestroyed && diagnosticsOpen) diagnosticsSnapshot = snapshot
+            }
+        }
+    }
+
+    @Composable private fun DiagnosticsDialog() {
+        if (!diagnosticsOpen) return
+        val snapshot = diagnosticsSnapshot
+        val unavailable = stringResource(R.string.diagnostics_unavailable)
+        fun number(value: Number?): String = value?.toString() ?: unavailable
+        fun mib(value: Long?): String = value?.let { (it / (1024L * 1024L)).toString() } ?: unavailable
+        AlertDialog(
+            onDismissRequest = { diagnosticsOpen = false },
+            title = { Text(stringResource(R.string.diagnostics_title)) },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.diagnostics_note))
+                    if (snapshot == null) {
+                        CircularProgressIndicator()
+                    } else {
+                        Text(stringResource(R.string.diagnostics_api, snapshot.sdk))
+                        Text(stringResource(R.string.diagnostics_page, number(snapshot.pageBytes)))
+                        Text(stringResource(R.string.diagnostics_backend))
+                        Text(stringResource(R.string.diagnostics_fds, number(snapshot.fdCount)))
+                        Text(stringResource(R.string.diagnostics_heap, mib(snapshot.nativeHeapBytes)))
+                        Text(stringResource(R.string.diagnostics_storage, mib(snapshot.availableBytes)))
+                        Text(stringResource(R.string.diagnostics_thermal, number(snapshot.thermalStatus)))
+                        Text(stringResource(R.string.diagnostics_codec,
+                            number(snapshot.advertisedAvcProfiles), snapshot.totalAvcProfiles))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { diagnosticsOpen = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            }
+        )
+    }
     private var projectsLoading by mutableStateOf(false)
     private var projectIds by mutableStateOf<List<String>>(emptyList())
     private var projectActionFailed by mutableStateOf(false)
@@ -465,6 +515,10 @@ class MainActivity : ComponentActivity() {
                 OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
                     singleLine=true,label={ Text(stringResource(R.string.project_name)) })
                 Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
+                TextButton(onClick = ::openDiagnostics, enabled = !projectsLoading,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.diagnostics_title))
+                }
             } },confirmButton={ TextButton(onClick={ openProject(projectName,createOnly=true) },
                 enabled=!projectsLoading && projectName.matches(Regex("[A-Za-z0-9_-]{1,64}")) && projectName !in projectIds) {
                 Text(stringResource(R.string.project_create)) } },
@@ -624,6 +678,7 @@ class MainActivity : ComponentActivity() {
         setContent { StudioTheme {
             LaunchedEffect(exportHolder.revision) { launchReadyExport() }
             ProjectDialogs()
+            DiagnosticsDialog()
             RecordingDialogs()
             VideoExportStatus(videoHolder)
             if(batchBusy) AlertDialog(onDismissRequest={},title={Text(stringResource(R.string.batch_still_export))},

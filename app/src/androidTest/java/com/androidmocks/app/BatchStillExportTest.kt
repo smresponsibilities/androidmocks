@@ -25,7 +25,7 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=29)
 class BatchStillExportTest {
-    @Test fun twoImagesPublishSequentiallyWithoutChangingProject() {
+    @Test fun tenImagesPublishSequentiallyWithoutChangingProject() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val resolver=context.contentResolver
         val collection=MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -101,24 +101,24 @@ class BatchStillExportTest {
                         it.startBatch(List(11){red},MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null))
                     }
                     assertFalse(it.batchRunning)
-                    it.startBatch(listOf(red,green),MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null))
+                    it.startBatch(List(10) { index -> if (index % 2 == 0) red else green },MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null))
                     assertTrue(it.batchRunning)
                     stem=requireNotNull(it.batchExportStem)
                 }
                 var running=true
-                val end=SystemClock.elapsedRealtime()+90_000L
+                val end=SystemClock.elapsedRealtime()+150_000L
                 while(running && SystemClock.elapsedRealtime()<end) {
                     SystemClock.sleep(100)
                     scenario.onActivity {running=it.batchRunning}
                 }
                 assertFalse("Batch did not retire",running)
                 scenario.onActivity {
-                    assertEquals(2 to 2,it.batchProgress)
+                    assertEquals(10 to 10,it.batchProgress)
                     assertEquals(original,it.activeDocument)
                     assertEquals(1,it.studioViewport?.engineOpenCount)
                 }
                 val added=outputs()
-                assertEquals(2,added.size)
+                assertEquals(10,added.size)
                 assertTrue(added.values.all {it==0})
                 val identities=added.keys.map { uri ->
                     val bitmap=requireNotNull(resolver.openInputStream(uri)).use { requireNotNull(BitmapFactory.decodeStream(it)) }
@@ -132,7 +132,8 @@ class BatchStillExportTest {
                         if(redCount>greenCount)"red" else "green"
                     } finally {bitmap.recycle()}
                 }
-                assertEquals(setOf("red","green"),identities.toSet())
+                assertEquals(5,identities.count { it == "red" })
+                assertEquals(5,identities.count { it == "green" })
             }
         } catch(failure:Throwable) {
             primary=failure

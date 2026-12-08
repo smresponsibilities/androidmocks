@@ -215,4 +215,15 @@
     <string name="batch_still_complete">Batch export complete.</string>
     <string name="batch_still_cancelled">Batch stopped. Already saved images remain in Gallery.</string>
     <string name="batch_still_failed">Batch stopped after an error. Already saved images remain in Gallery.</string>
+    <string name="diagnostics_title">Device diagnostics</string>
+    <string name="diagnostics_unavailable">Unavailable</string>
+    <string name="diagnostics_note">Local snapshot only. No media, device identifiers or diagnostic data are sent. Advertised support is not a completed export test.</string>
+    <string name="diagnostics_api">Android API: %1$d</string>
+    <string name="diagnostics_page">Runtime memory page size (bytes): %1$s</string>
+    <string name="diagnostics_backend">Configured renderer: OpenGL (Filament). GPU driver identity not measured.</string>
+    <string name="diagnostics_fds">Open descriptor snapshot (approximate): %1$s</string>
+    <string name="diagnostics_heap">Allocated native heap (MiB): %1$s</string>
+    <string name="diagnostics_storage">Available app-volume storage (MiB): %1$s</string>
+    <string name="diagnostics_thermal">Android thermal status code: %1$s</string>
+    <string name="diagnostics_codec">Advertised AVC output profiles: %1$s / %2$d</string>
 </resources>

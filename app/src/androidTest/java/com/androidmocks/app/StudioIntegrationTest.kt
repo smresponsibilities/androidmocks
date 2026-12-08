@@ -73,6 +73,14 @@ class StudioIntegrationTest {
 
     @Test fun boundedPhotoDecodeFitAndLiveReplacement() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val diagnostics = DeviceDiagnostics.collect(context)
+        assertEquals(android.os.Build.VERSION.SDK_INT, diagnostics.sdk)
+        assertTrue("Runtime memory page size unavailable", (diagnostics.pageBytes ?: 0L) > 0L)
+        assertTrue("FD snapshot unavailable", (diagnostics.fdCount ?: 0) > 0)
+        assertTrue("Native heap snapshot unavailable", (diagnostics.nativeHeapBytes ?: -1L) >= 0L)
+        assertTrue("App storage snapshot unavailable", (diagnostics.availableBytes ?: -1L) >= 0L)
+        assertTrue(diagnostics.totalAvcProfiles > 0)
+        diagnostics.advertisedAvcProfiles?.let { assertTrue(it in 0..diagnostics.totalAvcProfiles) }
         // Actual 24-bit PNG, not merely an opaque RGBA pixel buffer.
         val sample=java.nio.ByteBuffer.allocate(4*4*4)
         repeat(16) { sample.put(30);sample.put(90);sample.put(120);sample.put((-1).toByte()) }

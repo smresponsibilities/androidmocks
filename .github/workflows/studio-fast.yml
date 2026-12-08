@@ -177,6 +177,17 @@ jobs:
           sha256sum -c evidence/r8-SHA256SUMS
           git rev-parse HEAD > evidence/source-commit.txt
           sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk app/build/outputs/apk/release/app-release-unsigned.apk > evidence/apk-SHA256SUMS
+      - name: Generate isolated dependency lock and checksum candidates (not trust approval)
+        run: |
+          set -euo pipefail
+          candidate="$(mktemp -d "$RUNNER_TEMP/androidmocks-lock-candidate.XXXXXX")"
+          trap 'rm -rf -- "$candidate"' EXIT
+          git archive HEAD | tar -x -C "$candidate"
+          cp gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties "$candidate/gradle/wrapper/"
+          cp gradlew gradlew.bat "$candidate/"
+          export CANDIDATE="$candidate"
+          bash scripts/collect_lock_candidate.sh "$candidate" "$PWD/evidence/dependency-candidate"
+          sha256sum -c evidence/apk-SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         id: publish
         if: always()

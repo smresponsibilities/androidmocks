@@ -1,0 +1,8 @@
+// Isolated lock candidate collection only. Existing remediation rules are unchanged.
+gradle.beforeProject { project ->
+    if (project.path == ':') {
+        project.buildscript.configurations.configureEach { cfg ->
+            if (cfg.name == 'classpath') cfg.resolutionStrategy.activateDependencyLocking()
+        }
+    }
+}

@@ -87,6 +87,10 @@ internal object RouteAVideoEncoder {
         var state = VideoJobState.create(plan.frameCount)
         progress(state)
         checkActive(cancelled)
+        ExportStorageBudget.requireAvailable(
+            android.os.StatFs(context.cacheDir.absolutePath).availableBytes,
+            plan.estimatedPayloadBytes
+        )
         val directory = Files.createTempDirectory(context.cacheDir.toPath(), "video-export-").toFile()
         val file = File(directory, "stage.mp4")
         var keepStage = false

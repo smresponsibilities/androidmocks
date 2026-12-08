@@ -13,7 +13,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Private storage only. All calls must run off the Android UI thread.
  * One application-scoped instance serializes imports, saves, deletes and collection. */
-internal class ProjectStorage<T>(private val root: File, private val codec: Codec<T>) {
+internal class ProjectStorage<T>(
+    private val root: File,
+    private val codec: Codec<T>,
+    private val writeManifest: (File, ByteArray) -> Unit = { temp, bytes ->
+        FileOutputStream(temp).use { out -> out.write(bytes); out.fd.sync() }
+    }
+) {
     interface Codec<T> {
         fun encode(value: T): ByteArray
         fun decode(bytes: ByteArray): T
@@ -101,7 +107,7 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
     private fun atomicWrite(destination: File,bytes: ByteArray) {
         val temp=File.createTempFile("manifest-",".tmp",destination.parentFile)
         try {
-            FileOutputStream(temp).use { out -> out.write(bytes); out.fd.sync() }
+            writeManifest(temp,bytes)
             Files.move(temp.toPath(),destination.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
         } finally { temp.delete() }
     }

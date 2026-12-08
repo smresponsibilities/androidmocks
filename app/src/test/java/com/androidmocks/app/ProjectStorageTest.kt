@@ -19,6 +19,40 @@ private object Codec:ProjectStorage.Codec<Doc> {
     }
 }
 class ProjectStorageTest {
+    @Test fun failedManifestWritesNeverReplaceCommittedProject() {
+        val root = Files.createTempDirectory("manifest-space-fault").toFile()
+        try {
+            var writesUntilFailure = Int.MAX_VALUE
+            val storage = ProjectStorage(root, Codec) { temp, bytes ->
+                if (--writesUntilFailure == 0) {
+                    temp.writeBytes(bytes.copyOf(bytes.size / 2))
+                    throw java.io.IOException("Injected ENOSPC after partial write")
+                }
+                java.io.FileOutputStream(temp).use { out -> out.write(bytes); out.fd.sync() }
+            }
+            val first = Doc("one", 1, emptySet())
+            storage.save(first)
+            // The next two writes are the backup and the replacement primary.
+            for (boundary in 1..2) {
+                writesUntilFailure = boundary
+                org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                    storage.save(Doc("one", 2, emptySet(), "replacement"))
+                }
+                check(storage.load("one") == ProjectStorage.Loaded.Found(first, false))
+                check(root.walkTopDown().none { it.name.startsWith("manifest-") && it.name.endsWith(".tmp") })
+            }
+            writesUntilFailure = 1
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                storage.save(Doc("new", 1, emptySet()))
+            }
+            check(storage.load("new") == ProjectStorage.Loaded.Missing)
+            check(root.listFiles()!!.none { it.name.startsWith("new-project-") })
+            writesUntilFailure = Int.MAX_VALUE
+            storage.save(Doc("one", 2, emptySet()))
+            check(storage.load("one") == ProjectStorage.Loaded.Found(Doc("one", 2, emptySet()), false))
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun selectionIsAtomicValidatedAndSurvivesNewStore() {
         val root = Files.createTempDirectory("selection-check").toFile()
         try {

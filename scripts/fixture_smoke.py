@@ -82,7 +82,7 @@ def verify_release_png(path):
         if image.format != "PNG" or image.mode != "RGBA":
             raise ValueError("Expected transparent RGBA PNG")
         image.load()
-        if max(image.size) != 640:
+        if image.size != (640, 640):
             raise ValueError(f"Unexpected still dimensions: {image.size}")
         alpha = image.getchannel("A")
         if alpha.getextrema() != (0, 255):

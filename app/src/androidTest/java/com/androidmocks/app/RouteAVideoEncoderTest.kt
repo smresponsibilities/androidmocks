@@ -41,6 +41,10 @@ class RouteAVideoEncoderTest {
         val result = DeviceDiagnostics.checkSyntheticVideo(context) { false }
         assertEquals(9L, result.frames)
         assertTrue(result.bytes > 0)
+        assertTrue(result.galleryVerified)
+        assertTrue(result.samples > 0)
+        assertTrue(result.sampledPeakPssKiB > 0)
+        assertTrue(result.encodeMillis >= 0)
         assertEquals(before, stages())
     }
 

@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.Debug
 import android.os.PowerManager
 import android.os.StatFs
+import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import java.io.File
@@ -135,23 +136,81 @@ internal object DeviceDiagnostics {
         return PngSelfCheck(verified, 10)
     }
 
-    data class VideoSelfCheck(val frames: Long, val bytes: Long)
+    data class VideoSelfCheck(
+        val frames: Long, val bytes: Long, val encodeMillis: Long,
+        val sampledPeakPssKiB: Int, val samples: Int,
+        val fdBefore: Int?, val fdAfter: Int?,
+        val thermalBefore: Int?, val thermalAfter: Int?,
+        val acceleration: CodecAcceleration, val galleryVerified: Boolean
+    ) {
+        val millisPerFrame: Double get() = encodeMillis.toDouble() / frames
+        fun report(): String = "frames=$frames, bytes=$bytes, encode_and_verify_ms=$encodeMillis, " +
+            "ms_per_frame=$millisPerFrame, sampled_peak_pss_KiB=$sampledPeakPssKiB, samples=$samples, " +
+            "fd_before=$fdBefore, fd_after=$fdAfter, thermal_before=$thermalBefore, " +
+            "thermal_after=$thermalAfter, acceleration=${acceleration.name}, gallery_verified=$galleryVerified"
+    }
 
-    /** Private synthetic render/encode; no Gallery writes or editor changes. */
+    /** Production route with a synthetic scene. Hardware mode is explicitly
+     * 1080p30 for 3s. The short variant keeps CI affordable. Both verify and
+     * remove the exact temporary Gallery item; never inspect other media.
+     */
     @RequiresApi(29)
-    fun checkSyntheticVideo(context: Context, cancelled: () -> Boolean): VideoSelfCheck {
+    fun checkSyntheticVideo(context: Context, cancelled: () -> Boolean,
+                            full: Boolean = false): VideoSelfCheck {
         val device = StudioDevice.PHONE
         val motion = MotionTimeline(listOf(
-            MotionKeyframe(device.homeRig(), transitionUs = 200_000),
-            MotionKeyframe(device.homeRig().orbit(20.0, 0.0), holdUs = 100_000)
+            MotionKeyframe(device.homeRig(), transitionUs = if (full) 2_000_000L else 200_000L),
+            MotionKeyframe(device.homeRig().orbit(20.0, 0.0), holdUs = if (full) 1_000_000L else 100_000L)
         ))
         val plan = VideoExportPlan(Scene(device = device, motion = motion),
-            VideoOutput(VideoQuality.HD, VideoFraming.PORTRAIT))
-        return RouteAVideoEncoder.encode(context, plan, null, cancelled = cancelled).use { stage ->
+            VideoOutput(if (full) VideoQuality.FULL_HD else VideoQuality.HD, VideoFraming.PORTRAIT))
+        check(plan.frameCount == if (full) 90L else 9L)
+        fun fd() = measure { collectFdClasses().values.sum() }
+        fun thermal() = measure { context.getSystemService(PowerManager::class.java)?.currentThermalStatus }
+        val fdBefore = fd()
+        val thermalBefore = thermal()
+        var peak = 0
+        var samples = 0
+        var lastSample = 0L
+        fun sample(force: Boolean = false) {
+            val now = SystemClock.elapsedRealtime()
+            if (force || now - lastSample >= 250) {
+                val pss = measure { Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss }
+                if (pss != null) { peak = maxOf(peak, pss); samples++ }
+                lastSample = now
+            }
+        }
+        sample(true)
+        val start = SystemClock.elapsedRealtime()
+        var elapsed: Long
+        var frames: Long
+        var bytes: Long
+        var acceleration: CodecAcceleration
+        RouteAVideoEncoder.encode(context, plan, null, cancelled = cancelled,
+            progress = { sample() }).use { stage ->
             check(stage.report.frameCount == plan.frameCount)
             check(stage.report.identity == VerifiedVideoBytes.identify(stage.file, cancelled))
-            VideoSelfCheck(stage.report.frameCount, stage.report.bytes)
+            elapsed = SystemClock.elapsedRealtime() - start
+            frames = stage.report.frameCount
+            bytes = stage.report.bytes
+            acceleration = stage.codec.acceleration
+            sample(true)
+            if (cancelled()) throw java.io.InterruptedIOException("Diagnostic cancelled")
+            val uri = GalleryVideoPublication.publish(context, stage.file, stage.report.identity,
+                "AndroidMocks-diagnostic-${java.util.UUID.randomUUID()}.mp4", cancelled)
+            // Production publication reads back and verifies exact bytes before
+            // committing. Only remove the precise URI returned by this operation.
+            try {
+                check(PendingGalleryRows.pendingState(context.contentResolver, uri) == 0)
+            } finally {
+                check(context.contentResolver.delete(uri, null, null) == 1) {
+                    "Diagnostic video was published but could not be removed"
+                }
+            }
         }
+        sample(true)
+        return VideoSelfCheck(frames, bytes, elapsed, peak, samples, fdBefore, fd(),
+            thermalBefore, thermal(), acceleration, true)
     }
 
     /** Call off the UI thread; codec enumeration can query platform services. */

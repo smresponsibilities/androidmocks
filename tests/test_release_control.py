@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from scripts.fixture_smoke import control_center, large_text_layout
+from scripts.fixture_smoke import control_center, large_text_layout, verify_release_png
 
 
 class ReleaseControlTest(unittest.TestCase):
@@ -35,3 +35,15 @@ class ReleaseControlTest(unittest.TestCase):
                 write(node('Export', box))
                 with self.assertRaises(ValueError):
                     large_text_layout(path, 160, 320, 640)
+
+    def test_release_png_requires_exact_square(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "render.png"
+            image = Image.new("RGBA", (640, 640))
+            image.putpixel((320, 320), (12, 42, 81, 255))
+            image.save(path)
+            verify_release_png(path)
+            image.crop((0, 0, 640, 480)).save(path)
+            with self.assertRaises(ValueError):
+                verify_release_png(path)

@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
         val app = applicationContext
         photoWorker.execute {
             val result = try {
-                DeviceDiagnostics.checkSyntheticVideo(app, diagnosticsVideoCancel::get)
+                DeviceDiagnostics.checkSyntheticVideo(app, diagnosticsVideoCancel::get, full = true)
             } catch (failure: Exception) {
                 if (failure is NativeCleanupFailure || failure is VideoNativeOwnershipFailure) throw failure
                 null
@@ -150,10 +150,10 @@ class MainActivity : ComponentActivity() {
             append("Native AVC stage self-check: ").append(when {
                 diagnosticsVideoRunning -> "running"
                 diagnosticsVideoFailed -> "failed or cancelled"
-                video != null -> "${video.frames} frames, ${video.bytes} bytes verified"
+                video != null -> video.report()
                 else -> "not run"
             }).append('\n')
-            append("Full hardware certification, Gallery smoke, GL driver strings and peak timing are not included.")
+            append("Full hardware certification, native still/batch smoke and GL driver strings are not included. PSS peak is sampled, not an absolute maximum.")
         }
         getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
             android.content.ClipData.newPlainText("AndroidMocks diagnostics", report))
@@ -218,6 +218,7 @@ class MainActivity : ComponentActivity() {
                             if (diagnosticsVideoFailed) Text(stringResource(R.string.diagnostics_video_failed))
                             diagnosticsVideoResult?.let { result ->
                                 Text(stringResource(R.string.diagnostics_video_result, result.frames, result.bytes))
+                                Text(result.report(), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }

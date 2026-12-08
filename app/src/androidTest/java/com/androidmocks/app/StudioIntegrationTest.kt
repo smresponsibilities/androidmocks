@@ -71,6 +71,56 @@ class StudioIntegrationTest {
         throw AssertionError("Studio device did not render")
     }
 
+    @Test fun fiveAdaptiveConfigurationCyclesPreserveProjectAndVisibleCanvas() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        launchProject().use { scenario ->
+            frame(scenario, 0)
+            lateinit var expected: ProjectDocument
+            scenario.onActivity { activity ->
+                activity.selectDevice(StudioDevice.TABLET)
+                activity.selectComposition(com.androidmocks.model.StudioComposition.HERO)
+                expected = requireNotNull(activity.activeDocument)
+            }
+            ProjectStore.get(context).flush(expected.projectId).get(15, TimeUnit.SECONDS).getOrThrow()
+            frame(scenario, 0)
+            val trace = StringBuilder()
+            val dimensions = mutableSetOf<Pair<Int, Int>>()
+            repeat(5) { index ->
+                val landscape = index % 2 == 0
+                val target = if (landscape) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                val orientation = if (landscape) android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    else android.content.res.Configuration.ORIENTATION_PORTRAIT
+                scenario.onActivity { it.requestedOrientation = target }
+                val deadline = SystemClock.elapsedRealtime() + 20_000
+                var ready = false
+                while (!ready && SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity { activity ->
+                        val viewport = activity.studioViewport
+                        ready = activity.resources.configuration.orientation == orientation &&
+                            activity.activeDocument == expected && viewport != null &&
+                            viewport.holder.surface.isValid && viewport.width > 0 && viewport.height > 0 &&
+                            viewport.submittedFrameCount > 0 && !viewport.screenPreparationPending
+                    }
+                    if (!ready) SystemClock.sleep(100)
+                }
+                assertTrue("Resize $index did not restore the original project and native surface", ready)
+                val submitted = frame(scenario, 0)
+                scenario.onActivity { activity ->
+                    val viewport = requireNotNull(activity.studioViewport)
+                    assertEquals(expected, activity.activeDocument)
+                    assertEquals(expected.scene.studioRig, viewport.displayedStudioRig)
+                    assertEquals(1, viewport.engineOpenCount)
+                    dimensions.add(viewport.width to viewport.height)
+                    trace.append("cycle=$index,orientation=$orientation,viewport=${viewport.width}x${viewport.height},frame=$submitted\n")
+                }
+            }
+            assertTrue("Configuration never resized the viewport", dimensions.size >= 2)
+            val folder = java.io.File(context.cacheDir, "studio-visual").apply { mkdirs() }
+            java.io.File(folder, "adaptive-configuration-cycles.txt").writeText(trace.toString())
+        }
+    }
+
     @Test fun livePreviewReusesNativeTextureAndRetiresUploadLeases() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         launchProject().use { scenario ->

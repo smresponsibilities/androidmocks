@@ -177,15 +177,15 @@ grep -q 'Status: ok' "$out/studio-launch.txt" || studio_failed=1
 adb_cmd shell am force-stop com.androidmocks.app
 adb_cmd shell run-as com.androidmocks.app rm -rf cache/studio-visual
 studio_rc=0
-timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
+timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.StudioIntegrationTest \
   com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/studio-instrumentation.txt" || studio_rc=$?
-if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(8 tests\)$' "$out/studio-instrumentation.txt" ||
+if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(9 tests\)$' "$out/studio-instrumentation.txt" ||
    ! grep -q '^INSTRUMENTATION_CODE: -1' "$out/studio-instrumentation.txt"; then
   studio_failed=1
 fi
 mkdir -p "$out/studio-visual"
-for name in preview-upload-metrics.txt phone-editor.png phone-pose-rulers.png phone-light-aim.png phone-export-menu.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png landscape-first.png landscape-presentation.txt phone-opaque-focus.jpg phone-rear-studio.png phone-rear-oblique.png phone-rear-opaque.png tablet-rear-opaque.png slab-rear-opaque.png phone-glare-subtle.png phone-glare-crisp.png; do
+for name in adaptive-configuration-cycles.txt preview-upload-metrics.txt phone-editor.png phone-pose-rulers.png phone-light-aim.png phone-export-menu.png tablet-editor.png phone-front.png phone-hero.png phone-rear.png crop-square.png tablet-landscape.png landscape-first.png landscape-presentation.txt phone-opaque-focus.jpg phone-rear-studio.png phone-rear-oblique.png phone-rear-opaque.png tablet-rear-opaque.png slab-rear-opaque.png phone-glare-subtle.png phone-glare-crisp.png; do
   if ! adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/studio-visual/$name" ||
      ! test -s "$out/studio-visual/$name"; then
     studio_failed=1

@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.PixelCopy
-import androidx.annotation.RequiresApi
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -31,7 +30,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Separate gate: actual platform adjacent launch, not an orientation or wm-size simulation. */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 32)
-@RequiresApi(32)
 class SplitScreenStudioTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 

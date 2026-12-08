@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
     private var batchCancelled by mutableStateOf(false)
     internal val batchProgress:Pair<Int,Int> get()=batchCompleted to batchTotal
     internal val batchRunning:Boolean get()=batchBusy
+    internal var batchExportStem:String?=null
+        private set
     private val batchPicker=registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         val request=batchRequest
         batchRequest=null
@@ -151,6 +153,8 @@ class MainActivity : ComponentActivity() {
         pauseMotion()
         batchResult=0;batchBusy=true;batchCancelled=false;batchTotal=uris.size;batchCompleted=0
         val token=++batchGeneration
+        val stem="AndroidMocks-Batch-${java.util.UUID.randomUUID()}"
+        batchExportStem=stem
         val frozenDevice=editor.scene.device
         val frozenFit=screenFit
         val context=applicationContext
@@ -188,7 +192,7 @@ class MainActivity : ComponentActivity() {
                         photoWorker.execute {
                             val ok=runCatching {
                                 val bytes=StillPng.encode(size,rgba,options.format,requireOpaque=options.play!=null)
-                                val name="AndroidMocks-Batch-${System.currentTimeMillis()}-${index+1}.${options.format.extension}"
+                                val name="$stem-${index+1}.${options.format.extension}"
                                 StillPng.writeGallery(context,name,bytes,options.format)
                             }.isSuccess
                             runOnUiThread {

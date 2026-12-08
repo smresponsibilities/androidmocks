@@ -1,6 +1,9 @@
 package com.androidmocks.app
 
 import android.content.ContentUris
+import android.content.ContentResolver
+import android.os.Build
+import android.os.Bundle
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -30,13 +33,29 @@ class BatchStillExportTest {
         val id=MediaStore.MediaColumns._ID
         val name=MediaStore.MediaColumns.DISPLAY_NAME
         val created=mutableListOf<Uri>()
+        var stem:String?=null
+        @Suppress("DEPRECATION") // API29 compatibility only.
         fun outputs():Map<Uri,Int> {
-            @Suppress("DEPRECATION")
-            val includingPending=MediaStore.setIncludePending(collection)
+            val prefix=stem ?: return emptyMap()
+            val owner=MediaStore.MediaColumns.OWNER_PACKAGE_NAME
+            val path=MediaStore.MediaColumns.RELATIVE_PATH
+            val cols=arrayOf(id,pending,name,owner,path)
+            val selection="$name LIKE ? AND $path = ?"
+            val args=arrayOf("$prefix-%","Pictures/AndroidMocks/")
+            val cursor=if(Build.VERSION.SDK_INT>=30) resolver.query(collection,cols,Bundle().apply {
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING,MediaStore.MATCH_INCLUDE)
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION,selection)
+                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,args)
+            },null) else resolver.query(MediaStore.setIncludePending(collection),cols,selection,args,null)
             val result=mutableMapOf<Uri,Int>()
-            resolver.query(includingPending,arrayOf(id,pending),"$name LIKE ?",arrayOf("AndroidMocks-Batch-%"),null).use { cursor ->
-                requireNotNull(cursor)
-                while(cursor.moveToNext())result[ContentUris.withAppendedId(collection,cursor.getLong(0))]=cursor.getInt(1)
+            requireNotNull(cursor).use {
+                while(it.moveToNext()) {
+                    // Provider filters are not the ownership proof: independently
+                    // check exact operation prefix, path and app ownership.
+                    if(it.getString(2)?.startsWith("$prefix-")!=true ||
+                        it.getString(3)!=context.packageName || it.getString(4)!="Pictures/AndroidMocks/") continue
+                    result[ContentUris.withAppendedId(collection,it.getLong(0))]=it.getInt(1)
+                }
             }
             return result
         }
@@ -58,7 +77,7 @@ class BatchStillExportTest {
             assertEquals(1,resolver.update(uri,ContentValues().apply {put(pending,0)},null,null))
             return uri
         }
-        val before=outputs()
+        var primary:Throwable?=null
         try {
             val red=input(Color.RED);val green=input(Color.GREEN)
             val intent=android.content.Intent(context,MainActivity::class.java)
@@ -84,6 +103,7 @@ class BatchStillExportTest {
                     assertFalse(it.batchRunning)
                     it.startBatch(listOf(red,green),MainActivity.BatchOptions(false,StillAspect.SQUARE,640,StillFormat.PNG,null))
                     assertTrue(it.batchRunning)
+                    stem=requireNotNull(it.batchExportStem)
                 }
                 var running=true
                 val end=SystemClock.elapsedRealtime()+90_000L
@@ -97,7 +117,7 @@ class BatchStillExportTest {
                     assertEquals(original,it.activeDocument)
                     assertEquals(1,it.studioViewport?.engineOpenCount)
                 }
-                val added=outputs().filterKeys {it !in before}
+                val added=outputs()
                 assertEquals(2,added.size)
                 assertTrue(added.values.all {it==0})
                 val identities=added.keys.map { uri ->
@@ -114,8 +134,27 @@ class BatchStillExportTest {
                 }
                 assertEquals(setOf("red","green"),identities.toSet())
             }
+        } catch(failure:Throwable) {
+            primary=failure
+            throw failure
         } finally {
-            (created+outputs().keys.filter {it !in before}).forEach {resolver.delete(it,null,null)}
+            // Only exact input insertion URIs and independently verified rows
+            // from this operation. Preserve the primary test failure.
+            val cleanupFailures=mutableListOf<Throwable>()
+            val published=try {outputs().keys.toList()} catch(failure:Throwable) {
+                cleanupFailures.add(failure);emptyList()
+            }
+            for(uri in (created+published).distinct()) {
+                try {
+                    if(PendingGalleryRows.pendingState(resolver,uri)!=null)
+                        assertEquals("Cleanup of test-owned row $uri",1,resolver.delete(uri,null,null))
+                } catch(failure:Throwable) {cleanupFailures.add(failure)}
+            }
+            if(cleanupFailures.isNotEmpty()) {
+                val original=primary ?: cleanupFailures.removeAt(0)
+                cleanupFailures.filter {it!==original}.forEach(original::addSuppressed)
+                if(primary==null) throw original
+            }
         }
     }
 }

@@ -156,7 +156,7 @@ import com.androidmocks.model.StillAspect
                             DropdownMenuItem(text={Text(stringResource(R.string.studio_redo))},enabled=canRedo,
                                 onClick={actionsOpen=false;redo()},modifier=Modifier.heightIn(min=48.dp))
                             DropdownMenuItem(text={Text(aspectLabel)},enabled=enabled,
-                                onClick={actionsOpen=false;aspectOpen=true},modifier=Modifier.heightIn(min=48.dp))
+                                onClick={actionsOpen=false;export()},modifier=Modifier.heightIn(min=48.dp))
                         }
                     }
                 } else {
@@ -172,7 +172,7 @@ import com.androidmocks.model.StillAspect
                                 // On 320dp keep each action at least 48dp; the
                                 // compact switch exposes the destination mode.
                                 StudioModeButton(if(videoMode) R.string.studio_mode_photo else R.string.studio_mode_video,
-                                    true,enabled,{changeMode(!videoMode)},Modifier.weight(1f))
+                                    true,enabled,{changeMode(!videoMode)},Modifier.weight(1f),destinationAction=true)
                             }
                         }
                     } else Spacer(Modifier.weight(1f))
@@ -267,13 +267,17 @@ import com.androidmocks.model.StillAspect
         StudioGlyph(glyph,if(enabled) StudioInk else StudioMuted.copy(alpha=.45f))
     }
 }
-@Composable private fun StudioModeButton(label:Int,selected:Boolean,enabled:Boolean,onClick:()->Unit,modifier:Modifier) {
+@Composable private fun StudioModeButton(label:Int,selected:Boolean,enabled:Boolean,onClick:()->Unit,modifier:Modifier,destinationAction:Boolean=false) {
     val name=stringResource(label)
     val fill by animateColorAsState(if(selected) StudioChip else Color.Transparent,
         spring(stiffness=Spring.StiffnessMediumLow),label="mode fill")
     val ink by animateColorAsState(if(selected) StudioAccent else StudioMuted,
         spring(stiffness=Spring.StiffnessMediumLow),label="mode ink")
-    Box(modifier.height(48.dp).selectable(selected,enabled=enabled,onClick=onClick,role=Role.Tab)
+    // A selected accessibility tab is not an actionable destination on Android.
+    // The compact control is a button that switches TO the named mode.
+    val action=if(destinationAction) Modifier.clickable(enabled=enabled,role=Role.Button,onClick=onClick)
+        else Modifier.selectable(selected,enabled=enabled,onClick=onClick,role=Role.Tab)
+    Box(modifier.height(48.dp).then(action)
         .semantics { contentDescription=name },contentAlignment=Alignment.Center) {
         Box(Modifier.fillMaxWidth().height(30.dp).padding(horizontal=1.dp)
             .background(fill,RoundedCornerShape(15.dp)),

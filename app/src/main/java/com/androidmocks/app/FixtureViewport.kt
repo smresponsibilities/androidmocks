@@ -840,7 +840,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val uploads = liveScreenUploads
         val lease = uploads.acquire(pixels.rgba) ?: return false
         try {
-            val descriptor = PixelBufferDescriptor(lease.bytes, Texture.Format.RGBA, Texture.Type.UBYTE)
+            val descriptor = Texture.PixelBufferDescriptor(lease.bytes, Texture.Format.RGBA, Texture.Type.UBYTE)
             descriptor.setCallback(Handler(Looper.getMainLooper()), Runnable { uploads.release(lease) })
             texture.setImage(engine, 0, descriptor)
             texture.generateMipmaps(engine)

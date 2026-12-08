@@ -44,8 +44,17 @@ class StudioProbeTest(unittest.TestCase):
         self.assertLess(max(radiance(left[0])),5)
 
     def test_rear_fill_is_broad_and_bounded(self):
-        rear=SOFTBOXES[-1]
+        fills=[box for box in SOFTBOXES if box[0][2]<-.9 and box[3]>.4 and box[4]>.4]
+        self.assertEqual(len(fills),1)
+        rear=fills[0]
         self.assertLess(rear[0][2],-.9)
         self.assertGreater(rear[3],.4)
         self.assertGreater(rear[4],.4)
         self.assertTrue(all(2.5<v<4.5 for v in radiance(rear[0])))
+
+    def test_offset_rear_rim_is_narrow_and_bounded(self):
+        rims=[box for box in SOFTBOXES if box[0][2]<-.6 and box[3]<=.1 and box[4]>=.4]
+        self.assertEqual(len(rims),1)
+        rim=rims[0]
+        self.assertGreater(min(radiance(rim[0])),3)
+        self.assertLess(max(radiance(rim[0])),10)

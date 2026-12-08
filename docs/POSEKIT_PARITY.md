@@ -72,3 +72,7 @@ PoseKit independent walkthrough images [close-up](https://dailydesignchallenge.c
 ## Visual reset — user rejected current look
 
 See [Premium visual redesign](PREMIUM_VISUAL_REDESIGN.md) for 41 substantive sources, current repository diagnosis, six independently rendered offline look-development views and a curved-optics prototype that was rejected as final visual quality. Stop treating material tweaks or green CI as a design milestone. One original flagship, model-first macro review, shaped studio reflection lighting, composed native evidence, user visual approval, then expand. Previous clearcoat remains an unapproved candidate. Run83 failed a test-only lint rule; fix without changing API32 eligibility or native expectations. No new production look changes in this commit.
+
+## Paper direction selected — 2026-12-09
+
+User selected Paper from the prior offline reference studies. [Paper implementation contract](lookdev/paper/README.md) supersedes open-ended style exploration. Reference renderer is committed byte-identically and regenerated both Paper PNGs with exact hashes. Next: one opt-in native Paper flagship scene, matched 3:4 camera/background/lighting, preserve readable screen and existing saved projects, then real native review. Noir/Mineral and separate optics candidate are not approved for production. Do not assign parity scores or mark tickets done on this visual-direction decision.

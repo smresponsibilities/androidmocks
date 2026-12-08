@@ -13,6 +13,10 @@ An independent, offline-first Android studio for turning screenshots and screen 
 - [Testing](docs/TESTING_STRATEGY.md), [performance](docs/PERFORMANCE_BUDGET.md), [privacy](docs/PRIVACY.md)
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md), [agent instructions](AGENTS.md)
 
+## Current visual direction
+
+**Paper** is the selected look-development target: a warm directional studio backdrop, large diagonal device composition, restrained silver reflections and readable screen content. See the [Paper reference and reproduction contract](docs/lookdev/paper/README.md) and [premium visual redesign research](docs/PREMIUM_VISUAL_REDESIGN.md). Paper is an offline reference, not a shipped or certified native scene. Native translation and visual approval remain pending.
+
 ## Intended experience
 
 Import local media → choose a device → compose camera, lighting and background → preview → export a still image or animated video. Keep source media private. Start with independently modeled generic devices; expand only with verified rights.

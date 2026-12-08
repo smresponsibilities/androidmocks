@@ -93,3 +93,7 @@ Run 76 completed: host preflight, fast build and API26 green; API36 job 14764599
 ## Run 78 verified checkpoint — 2026-12-08
 
 [Run 78](https://github.com/smresponsibilities/androidmocks/actions/runs/48129252508) on 215b80a passed both native APIs, host/build, and preview; exact Gallery 3/3 and production video 7/7 include new ENOSPC-boundary tests. Batch 2 remains open for retained rotation, project failure injection, adversarial media and physical FD evidence. Next candidate serializes Gallery admission with cancellation and preserves committed count. Pure gate tested locally twice; Android integration pending. No ticket status promotion, physical signoff or release approval.
+
+## Current execution checkpoint — Paper direction selected (2026-12-09)
+
+Run 82 all five green on c9d5f14; Run 83 failed strict test-only lint; correction 07bd719 is under [Run 84](https://github.com/smresponsibilities/androidmocks/actions/runs/48174805786), host passed, Android build active when checked. The user selected Paper's offline visual study. Follow [Paper reference contract](lookdev/paper/README.md) for the next native product slice. Focus one flagship, opt-in scene, camera and directional backdrop, then native lighting comparison and visual review. No broad model/scene rollout, default change, release, signing, physical gate waiver or ticket closure. Existing release gates and 142-ticket ledger remain intact. See PREMIUM_VISUAL_REDESIGN.md for source-level diagnosis and research.

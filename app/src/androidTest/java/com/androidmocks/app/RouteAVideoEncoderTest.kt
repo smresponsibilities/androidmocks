@@ -34,6 +34,16 @@ class RouteAVideoEncoderTest {
         return VideoExportPlan(Scene(device = device, motion = motion), VideoOutput(quality, framing))
     }
 
+    @Test fun syntheticDiagnosticVideoRetiresPrivateStage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun stages() = context.cacheDir.listFiles()!!.filter { it.name.startsWith("video-export-") }.map { it.name }.toSet()
+        val before = stages()
+        val result = DeviceDiagnostics.checkSyntheticVideo(context) { false }
+        assertEquals(9L, result.frames)
+        assertTrue(result.bytes > 0)
+        assertEquals(before, stages())
+    }
+
     @Test fun hdPortraitProductionStage() = verify(VideoQuality.HD, VideoFraming.PORTRAIT)
     @Test fun fullHdLandscapeProductionStage() = verify(VideoQuality.FULL_HD, VideoFraming.LANDSCAPE)
 

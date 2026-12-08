@@ -230,4 +230,8 @@
     <string name="diagnostics_png_run">Run PNG self-check</string>
     <string name="diagnostics_png_failed">PNG self-check failed.</string>
     <string name="diagnostics_png_result">PNG self-check: %1$d / %2$d verified.</string>
+    <string name="diagnostics_video_scope">Render a short synthetic AVC clip, verify its frame timing and container, then delete the private file. Does not publish to Gallery or test decoded image quality.</string>
+    <string name="diagnostics_video_run">Run native video self-check</string>
+    <string name="diagnostics_video_failed">Video self-check failed or was cancelled.</string>
+    <string name="diagnostics_video_result">Video self-check: %1$d frames, %2$d bytes verified.</string>
 </resources>

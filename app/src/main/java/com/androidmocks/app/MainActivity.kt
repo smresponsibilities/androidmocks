@@ -71,9 +71,38 @@ class MainActivity : ComponentActivity() {
     private var diagnosticsCheckRunning by mutableStateOf(false)
     private var diagnosticsCheckResult by mutableStateOf<DeviceDiagnostics.PngSelfCheck?>(null)
     private var diagnosticsCheckFailed by mutableStateOf(false)
+    private var diagnosticsVideoRunning by mutableStateOf(false)
+    private var diagnosticsVideoResult by mutableStateOf<DeviceDiagnostics.VideoSelfCheck?>(null)
+    private var diagnosticsVideoFailed by mutableStateOf(false)
+    private val diagnosticsVideoCancel = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun runDiagnosticsVideo() {
+        if (Build.VERSION.SDK_INT < 29 || !diagnosticsOpen || diagnosticsCheckRunning ||
+            exportBusy || importing || !started) return
+        diagnosticsVideoCancel.set(false)
+        diagnosticsVideoRunning = true
+        diagnosticsVideoResult = null
+        diagnosticsVideoFailed = false
+        val app = applicationContext
+        photoWorker.execute {
+            val result = try {
+                DeviceDiagnostics.checkSyntheticVideo(app, diagnosticsVideoCancel::get)
+            } catch (failure: Exception) {
+                if (failure is NativeCleanupFailure || failure is VideoNativeOwnershipFailure) throw failure
+                null
+            }
+            runOnUiThread {
+                if (!isDestroyed) {
+                    diagnosticsVideoResult = result
+                    diagnosticsVideoFailed = result == null
+                    diagnosticsVideoRunning = false
+                }
+            }
+        }
+    }
 
     private fun runDiagnosticsCheck() {
-        if (!diagnosticsOpen || diagnosticsCheckRunning) return
+        if (!diagnosticsOpen || diagnosticsCheckRunning || diagnosticsVideoRunning) return
         diagnosticsCheckRunning = true
         diagnosticsCheckResult = null
         diagnosticsCheckFailed = false
@@ -113,7 +142,7 @@ class MainActivity : ComponentActivity() {
         fun number(value: Number?): String = value?.toString() ?: unavailable
         fun mib(value: Long?): String = value?.let { (it / (1024L * 1024L)).toString() } ?: unavailable
         AlertDialog(
-            onDismissRequest = { diagnosticsOpen = false },
+            onDismissRequest = { if (!diagnosticsVideoRunning) diagnosticsOpen = false },
             title = { Text(stringResource(R.string.diagnostics_title)) },
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
@@ -133,7 +162,7 @@ class MainActivity : ComponentActivity() {
                             number(snapshot.advertisedAvcProfiles), snapshot.totalAvcProfiles))
                         HorizontalDivider()
                         Text(stringResource(R.string.diagnostics_png_scope))
-                        OutlinedButton(onClick = ::runDiagnosticsCheck, enabled = !diagnosticsCheckRunning,
+                        OutlinedButton(onClick = ::runDiagnosticsCheck, enabled = !diagnosticsCheckRunning && !diagnosticsVideoRunning,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.diagnostics_png_run))
                         }
@@ -142,11 +171,32 @@ class MainActivity : ComponentActivity() {
                         diagnosticsCheckResult?.let { result ->
                             Text(stringResource(R.string.diagnostics_png_result, result.verified, result.total))
                         }
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            HorizontalDivider()
+                            Text(stringResource(R.string.diagnostics_video_scope))
+                            OutlinedButton(onClick = ::runDiagnosticsVideo,
+                                enabled = !diagnosticsCheckRunning && !diagnosticsVideoRunning && !exportBusy,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.diagnostics_video_run))
+                            }
+                            if (diagnosticsVideoRunning) {
+                                CircularProgressIndicator()
+                                TextButton(onClick = { diagnosticsVideoCancel.set(true) },
+                                    modifier = Modifier.heightIn(min = 48.dp)) {
+                                    Text(stringResource(android.R.string.cancel))
+                                }
+                            }
+                            if (diagnosticsVideoFailed) Text(stringResource(R.string.diagnostics_video_failed))
+                            diagnosticsVideoResult?.let { result ->
+                                Text(stringResource(R.string.diagnostics_video_result, result.frames, result.bytes))
+                            }
+                        }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { diagnosticsOpen = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(onClick = { diagnosticsOpen = false }, enabled = !diagnosticsVideoRunning,
+                    modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(android.R.string.ok))
                 }
             }
@@ -578,7 +628,7 @@ class MainActivity : ComponentActivity() {
     private var videoHolder = VideoExportRetainer()
     private val exportHandler = Handler(Looper.getMainLooper())
     private var resumed = false
-    private val exportBusy: Boolean get() { exportHolder.revision; return batchBusy || recordingStartingExport || exportHolder.session.stage != StillExportSession.Stage.IDLE || videoHolder.busy }
+    private val exportBusy: Boolean get() { exportHolder.revision; return diagnosticsVideoRunning || batchBusy || recordingStartingExport || exportHolder.session.stage != StillExportSession.Stage.IDLE || videoHolder.busy }
     private val exportMessage: Int get() = exportHolder.message
     private val savePngDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.PNG.mimeType)) { uri ->
         onStillDocument(StillFormat.PNG,uri)
@@ -983,7 +1033,7 @@ class MainActivity : ComponentActivity() {
         if(Build.VERSION.SDK_INT>=29 && !recordingStartingExport && recordingDraft==null && recordingThumbnails.isEmpty())
             pendingRecording?.let {loadRecordingThumbnails(it.media)}
     }
-    override fun onStop() { if(batchBusy) batchCancelled=true; stopRecordingPreview(); pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onStop() { diagnosticsVideoCancel.set(true); if(batchBusy) batchCancelled=true; stopRecordingPreview(); pauseMotion(); touch.cancel(); editor.activeGestureId?.let { dispatch(EditorAction.CancelGesture(it)) }; saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++

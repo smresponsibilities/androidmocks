@@ -4,6 +4,15 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import com.androidmocks.model.StillSize
+import com.androidmocks.model.MotionKeyframe
+import com.androidmocks.model.MotionTimeline
+import com.androidmocks.model.Scene
+import com.androidmocks.model.StudioDevice
+import com.androidmocks.model.VideoExportPlan
+import com.androidmocks.model.VideoOutput
+import com.androidmocks.model.VideoQuality
+import com.androidmocks.model.VideoFraming
+import androidx.annotation.RequiresApi
 import java.nio.ByteBuffer
 import android.os.Build
 import android.os.Debug
@@ -64,6 +73,25 @@ internal object DeviceDiagnostics {
             } finally { image.recycle() }
         }
         return PngSelfCheck(verified, 10)
+    }
+
+    data class VideoSelfCheck(val frames: Long, val bytes: Long)
+
+    /** Private synthetic render/encode; no Gallery writes or editor changes. */
+    @RequiresApi(29)
+    fun checkSyntheticVideo(context: Context, cancelled: () -> Boolean): VideoSelfCheck {
+        val device = StudioDevice.PHONE
+        val motion = MotionTimeline(listOf(
+            MotionKeyframe(device.homeRig(), transitionUs = 200_000),
+            MotionKeyframe(device.homeRig().orbit(20.0, 0.0), holdUs = 100_000)
+        ))
+        val plan = VideoExportPlan(Scene(device = device, motion = motion),
+            VideoOutput(VideoQuality.HD, VideoFraming.PORTRAIT))
+        return RouteAVideoEncoder.encode(context, plan, null, cancelled = cancelled).use { stage ->
+            check(stage.report.frameCount == plan.frameCount)
+            check(stage.report.identity == VerifiedVideoBytes.identify(stage.file, cancelled))
+            VideoSelfCheck(stage.report.frameCount, stage.report.bytes)
+        }
     }
 
     /** Call off the UI thread; codec enumeration can query platform services. */

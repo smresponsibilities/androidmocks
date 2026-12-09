@@ -112,3 +112,7 @@ Directly inspected pinned GitHub source above; web rechecked official PoseKit an
 - [LearnOpenGL specular IBL](https://learnopengl.com/PBR/IBL/Specular-IBL) — prefilter.
 - [Mockuuups Studio](https://mockuuups.studio/) — finished scene selection.
 - [Shapr3D](https://www.shapr3d.com/) — contextual 3D controls.
+
+## Additional source finding and V0 first experiment
+PhotoImport.kt screenPixels() has a second fixed resampling stage: 1536px height, roughly 717px width for PHONE. FieldNotesDemo itself generates 708×1536 for the flagship. VideoSceneRenderer explicitly requires 1536px fitted height for both still and recording snapshots; the importer also intentionally does not retain original content/provider URI. API26/27 BitmapFactory power-of-two sampling can be more conservative than API28+ ImageDecoder. These are potential detail-loss stages, not yet causal proof. Do not globally raise limits or persist original media without revisiting privacy/resource contracts.
+First experiment adds bounded targetHeight 1536..2048 with unchanged default 1536 and native ScreenSharpnessProbeTest on API36. A newly drawn 2048-high diagnostic source passes through real decode; two exact 1536×2048 PNGs differ only in fitted texture height. Existing production quality, source cap, video contracts and appearance remain unchanged. CI extracts originals, central unscaled crops and dimensions/hash report. A green diagnostic proves captures exist, not that one is sharper. Actual evidence pending CI and inspection.

@@ -144,9 +144,12 @@ internal enum class ScreenFit { CONTAIN, COVER }
 
 internal data class ScreenPixels(val width: Int, val height: Int, val rgba: ByteBuffer)
 
-internal fun screenPixels(photo: Bitmap, device: com.androidmocks.model.StudioDevice, fit: ScreenFit): ScreenPixels {
+internal fun screenPixels(photo: Bitmap, device: com.androidmocks.model.StudioDevice, fit: ScreenFit,
+    targetHeight: Int = 1536): ScreenPixels {
+    // Existing preview/video contract stays at 1536; higher resolution is a bounded still diagnostic.
+    require(targetHeight in 1536..2048)
     val aspect = device.screenAspect
-    val h = 1536
+    val h = targetHeight
     val w = (h*aspect).roundToInt()
     val scale = if (fit == ScreenFit.CONTAIN) min(w.toFloat()/photo.width,h.toFloat()/photo.height)
         else max(w.toFloat()/photo.width,h.toFloat()/photo.height)

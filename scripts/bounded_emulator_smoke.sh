@@ -454,6 +454,352 @@ for patch in red green blue yellow gray white teal; do
   done
 done
 
+# V0 bounded diagnostic: one device, same source/pose, only fitted texture height changes.
+# API36 first; not a substitute for physical GPU or visual review.
+if [[ "$api" -eq 36 ]]; then
+  sharp_dir="$out/screen-sharpness-probe"
+  mkdir -p "$sharp_dir"
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell run-as com.androidmocks.app rm -rf cache/screen-sharpness-probe
+  sharp_rc=0
+  timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.ScreenSharpnessProbeTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$sharp_dir/instrumentation.txt" || sharp_rc=$?
+  for name in source.png fit-1536.png fit-2048.png report.txt; do
+    adb_cmd exec-out run-as com.androidmocks.app cat "cache/screen-sharpness-probe/$name" > "$sharp_dir/$name" || true
+  done
+  [[ "$sharp_rc" == 0 ]]
+  grep -Eq '^OK \(1 test\)
+if [[ "$api" -lt 29 ]]; then
+  legacy_dir="$out/legacy-video-scope"
+  mkdir -p "$legacy_dir"
+  adb_cmd shell am force-stop com.androidmocks.app
+  legacy_rc=0
+  timeout -k 5s 120s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.LegacyVideoScopeTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$legacy_dir/instrumentation.txt" || legacy_rc=$?
+  [[ "$legacy_rc" == 0 ]]
+  grep -Eq '^OK \(1 test\)$' "$legacy_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$legacy_dir/instrumentation.txt"
+  adb_cmd logcat -b crash -d -v brief > "$legacy_dir/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$legacy_dir/crashes.txt"
+else
+  gallery_dir="$out/gallery-pending"
+  mkdir -p "$gallery_dir"
+  adb_cmd shell am force-stop com.androidmocks.app
+  gallery_rc=0
+  timeout -k 5s 120s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.PendingGalleryRowsTest,com.androidmocks.app.GalleryPublicationJournalTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$gallery_dir/instrumentation.txt" || gallery_rc=$?
+  [[ "$gallery_rc" == 0 ]]
+  grep -Eq '^OK \(3 tests\)$' "$gallery_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$gallery_dir/instrumentation.txt"
+  adb_cmd logcat -b crash -d -v brief > "$gallery_dir/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$gallery_dir/crashes.txt"
+  batch_dir="$out/batch-still"
+  mkdir -p "$batch_dir"
+  adb_cmd shell am force-stop com.androidmocks.app
+  batch_rc=0
+  timeout -k 5s 360s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.BatchStillExportTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$batch_dir/instrumentation.txt" || batch_rc=$?
+  [[ "$batch_rc" == 0 ]]
+  grep -Eq '^OK \(3 tests\)$' "$batch_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$batch_dir/instrumentation.txt"
+  adb_cmd logcat -b crash -d -v brief > "$batch_dir/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$batch_dir/crashes.txt"
+# S5 production-path gate: actual full-resolution encode, in-flight cancellation,
+# and Gallery round trip on API29+. Preserve independent decoder evidence.
+adb_cmd shell am force-stop com.androidmocks.app
+adb_cmd shell run-as com.androidmocks.app rm -rf cache/production-video-evidence
+production_dir="$out/production-video"
+mkdir -p "$production_dir"
+production_rc=0
+timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
+  -e class com.androidmocks.app.RouteAVideoEncoderTest \
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$production_dir/instrumentation.txt" || production_rc=$?
+expected_production=7
+for name in hd-portrait.mp4 fhd-landscape.mp4; do
+  adb_cmd exec-out run-as com.androidmocks.app cat "cache/production-video-evidence/$name" > "$production_dir/$name" || true
+done
+adb_cmd logcat -b crash -d -v brief > "$production_dir/crashes.txt"
+[[ "$production_rc" == 0 ]]
+grep -Eq "^OK \\($expected_production tests\\)$" "$production_dir/instrumentation.txt"
+grep -q '^INSTRUMENTATION_CODE: -1' "$production_dir/instrumentation.txt"
+python3 scripts/fixture_smoke.py crashes "$production_dir/crashes.txt"
+for name in hd-portrait.mp4 fhd-landscape.mp4; do
+  test -s "$production_dir/$name"
+  ffprobe -v error -show_streams -show_format -of json "$production_dir/$name" > "$production_dir/$name.json"
+  ffmpeg -v error -xerror -i "$production_dir/$name" -f null -
+done
+fi
+# S6 additional evidence, only on the existing recording-export product API.
+# All API29+ production assertions remain mandatory; legacy scope checked separately.
+if [[ "$api" -ge 29 ]]; then
+  vfr_dir="$out/recording-vfr"
+  mkdir -p "$vfr_dir"
+  python3 -m scripts.recording_vfr_fixture generate "$vfr_dir/source.mp4" | tee "$vfr_dir/source-report.json"
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell run-as com.androidmocks.app rm -rf cache/recording-vfr-evidence
+  adb_cmd shell run-as com.androidmocks.app mkdir -p cache/recording-vfr-evidence
+  adb_cmd shell -T "run-as com.androidmocks.app sh -c 'cat > cache/recording-vfr-evidence/source.mp4'" < "$vfr_dir/source.mp4"
+  adb_cmd exec-out run-as com.androidmocks.app cat cache/recording-vfr-evidence/source.mp4 > "$vfr_dir/installed-source.mp4"
+  cmp "$vfr_dir/source.mp4" "$vfr_dir/installed-source.mp4"
+  python3 -m scripts.recording_pattern_fixture generate "$vfr_dir/pattern.mp4" | tee "$vfr_dir/pattern-report.json"
+  python3 -m scripts.recording_pattern_fixture generate "$vfr_dir/pattern-hevc.mp4" --codec hevc | tee "$vfr_dir/hevc-report.json"
+  python3 -m scripts.recording_pattern_fixture generate "$vfr_dir/pattern-hdr.mp4" --codec hevc --hdr | tee "$vfr_dir/hdr-report.json"
+  python3 -m scripts.recording_rejection_fixture generate "$vfr_dir" | tee "$vfr_dir/rejection-report.json"
+  for name in pattern.mp4 pattern-hevc.mp4 pattern-hdr.mp4 main10-sdr.mp4 hlg-main.mp4 multiple-video.mp4; do
+    adb_cmd shell -T "run-as com.androidmocks.app sh -c 'cat > cache/recording-vfr-evidence/$name'" < "$vfr_dir/$name"
+    adb_cmd exec-out run-as com.androidmocks.app cat "cache/recording-vfr-evidence/$name" > "$vfr_dir/installed-$name"
+    cmp "$vfr_dir/$name" "$vfr_dir/installed-$name"
+  done
+  vfr_rc=0
+  timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.RecordingExportTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$vfr_dir/instrumentation.txt" || vfr_rc=$?
+  adb_cmd exec-out run-as com.androidmocks.app cat cache/recording-vfr-evidence/render.mp4 > "$vfr_dir/render.mp4" || true
+  adb_cmd logcat -b crash -d -v brief > "$vfr_dir/crashes.txt"
+  [[ "$vfr_rc" == 0 ]]
+  grep -Eq '^OK \(4 tests\)$' "$vfr_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$vfr_dir/instrumentation.txt"
+  python3 scripts/fixture_smoke.py crashes "$vfr_dir/crashes.txt"
+  test -s "$vfr_dir/render.mp4"
+  python3 -m scripts.recording_vfr_fixture verify-export "$vfr_dir/render.mp4" | tee "$vfr_dir/render-report.json"
+
+  hero_dir="$out/hero-video"
+  mkdir -p "$hero_dir"
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell run-as com.androidmocks.app rm -rf cache/hero-video-evidence
+  hero_rc=0
+  timeout -k 5s 300s adb -s "$serial" shell am instrument -w -r \
+    -e class com.androidmocks.app.MockupHeroVideoTest \
+    com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$hero_dir/instrumentation.txt" || hero_rc=$?
+  for name in shared-screen.png tablet-screen.png hero-fhd-portrait.mp4 front.png middle.png hero.png capture.txt \
+      shadow-on.png shadow-off.png shadow-on-low.png shadow-off-low.png phone-hero-glare-subtle.png phone-hero-glare-crisp.png {phone,slab,tablet}-{front,middle,hero,rear,side,rear-straight,rear-edge,rear-silver}-still.png; do
+    adb_cmd exec-out run-as com.androidmocks.app cat "cache/hero-video-evidence/$name" > "$hero_dir/$name" || true
+  done
+  adb_cmd logcat -b crash -d -v brief > "$hero_dir/crashes.txt"
+  [[ "$hero_rc" == 0 ]]
+  grep -Eq '^OK \(2 tests\)$' "$hero_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$hero_dir/instrumentation.txt"
+  python3 scripts/fixture_smoke.py crashes "$hero_dir/crashes.txt"
+  python3 -m scripts.hero_video_oracle "$hero_dir" | tee "$hero_dir/decoded-report.json"
+  /usr/bin/python3 - "$hero_dir" <<'PY'
+from pathlib import Path
+from PIL import Image
+import hashlib
+import sys
+root=Path(sys.argv[1])
+with Image.open(root/"tablet-screen.png") as im:
+    assert im.format=="PNG" and im.size==(1090,1536)
+    im.verify()
+for name in ("shadow-on.png","shadow-off.png","shadow-on-low.png","shadow-off-low.png",
+             "phone-hero-glare-subtle.png","phone-hero-glare-crisp.png"):
+    with Image.open(root/name) as im:
+        assert im.format=="PNG" and im.size==(720,1280),name
+        im.verify()
+for device in ("phone","slab","tablet"):
+    hashes=set()
+    for pose in ("front","middle","hero","rear"):
+        path=root/f"{device}-{pose}-still.png"
+        with Image.open(path) as im:
+            assert im.format=="PNG" and im.size==(720,1280),path
+            im.verify()
+        hashes.add(hashlib.sha256(path.read_bytes()).hexdigest())
+    assert len(hashes)==4,device
+PY
+  /usr/bin/python3 -m scripts.turntable_evidence "$hero_dir" | tee "$hero_dir/turntable-report.json"
+fi
+adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity --ez fixture_diagnostics true | tee "$out/after-instrumentation.txt"
+grep -q 'Status: ok' "$out/after-instrumentation.txt"
+adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
+python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
+# Retain conservative detection on the fresh isolated guest, including native
+# fatal messages that may not have reached the crash buffer yet.
+python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
+kill -0 "$emu_pid"
+adb_cmd shell pidof com.androidmocks.app
+# Test-sign the exact unsigned R8 output, on this isolated emulator only.
+# Never reuse, publish or upload this disposable signing key or signed APK.
+release_tmp=$(mktemp -d)
+sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
+release_dir="$out/release-smoke"
+mkdir -p "$release_dir"
+sha256sum "$release_apk" > "$release_dir/unsigned-sha256.txt"
+keytool -genkeypair -keystore "$release_tmp/test.p12" -storetype PKCS12 \
+  -storepass disposable-ci-only -keypass disposable-ci-only -alias ci-test \
+  -keyalg RSA -keysize 2048 -validity 2 -dname "CN=AndroidMocks CI TEST ONLY"
+"$sdk_tools/apksigner" sign --ks "$release_tmp/test.p12" --ks-key-alias ci-test \
+  --ks-pass pass:disposable-ci-only --key-pass pass:disposable-ci-only \
+  --out "$release_tmp/test-signed.apk" "$release_apk"
+"$sdk_tools/apksigner" verify --verbose --print-certs "$release_tmp/test-signed.apk" | tee "$release_dir/signature.txt"
+"$sdk_tools/zipalign" -c -P 16 -v 4 "$release_tmp/test-signed.apk" > "$release_dir/alignment.txt"
+sha256sum "$release_tmp/test-signed.apk" > "$release_dir/test-signed-sha256.txt"
+# The debug APK has a different certificate. Do not use -r or run-as.
+adb_cmd uninstall com.androidmocks.app.test
+adb_cmd uninstall com.androidmocks.app
+adb_cmd install "$release_tmp/test-signed.apk" | tee "$release_dir/install.txt"
+grep -q '^Success' "$release_dir/install.txt"
+for attempt in 1 2; do
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$release_dir/launch-$attempt.txt"
+  grep -q 'Status: ok' "$release_dir/launch-$attempt.txt"
+  found=0
+  for poll in {1..10}; do
+    kill -0 "$emu_pid"
+    adb_cmd shell pidof com.androidmocks.app
+    adb_cmd shell rm -f /sdcard/mocks-release-window.xml
+    if adb_cmd shell uiautomator dump /sdcard/mocks-release-window.xml &&
+       adb_cmd shell cat /sdcard/mocks-release-window.xml > "$release_dir/window-$attempt.xml" &&
+       grep -Fq 'Export' "$release_dir/window-$attempt.xml" &&
+       adb_cmd exec-out screencap -p > "$release_dir/screen-$attempt-$poll.png" &&
+       /usr/bin/python3 scripts/fixture_smoke.py demo_pixels "$release_dir/screen-$attempt-$poll.png" "$release_dir/window-$attempt.xml"; then
+      found=1
+      break
+    fi
+    sleep 2
+  done
+  [[ "$found" == 1 ]]
+  adb_cmd logcat -b crash -d -v brief > "$release_dir/crashes-$attempt.txt"
+  python3 scripts/fixture_smoke.py crashes "$release_dir/crashes-$attempt.txt"
+done
+# Exercise a real consumer export on the minified binary, without debug hooks,
+# instrumentation against R8 names, or accessing its private data.
+if [[ "$api" -ge 29 ]]; then
+  release_gallery="$release_dir/gallery"
+  mkdir -p "$release_gallery"
+  release_dump() {
+    for retry in {1..4}; do
+      adb_cmd shell rm -f /sdcard/mocks-release-action.xml
+      if adb_cmd shell uiautomator dump /sdcard/mocks-release-action.xml >/dev/null &&
+         adb_cmd shell cat /sdcard/mocks-release-action.xml > "$release_gallery/window.xml" &&
+         grep -q '<hierarchy' "$release_gallery/window.xml"; then
+        return 0
+      fi
+      sleep 1
+    done
+    return 1
+  }
+  release_tap() {
+    local label="$1" xy
+    xy=$(/usr/bin/python3 scripts/fixture_smoke.py tap_control "$release_gallery/window.xml" "$label") || return 1
+    local x y
+    read -r x y <<< "$xy"
+    adb_cmd shell input tap "$x" "$y"
+  }
+  release_files() {
+    adb_cmd shell 'if [ -d /sdcard/Pictures/AndroidMocks ]; then ls -1 /sdcard/Pictures/AndroidMocks; fi' | tr -d '\r' > "$release_gallery/raw-files.txt"
+    /usr/bin/python3 scripts/fixture_smoke.py release_names "$release_gallery/raw-files.txt"
+  }
+  release_files > "$release_gallery/before.txt"
+  release_dump
+  release_tap Export
+  found=0
+  for poll in {1..8}; do
+    release_dump
+    if release_tap '1:1'; then found=1; break; fi
+    sleep 1
+  done
+  [[ "$found" == 1 ]]
+  found=0
+  for poll in {1..8}; do
+    release_dump
+    if release_tap '1× · 640 × 640'; then found=1; break; fi
+    sleep 1
+  done
+  [[ "$found" == 1 ]]
+  # P0 footer must be visible immediately; no scrolling to rescue a failure.
+  read -r screen_w screen_h <<< "$(adb_cmd shell wm size | tr -d '\r' | tail -1 | sed -E 's/.*: ([0-9]+)x([0-9]+)/\1 \2/')"
+  density=$(adb_cmd shell wm density | tr -d '\r' | tail -1 | sed -E 's/.*: ([0-9]+)/\1/')
+  [[ "$screen_w" =~ ^[0-9]+$ && "$screen_h" =~ ^[0-9]+$ && "$density" =~ ^[0-9]+$ ]]
+  release_dump
+  cp "$release_gallery/window.xml" "$release_gallery/before-save-window.xml"
+  /usr/bin/python3 scripts/fixture_smoke.py export_footer_layout "$release_gallery/window.xml" "$density" "$screen_w" "$screen_h"
+  adb_cmd exec-out screencap -p > "$release_gallery/footer.png"
+  release_tap Gallery
+  found=0
+  for poll in {1..30}; do
+    release_dump
+    cp "$release_gallery/window.xml" "$release_gallery/save-poll-$poll.xml"
+    release_files > "$release_gallery/after.txt"
+    cp "$release_gallery/raw-files.txt" "$release_gallery/files-poll-$poll.txt"
+    comm -13 "$release_gallery/before.txt" "$release_gallery/after.txt" > "$release_gallery/new.txt"
+    if grep -Fq 'Image saved' "$release_gallery/window.xml" && [[ "$(wc -l < "$release_gallery/new.txt")" == 1 ]]; then
+      found=1; break
+    fi
+    sleep 2
+  done
+  [[ "$found" == 1 ]]
+  name=$(cat "$release_gallery/new.txt")
+  [[ "$(/usr/bin/python3 scripts/fixture_smoke.py release_names "$release_gallery/new.txt")" == "$name" ]]
+  adb_cmd pull "/sdcard/Pictures/AndroidMocks/$name" "$release_gallery/export.png"
+  /usr/bin/python3 scripts/fixture_smoke.py release_png "$release_gallery/export.png"
+  sha256sum "$release_gallery/export.png" > "$release_gallery/sha256.txt"
+  adb_cmd logcat -b crash -d -v brief > "$release_gallery/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$release_gallery/crashes.txt"
+fi
+# Real accessibility layout gate in the isolated guest, after release export.
+# The guest is disposable; restore the original font scale before teardown.
+if [[ "$api" -ge 29 ]]; then
+  large_dir="$release_dir/large-text"
+  mkdir -p "$large_dir"
+  original_scale=$(adb_cmd shell settings get system font_scale | tr -d '\r')
+  adb_cmd shell settings put system font_scale 2.0
+  [[ "$(adb_cmd shell settings get system font_scale | tr -d '\r')" == 2.0 ]]
+  adb_cmd shell am force-stop com.androidmocks.app
+  adb_cmd shell am start -W -n com.androidmocks.app/.MainActivity | tee "$large_dir/launch.txt"
+  grep -q 'Status: ok' "$large_dir/launch.txt"
+  density=$(adb_cmd shell wm density | tr -d '\r' | tail -1 | awk '{print $NF}')
+  read -r width height <<< "$(adb_cmd shell wm size | tr -d '\r' | tail -1 | sed -E 's/.*: ([0-9]+)x([0-9]+)/\1 \2/')"
+  found=0
+  for poll in {1..10}; do
+    adb_cmd shell rm -f /sdcard/mocks-large-text.xml
+    if adb_cmd shell uiautomator dump /sdcard/mocks-large-text.xml >/dev/null &&
+       adb_cmd shell cat /sdcard/mocks-large-text.xml > "$large_dir/window.xml" &&
+       /usr/bin/python3 scripts/fixture_smoke.py large_text_layout "$large_dir/window.xml" "$density" "$width" "$height"; then
+      found=1
+      break
+    fi
+    sleep 2
+  done
+  adb_cmd exec-out screencap -p > "$large_dir/screen.png"
+  if [[ "$original_scale" == null ]]; then
+    adb_cmd shell settings delete system font_scale
+  else
+    adb_cmd shell settings put system font_scale "$original_scale"
+  fi
+  [[ "$found" == 1 ]]
+  adb_cmd logcat -b crash -d -v brief > "$large_dir/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$large_dir/crashes.txt"
+fi
+adb_cmd uninstall com.androidmocks.app
+rm -rf -- "$release_tmp"
+release_tmp=''
+python3 scripts/fixture_smoke.py crashes "$out/live-logcat.txt"
+python3 scripts/filament_driver_evidence.py "$out/live-logcat.txt" | tee "$out/filament-driver-evidence.json"
+[[ "$studio_failed" == 0 ]]
+echo "PASS: API $api debug journeys and test-signed R8 release launched twice with verified viewport pixels"
+ "$sharp_dir/instrumentation.txt"
+  grep -q '^INSTRUMENTATION_CODE: -1' "$sharp_dir/instrumentation.txt"
+  for name in source.png fit-1536.png fit-2048.png report.txt; do
+    test -s "$sharp_dir/$name"
+  done
+  /usr/bin/python3 - "$sharp_dir" <<'PY'
+from pathlib import Path
+from PIL import Image
+import sys
+root=Path(sys.argv[1])
+for name in ("fit-1536.png","fit-2048.png"):
+    with Image.open(root/name) as im:
+        assert im.format=="PNG" and im.size==(1536,2048),name
+        im.verify()
+    # Unscaled central comparison crop; actual screen landmark crops still require review.
+    with Image.open(root/name) as im:
+        im.crop((512,512,1024,1536)).save(root/(Path(name).stem+"-center-crop.png"))
+PY
+fi
+
 # ADR-0002: product video is API29+. Keep the prior 320x320 diagnostic on both APIs.
 if [[ "$api" -lt 29 ]]; then
   legacy_dir="$out/legacy-video-scope"

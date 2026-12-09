@@ -97,3 +97,6 @@ Run 76 completed: host preflight, fast build and API26 green; API36 job 14764599
 ## Current execution checkpoint — Paper direction selected (2026-12-09)
 
 Run 82 all five green on c9d5f14; Run 83 failed strict test-only lint; correction 07bd719 is under [Run 84](https://github.com/smresponsibilities/androidmocks/actions/runs/48174805786), host passed, Android build active when checked. The user selected Paper's offline visual study. Follow [Paper reference contract](lookdev/paper/README.md) for the next native product slice. Focus one flagship, opt-in scene, camera and directional backdrop, then native lighting comparison and visual review. No broad model/scene rollout, default change, release, signing, physical gate waiver or ticket closure. Existing release gates and 142-ticket ledger remain intact. See PREMIUM_VISUAL_REDESIGN.md for source-level diagnosis and research.
+
+## Visual-first execution order (2026-12-09)
+[Independent graphics audit](GRAPHICS_PRODUCT_AUDIT_2026-12-09.md) adds V0–V7 as an execution overlay, not replacement of slices or canonical 142 tickets. V0 sharpness → V1 native Paper → V2 original flagship → V3 reflection/material calibration → V4 owner visual acceptance → V5/V6 canvas-first and libraries → V7 advanced formats. Existing safety and release gates unchanged. No production default, signing, release or ticket closure.

@@ -9,7 +9,7 @@ An independent, offline-first Android studio for turning screenshots and screen 
 - [Product specification](docs/PRODUCT_SPEC.md) and [feature parity](docs/FEATURE_PARITY.md)
 - [Roadmap](ROADMAP.md) and [implementation backlog](docs/IMPLEMENTATION_BACKLOG.md)
 - [Architecture](docs/ARCHITECTURE.md), [rendering](docs/RENDERING_ENGINE.md), [media](docs/VIDEO_PIPELINE.md)
-- [Research and references](docs/COMPETITOR_RESEARCH.md), [technical sources](docs/RESEARCH_SOURCES.md), [decisions](docs/adr/README.md)
+- [Research and references](docs/COMPETITOR_RESEARCH.md), [PoseKit visual audit](docs/POSEKIT_REFERENCE.md), [technical sources](docs/RESEARCH_SOURCES.md), [decisions](docs/adr/README.md)
 - [Testing](docs/TESTING_STRATEGY.md), [performance](docs/PERFORMANCE_BUDGET.md), [privacy](docs/PRIVACY.md)
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md), [agent instructions](AGENTS.md)
 

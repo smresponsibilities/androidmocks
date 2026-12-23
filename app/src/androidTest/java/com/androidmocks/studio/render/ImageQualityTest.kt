@@ -1,0 +1,281 @@
+package com.androidmocks.studio.render
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.androidmocks.studio.MainActivity
+import com.androidmocks.studio.R
+import com.androidmocks.studio.model.BackgroundPreset
+import com.androidmocks.studio.model.CameraState
+import com.androidmocks.studio.model.StudioSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
+import kotlin.math.tan
+
+@RunWith(AndroidJUnit4::class)
+class ImageQualityTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun controlsExposeLightingPresetsFocusAndTransparency() {
+        composeRule.onNodeWithText("LIGHTING").assertExists()
+        composeRule.onNodeWithText("Light intensity").assertExists()
+        composeRule.onNodeWithText("BACKGROUND").assertExists()
+        composeRule.onNodeWithText("Soft white").assertExists()
+        composeRule.onNodeWithText("DEPTH OF FIELD").assertExists()
+        composeRule.onNodeWithText("Focus distance").assertExists()
+        composeRule.onNodeWithText("FOCUS PLANE · 0.38 m").assertExists()
+        composeRule.onNodeWithText("Transparent PNG").assertExists()
+    }
+
+    @Test
+    fun transparentPngKeepsClearBackgroundAndOpaqueDevice() {
+        val view = sceneView()
+        val bitmap = render(view, 320, 568, transparentBackground = true)
+        try {
+            assertEquals(0, Color.alpha(bitmap.getPixel(0, 0)))
+            assertEquals(255, Color.alpha(bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)))
+
+            val encoded = ByteArrayOutputStream()
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, encoded))
+            val decoded = BitmapFactory.decodeByteArray(encoded.toByteArray(), 0, encoded.size())
+                ?: error("Transparent PNG could not be decoded")
+            try {
+                assertEquals(0, Color.alpha(decoded.getPixel(0, 0)))
+                assertEquals(255, Color.alpha(decoded.getPixel(decoded.width / 2, decoded.height / 2)))
+            } finally {
+                decoded.recycle()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun focusPlaneIsVisibleInTheRenderedPreview() {
+        val bitmap = render(sceneView(), 320, 568, showFocusPlane = true)
+        try {
+            var cyanPixels = 0
+            for (y in 0 until bitmap.height) {
+                for (x in 0 until bitmap.width) {
+                    val color = bitmap.getPixel(x, y)
+                    if (abs(Color.red(color) - 38) <= 2 &&
+                        abs(Color.green(color) - 209) <= 2 &&
+                        abs(Color.blue(color) - 235) <= 2
+                    ) {
+                        cyanPixels++
+                    }
+                }
+            }
+            assertTrue("Focus plane outline was not rendered", cyanPixels > 20)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun syntheticColorChartStaysWithinThreeLevelsAcrossLightingChanges() {
+        val view = sceneView()
+        val chart = SyntheticColorChart.create()
+        view.setCamera(CameraState.DEFAULT.withYaw(0f).withPitch(0f))
+        view.setScreenshot(chart)
+        view.setStudioSettings(
+            StudioSettings.DEFAULT.copy(
+                lightIntensity = StudioSettings.MIN_LIGHT_INTENSITY,
+                focusDistanceMeters = StudioSettings.DEFAULT_FOCUS_DISTANCE_METERS,
+                blurAmount = 0f,
+            ),
+        )
+        val dim = render(view, 540, 960)
+        view.setStudioSettings(
+            StudioSettings.DEFAULT.copy(
+                background = BackgroundPreset.SOFT_WHITE,
+                lightIntensity = StudioSettings.MAX_LIGHT_INTENSITY,
+                lightAzimuthDegrees = 150f,
+                focusDistanceMeters = StudioSettings.DEFAULT_FOCUS_DISTANCE_METERS,
+                blurAmount = 0f,
+            ),
+        )
+        val bright = render(view, 540, 960)
+        try {
+            var errorSum = 0L
+            for (row in 0 until SyntheticColorChart.ROWS) {
+                for (column in 0 until SyntheticColorChart.COLUMNS) {
+                    val expected = SyntheticColorChart.colors[row * SyntheticColorChart.COLUMNS + column]
+                    val x = screenPixelX(dim.width, column)
+                    val y = screenPixelY(dim.height, row)
+                    listOf(dim.getPixel(x, y), bright.getPixel(x, y)).forEach { actual ->
+                        errorSum += abs(Color.red(actual) - Color.red(expected))
+                        errorSum += abs(Color.green(actual) - Color.green(expected))
+                        errorSum += abs(Color.blue(actual) - Color.blue(expected))
+                    }
+                }
+            }
+            val meanAbsoluteError = errorSum.toDouble() / (SyntheticColorChart.colors.size * 3 * 2)
+            assertTrue("Unlit screen chart mean channel error was $meanAbsoluteError", meanAbsoluteError <= 3.0)
+        } finally {
+            dim.recycle()
+            bright.recycle()
+        }
+    }
+
+    @Test
+    fun movingFocusAwayFromTheDeviceSoftensTheScreenFixture() {
+        val view = sceneView()
+        val checkerboard = createCheckerboard()
+        view.setCamera(CameraState.DEFAULT.withYaw(0f).withPitch(0f))
+        view.setScreenshot(checkerboard)
+        view.setStudioSettings(
+            StudioSettings.DEFAULT.copy(
+                focusDistanceMeters = StudioSettings.DEFAULT_FOCUS_DISTANCE_METERS,
+                blurAmount = StudioSettings.MAX_BLUR_AMOUNT,
+            ),
+        )
+        val focused = render(view, 540, 960)
+        view.setStudioSettings(
+            StudioSettings.DEFAULT.copy(
+                focusDistanceMeters = StudioSettings.MIN_FOCUS_DISTANCE_METERS,
+                blurAmount = StudioSettings.MAX_BLUR_AMOUNT,
+            ),
+        )
+        val defocused = render(view, 540, 960)
+        try {
+            val focusedVariance = centerLuminanceVariance(focused)
+            val defocusedVariance = centerLuminanceVariance(defocused)
+            assertTrue(
+                "Defocused fixture should have less contrast: focused=$focusedVariance defocused=$defocusedVariance",
+                defocusedVariance < focusedVariance * 0.7,
+            )
+        } finally {
+            focused.recycle()
+            defocused.recycle()
+        }
+    }
+
+    private fun sceneView(): MockupGLSurfaceView {
+        composeRule.waitUntil(10_000) {
+            composeRule.activity.findViewById<MockupGLSurfaceView>(R.id.mockup_preview) != null
+        }
+        return composeRule.activity.findViewById(R.id.mockup_preview)
+    }
+
+    private fun render(
+        view: MockupGLSurfaceView,
+        width: Int,
+        height: Int,
+        transparentBackground: Boolean = false,
+        showFocusPlane: Boolean = false,
+    ): Bitmap {
+        val latch = CountDownLatch(1)
+        val result = AtomicReference<Result<Bitmap>?>(null)
+        composeRule.activity.runOnUiThread {
+            view.renderPng(width, height, transparentBackground, showFocusPlane) {
+                result.set(it)
+                latch.countDown()
+            }
+        }
+        assertTrue("OpenGL image-quality render timed out", latch.await(30, TimeUnit.SECONDS))
+        return result.get()?.getOrThrow() ?: error("Renderer returned no image")
+    }
+
+    private fun screenPixelX(width: Int, column: Int): Int {
+        val u = (column + 0.5f) / SyntheticColorChart.COLUMNS
+        val localX = (-0.335f + u * 0.67f) * 0.1f
+        val depthMeters = CameraState.DEFAULT.distance * 0.1f - 0.0058f
+        val focal = 1.0 / tan(Math.toRadians(35.0 / 2.0))
+        val aspect = width.toDouble() / 960.0
+        val ndcX = localX * focal / (aspect * depthMeters)
+        return (((ndcX + 1.0) * 0.5 * width).toInt()).coerceIn(0, width - 1)
+    }
+
+    private fun screenPixelY(height: Int, row: Int): Int {
+        val v = (row + 0.5f) / SyntheticColorChart.ROWS
+        val localY = (0.67f - v * 1.34f) * 0.1f
+        val depthMeters = CameraState.DEFAULT.distance * 0.1f - 0.0058f
+        val focal = 1.0 / tan(Math.toRadians(35.0 / 2.0))
+        val ndcY = localY * focal / depthMeters
+        return (((1.0 - ndcY) * 0.5 * height).toInt()).coerceIn(0, height - 1)
+    }
+
+    private fun createCheckerboard(): Bitmap {
+        val bitmap = Bitmap.createBitmap(512, 1024, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        val tileSize = 16
+        for (y in 0 until bitmap.height step tileSize) {
+            for (x in 0 until bitmap.width step tileSize) {
+                paint.color = if ((x / tileSize + y / tileSize) % 2 == 0) Color.WHITE else Color.BLACK
+                canvas.drawRect(x.toFloat(), y.toFloat(), (x + tileSize).toFloat(), (y + tileSize).toFloat(), paint)
+            }
+        }
+        return bitmap
+    }
+
+    private fun centerLuminanceVariance(bitmap: Bitmap): Double {
+        val halfSize = 48
+        val centerX = bitmap.width / 2
+        val centerY = bitmap.height / 2
+        var sum = 0.0
+        var sumSquared = 0.0
+        var count = 0
+        for (y in (centerY - halfSize) until (centerY + halfSize)) {
+            for (x in (centerX - halfSize) until (centerX + halfSize)) {
+                val color = bitmap.getPixel(x, y)
+                val luminance = (Color.red(color) + Color.green(color) + Color.blue(color)) / 3.0
+                sum += luminance
+                sumSquared += luminance * luminance
+                count++
+            }
+        }
+        val mean = sum / count
+        return sumSquared / count - mean * mean
+    }
+}
+
+private object SyntheticColorChart {
+    const val COLUMNS = 6
+    const val ROWS = 4
+    private const val PATCH_WIDTH = 100
+    private const val PATCH_HEIGHT = 100
+
+    val colors = intArrayOf(
+        0xFF202020.toInt(), 0xFF404040.toInt(), 0xFF606060.toInt(), 0xFF808080.toInt(), 0xFFB0B0B0.toInt(), 0xFFE0E0E0.toInt(),
+        0xFF7B2D26.toInt(), 0xFFD94A3A.toInt(), 0xFFF08A24.toInt(), 0xFFE7D34B.toInt(), 0xFF5E8C31.toInt(), 0xFF1D6C58.toInt(),
+        0xFF197F91.toInt(), 0xFF315BC4.toInt(), 0xFF6D3DAD.toInt(), 0xFFB33B88.toInt(), 0xFFC0829A.toInt(), 0xFF7E6957.toInt(),
+        0xFF25B5A4.toInt(), 0xFF69C7D8.toInt(), 0xFF9B9BDB.toInt(), 0xFFD7A8E5.toInt(), 0xFFB6C3A4.toInt(), 0xFFEEE1C7.toInt(),
+    )
+
+    fun create(): Bitmap {
+        val bitmap = Bitmap.createBitmap(COLUMNS * PATCH_WIDTH, ROWS * PATCH_HEIGHT, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        colors.forEachIndexed { index, color ->
+            val left = (index % COLUMNS) * PATCH_WIDTH
+            val top = (index / COLUMNS) * PATCH_HEIGHT
+            paint.color = color
+            canvas.drawRect(
+                left.toFloat(),
+                top.toFloat(),
+                (left + PATCH_WIDTH).toFloat(),
+                (top + PATCH_HEIGHT).toFloat(),
+                paint,
+            )
+        }
+        return bitmap
+    }
+}

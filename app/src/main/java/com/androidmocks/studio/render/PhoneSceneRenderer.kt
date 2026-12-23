@@ -8,6 +8,7 @@ import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
 import com.androidmocks.studio.model.CameraState
+import com.androidmocks.studio.model.StudioSettings
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -24,6 +25,7 @@ import kotlin.math.sqrt
 class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
     private var screenshot = initialScreenshot
     private var camera = CameraState.DEFAULT
+    private var studioSettings = StudioSettings.DEFAULT
     private var program = 0
     private var screenshotTexture = 0
     private var surfaceWidth = 1
@@ -31,8 +33,10 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bodyData = buildBodyMesh()
     private val screenData = buildScreenMesh()
+    private val focusPlaneData = buildFocusPlaneMesh()
     private val bodyBuffer = floatBuffer(bodyData)
     private val screenBuffer = floatBuffer(screenData)
+    private val focusPlaneBuffer = floatBuffer(focusPlaneData)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
@@ -49,11 +53,15 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        drawScene(surfaceWidth, surfaceHeight)
+        drawScene(surfaceWidth, surfaceHeight, transparentBackground = false, showFocusPlane = true)
     }
 
     fun setCamera(value: CameraState) {
         camera = value
+    }
+
+    fun setStudioSettings(value: StudioSettings) {
+        studioSettings = value
     }
 
     fun setScreenshot(bitmap: Bitmap) {
@@ -65,7 +73,13 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
         }
     }
 
-    fun renderPng(width: Int, height: Int, callback: (Result<Bitmap>) -> Unit) {
+    fun renderPng(
+        width: Int,
+        height: Int,
+        transparentBackground: Boolean,
+        showFocusPlane: Boolean,
+        callback: (Result<Bitmap>) -> Unit,
+    ) {
         var framebuffer = 0
         var colorTexture = 0
         var depthBuffer = 0
@@ -119,7 +133,7 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
                 "The device could not create an export render target."
             }
 
-            drawScene(width, height)
+            drawScene(width, height, transparentBackground, showFocusPlane)
             val rgba = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
             GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, rgba)
             val pixels = IntArray(width * height)
@@ -165,8 +179,20 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
 
-    private fun drawScene(width: Int, height: Int) {
+    private fun drawScene(
+        width: Int,
+        height: Int,
+        transparentBackground: Boolean,
+        showFocusPlane: Boolean,
+    ) {
         GLES20.glViewport(0, 0, width, height)
+        val background = studioSettings.background
+        GLES20.glClearColor(
+            background.red,
+            background.green,
+            background.blue,
+            if (transparentBackground) 0f else 1f,
+        )
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glUseProgram(program)
 
@@ -178,18 +204,51 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
         Matrix.setIdentityM(model, 0)
         Matrix.rotateM(model, 0, camera.pitchDegrees, 1f, 0f, 0f)
         Matrix.rotateM(model, 0, camera.yawDegrees, 0f, 1f, 0f)
-        Matrix.setLookAtM(view, 0, 0f, 0f, camera.distance, 0f, 0f, 0f, 0f, 1f, 0f)
-        Matrix.perspectiveM(projection, 0, 35f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 20f)
+        Matrix.scaleM(model, 0, METERS_PER_WORLD_UNIT, METERS_PER_WORLD_UNIT, METERS_PER_WORLD_UNIT)
+        val cameraDistanceMeters = camera.distance * METERS_PER_WORLD_UNIT
+        Matrix.setLookAtM(
+            view,
+            0,
+            0f,
+            0f,
+            cameraDistanceMeters,
+            0f,
+            0f,
+            0f,
+            0f,
+            1f,
+            0f,
+        )
+        Matrix.perspectiveM(projection, 0, 35f, width.toFloat() / height.coerceAtLeast(1), 0.01f, 10f)
         Matrix.multiplyMM(viewModel, 0, view, 0, model, 0)
         Matrix.multiplyMM(mvp, 0, projection, 0, viewModel, 0)
 
         val mvpLocation = GLES20.glGetUniformLocation(program, "uMvp")
         val modelLocation = GLES20.glGetUniformLocation(program, "uModel")
+        val viewModelLocation = GLES20.glGetUniformLocation(program, "uViewModel")
         val colorLocation = GLES20.glGetUniformLocation(program, "uColor")
         val useTextureLocation = GLES20.glGetUniformLocation(program, "uUseTexture")
         val screenLocation = GLES20.glGetUniformLocation(program, "uScreen")
+        val focusPlaneLocation = GLES20.glGetUniformLocation(program, "uFocusPlane")
         GLES20.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
         GLES20.glUniformMatrix4fv(modelLocation, 1, false, model, 0)
+        GLES20.glUniformMatrix4fv(viewModelLocation, 1, false, viewModel, 0)
+        GLES20.glUniform3f(
+            GLES20.glGetUniformLocation(program, "uLightDirection"),
+            lightDirectionX(),
+            lightDirectionY(),
+            lightDirectionZ(),
+        )
+        GLES20.glUniform1f(
+            GLES20.glGetUniformLocation(program, "uLightIntensity"),
+            studioSettings.lightIntensity,
+        )
+        GLES20.glUniform1f(
+            GLES20.glGetUniformLocation(program, "uFocusDistance"),
+            studioSettings.focusDistanceMeters,
+        )
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBlurAmount"), studioSettings.blurAmount)
+        GLES20.glUniform1f(focusPlaneLocation, 0f)
         GLES20.glUniform4f(colorLocation, 0.10f, 0.15f, 0.22f, 1f)
         GLES20.glUniform1f(useTextureLocation, 0f)
         GLES20.glUniform1f(screenLocation, 0f)
@@ -203,9 +262,64 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
         GLES20.glUniform4f(colorLocation, 1f, 1f, 1f, 1f)
         drawMesh(screenBuffer, screenData.size / FLOATS_PER_VERTEX)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+
+        if (showFocusPlane) {
+            drawFocusPlane(
+                projection,
+                mvpLocation,
+                modelLocation,
+                viewModelLocation,
+                colorLocation,
+                useTextureLocation,
+                screenLocation,
+                focusPlaneLocation,
+            )
+        }
     }
 
-    private fun drawMesh(buffer: FloatBuffer, vertexCount: Int) {
+    private fun lightDirectionX(): Float {
+        val azimuth = Math.toRadians(studioSettings.lightAzimuthDegrees.toDouble())
+        val elevation = Math.toRadians(studioSettings.lightElevationDegrees.toDouble())
+        return (sin(azimuth) * cos(elevation)).toFloat()
+    }
+
+    private fun lightDirectionY(): Float =
+        sin(Math.toRadians(studioSettings.lightElevationDegrees.toDouble())).toFloat()
+
+    private fun lightDirectionZ(): Float {
+        val azimuth = Math.toRadians(studioSettings.lightAzimuthDegrees.toDouble())
+        val elevation = Math.toRadians(studioSettings.lightElevationDegrees.toDouble())
+        return (cos(azimuth) * cos(elevation)).toFloat()
+    }
+
+    private fun drawFocusPlane(
+        projection: FloatArray,
+        mvpLocation: Int,
+        modelLocation: Int,
+        viewModelLocation: Int,
+        colorLocation: Int,
+        useTextureLocation: Int,
+        screenLocation: Int,
+        focusPlaneLocation: Int,
+    ) {
+        val planeModel = FloatArray(16)
+        val identity = FloatArray(16)
+        val planeMvp = FloatArray(16)
+        Matrix.setIdentityM(planeModel, 0)
+        Matrix.translateM(planeModel, 0, 0f, 0f, -studioSettings.focusDistanceMeters)
+        Matrix.setIdentityM(identity, 0)
+        Matrix.multiplyMM(planeMvp, 0, projection, 0, planeModel, 0)
+        GLES20.glUniformMatrix4fv(mvpLocation, 1, false, planeMvp, 0)
+        GLES20.glUniformMatrix4fv(modelLocation, 1, false, identity, 0)
+        GLES20.glUniformMatrix4fv(viewModelLocation, 1, false, identity, 0)
+        GLES20.glUniform4f(colorLocation, 0.15f, 0.82f, 0.92f, 1f)
+        GLES20.glUniform1f(useTextureLocation, 0f)
+        GLES20.glUniform1f(screenLocation, 0f)
+        GLES20.glUniform1f(focusPlaneLocation, 1f)
+        drawMesh(focusPlaneBuffer, focusPlaneData.size / FLOATS_PER_VERTEX, GLES20.GL_LINES)
+    }
+
+    private fun drawMesh(buffer: FloatBuffer, vertexCount: Int, primitive: Int = GLES20.GL_TRIANGLES) {
         val positionLocation = GLES20.glGetAttribLocation(program, "aPosition")
         val normalLocation = GLES20.glGetAttribLocation(program, "aNormal")
         val uvLocation = GLES20.glGetAttribLocation(program, "aUv")
@@ -219,7 +333,7 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(uvLocation)
         GLES20.glVertexAttribPointer(uvLocation, 2, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer)
         buffer.position(0)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        GLES20.glDrawArrays(primitive, 0, vertexCount)
         GLES20.glDisableVertexAttribArray(positionLocation)
         GLES20.glDisableVertexAttribArray(normalLocation)
         GLES20.glDisableVertexAttribArray(uvLocation)
@@ -323,6 +437,31 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
         return vertices.toFloatArray()
     }
 
+    private fun buildFocusPlaneMesh(): FloatArray {
+        val halfWidth = 0.05f
+        val halfHeight = 0.09f
+        val points = listOf(
+            -halfWidth to -halfHeight, halfWidth to -halfHeight,
+            halfWidth to -halfHeight, halfWidth to halfHeight,
+            halfWidth to halfHeight, -halfWidth to halfHeight,
+            -halfWidth to halfHeight, -halfWidth to -halfHeight,
+            -halfWidth to 0f, halfWidth to 0f,
+            0f to -halfHeight, 0f to halfHeight,
+        )
+        val vertices = ArrayList<Float>(points.size * FLOATS_PER_VERTEX)
+        points.forEach { (x, y) ->
+            vertices += x
+            vertices += y
+            vertices += 0f
+            vertices += 0f
+            vertices += 0f
+            vertices += 1f
+            vertices += 0f
+            vertices += 0f
+        }
+        return vertices.toFloatArray()
+    }
+
     private data class Vertex(
         val x: Float,
         val y: Float,
@@ -350,19 +489,24 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
     private companion object {
         const val FLOATS_PER_VERTEX = 8
         const val STRIDE_BYTES = FLOATS_PER_VERTEX * Float.SIZE_BYTES
+        const val METERS_PER_WORLD_UNIT = 0.1f
 
         const val VERTEX_SHADER = """
             uniform mat4 uMvp;
             uniform mat4 uModel;
+            uniform mat4 uViewModel;
             attribute vec3 aPosition;
             attribute vec3 aNormal;
             attribute vec2 aUv;
             varying vec3 vNormal;
             varying vec2 vUv;
+            varying float vViewDepth;
             void main() {
-                gl_Position = uMvp * vec4(aPosition, 1.0);
+                vec4 position = vec4(aPosition, 1.0);
+                gl_Position = uMvp * position;
                 vNormal = mat3(uModel) * aNormal;
                 vUv = aUv;
+                vViewDepth = -(uViewModel * position).z;
             }
         """
 
@@ -370,24 +514,53 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
             precision mediump float;
             uniform vec4 uColor;
             uniform sampler2D uTexture;
+            uniform vec3 uLightDirection;
+            uniform float uLightIntensity;
             uniform float uUseTexture;
             uniform float uScreen;
+            uniform float uFocusDistance;
+            uniform float uBlurAmount;
+            uniform float uFocusPlane;
             varying vec3 vNormal;
             varying vec2 vUv;
+            varying float vViewDepth;
             void main() {
-                if (uScreen > 0.5) {
-                    vec2 p = abs(vUv * 2.0 - 1.0);
-                    float radius = 0.12;
-                    vec2 q = p - vec2(1.0 - radius);
-                    float outside = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-                    if (outside > 0.0) discard;
+                if (uFocusPlane > 0.5) {
+                    gl_FragColor = uColor;
+                } else {
+                    if (uScreen > 0.5) {
+                        vec2 p = abs(vUv * 2.0 - 1.0);
+                        float cornerRadius = 0.12;
+                        vec2 q = p - vec2(1.0 - cornerRadius);
+                        float outside = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cornerRadius;
+                        if (outside > 0.0) discard;
+                    }
+                    vec3 baseColor = uColor.rgb;
+                    if (uUseTexture > 0.5) {
+                        float blurRadius = clamp(abs(vViewDepth - uFocusDistance) * uBlurAmount, 0.0, 0.045);
+                        baseColor = texture2D(uTexture, vUv).rgb;
+                        if (blurRadius > 0.0005) {
+                            vec2 dx = vec2(blurRadius, 0.0);
+                            vec2 dy = vec2(0.0, blurRadius);
+                            baseColor = (baseColor * 4.0
+                                + texture2D(uTexture, vUv + dx).rgb
+                                + texture2D(uTexture, vUv - dx).rgb
+                                + texture2D(uTexture, vUv + dy).rgb
+                                + texture2D(uTexture, vUv - dy).rgb
+                                + texture2D(uTexture, vUv + dx + dy).rgb
+                                + texture2D(uTexture, vUv + dx - dy).rgb
+                                + texture2D(uTexture, vUv - dx + dy).rgb
+                                + texture2D(uTexture, vUv - dx - dy).rgb) / 12.0;
+                        }
+                    }
+                    float surfaceLight = clamp(
+                        0.28 + uLightIntensity * max(dot(normalize(vNormal), normalize(uLightDirection)), 0.0),
+                        0.08,
+                        1.5
+                    );
+                    float light = mix(surfaceLight, 1.0, uUseTexture);
+                    gl_FragColor = vec4(baseColor * light, uColor.a);
                 }
-                vec3 baseColor = uColor.rgb;
-                if (uUseTexture > 0.5) baseColor = texture2D(uTexture, vUv).rgb;
-                vec3 lightDirection = normalize(vec3(-0.35, 0.7, 1.0));
-                float surfaceLight = 0.38 + 0.62 * max(dot(normalize(vNormal), lightDirection), 0.0);
-                float light = mix(surfaceLight, 1.0, uUseTexture);
-                gl_FragColor = vec4(baseColor * light, uColor.a);
             }
         """
     }

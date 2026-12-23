@@ -62,6 +62,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Compile Python checks
-        run: python3 -m compileall --quiet scripts tests
+        run: python3 -m compileall -q scripts tests
       - name: Test validation rules
         run: python3 -m unittest discover -s tests -v

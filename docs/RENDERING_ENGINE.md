@@ -15,3 +15,7 @@ Attach native window after size is known; stop scheduling when invisible. On res
 ## Acceptance
 
 Checkerboard shows correct orientation and no stretch; near/far clipping and orbit pole handling are tested. 100 surface recreation cycles and repeated imports do not crash or show monotonic resource growth. Golden comparisons use synthetic scenes; tolerate GPU differences as specified in [testing](TESTING_STRATEGY.md). No fake 2D transform replacement for 3D.
+
+## Prototype controls
+
+The current GLES 2.0 prototype converts its 0.1-world-unit scale to meters for camera focus, applies directional light only to the generic body, and leaves screen RGB on an unlit path. Its camera-space focus-plane outline is preview-only; still export can clear to alpha zero or use one of four display-space background presets. The depth effect is a bounded screen-texture blur approximation, not full-scene lens simulation. See [ADR 0006](adr/0006-prototype-lighting-focus.md).

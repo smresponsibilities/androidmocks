@@ -12,4 +12,4 @@ Screen uses a declared UV rectangle and fit mode (contain/cover, default contain
 
 ## Acceptance
 
-A 24-patch synthetic chart checks screen center color (target mean absolute channel error at most 3/255 for unlit still path under controlled settings). Alpha edge fixture composited over black and white shows no dark fringe. Record material compiler versions and screenshots. Fail unsupported materials explicitly or use a documented fallback.
+A 24-patch synthetic chart checks screen color (target mean absolute channel error at most 3/255 for the unlit still path while body lighting and background change). Alpha edges composited over black and white must show no dark fringe. The GLES 2.0 prototype uses a bounded 3×3 screen-texture blur from view-space depth in meters and draws a camera-space focus-plane outline in preview only; it is a prototype effect, not physical lens simulation. Record material compiler versions and screenshots. Fail unsupported materials explicitly or use a documented fallback.

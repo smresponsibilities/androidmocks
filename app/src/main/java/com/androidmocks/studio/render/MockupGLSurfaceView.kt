@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
 import com.androidmocks.studio.model.CameraState
+import com.androidmocks.studio.model.StudioSettings
 
 /**
  * Dispatches scene mutations to the GL thread. Screenshot bitmaps are retained as immutable render
@@ -37,7 +38,22 @@ class MockupGLSurfaceView(
         }
     }
 
-    fun renderPng(width: Int, height: Int, callback: (Result<Bitmap>) -> Unit) {
-        queueEvent { sceneRenderer.renderPng(width, height, callback) }
+    fun setStudioSettings(settings: StudioSettings) {
+        queueEvent {
+            sceneRenderer.setStudioSettings(settings)
+            requestRender()
+        }
+    }
+
+    fun renderPng(
+        width: Int,
+        height: Int,
+        transparentBackground: Boolean = false,
+        showFocusPlane: Boolean = false,
+        callback: (Result<Bitmap>) -> Unit,
+    ) {
+        queueEvent {
+            sceneRenderer.renderPng(width, height, transparentBackground, showFocusPlane, callback)
+        }
     }
 }

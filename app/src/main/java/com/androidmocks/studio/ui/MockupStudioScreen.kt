@@ -23,12 +23,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,7 +53,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.androidmocks.studio.media.ScreenshotLoader
 import com.androidmocks.studio.media.UvFixture
+import com.androidmocks.studio.model.BackgroundPreset
 import com.androidmocks.studio.model.CameraState
+import com.androidmocks.studio.model.StudioSettings
 import com.androidmocks.studio.render.MockupGLSurfaceView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,6 +72,8 @@ fun MockupStudioScreen(onSurfaceReady: (MockupGLSurfaceView) -> Unit) {
     val initialFixture = remember { UvFixture.create() }
     var screenshot by remember { mutableStateOf(initialFixture) }
     var camera by remember { mutableStateOf(CameraState.DEFAULT) }
+    var settings by remember { mutableStateOf(StudioSettings.DEFAULT) }
+    var transparentPng by remember { mutableStateOf(false) }
     var sceneView by remember { mutableStateOf<MockupGLSurfaceView?>(null) }
     var importing by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -99,7 +105,11 @@ fun MockupStudioScreen(onSurfaceReady: (MockupGLSurfaceView) -> Unit) {
                 scope.launch { snackbarHostState.showSnackbar("The preview is still starting. Try export again.") }
             } else {
                 exporting = true
-                view.renderPng(EXPORT_WIDTH, EXPORT_HEIGHT) { result ->
+                view.renderPng(
+                    EXPORT_WIDTH,
+                    EXPORT_HEIGHT,
+                    transparentBackground = transparentPng,
+                ) { result ->
                     result.onSuccess { bitmap ->
                         scope.launch {
                             val saved = withContext(Dispatchers.IO) {
@@ -135,6 +145,9 @@ fun MockupStudioScreen(onSurfaceReady: (MockupGLSurfaceView) -> Unit) {
     }
     LaunchedEffect(screenshot, sceneView) {
         sceneView?.setScreenshot(screenshot)
+    }
+    LaunchedEffect(settings, sceneView) {
+        sceneView?.setStudioSettings(settings)
     }
 
     Surface(color = MaterialTheme.colorScheme.background) {
@@ -233,6 +246,12 @@ fun MockupStudioScreen(onSurfaceReady: (MockupGLSurfaceView) -> Unit) {
                             letterSpacing = 0.6.sp,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                        Text(
+                            text = "FOCUS PLANE · ${formatMeters(settings.focusDistanceMeters)} m",
+                            fontSize = 11.sp,
+                            letterSpacing = 0.6.sp,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
                     }
                 }
 
@@ -244,27 +263,123 @@ fun MockupStudioScreen(onSurfaceReady: (MockupGLSurfaceView) -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                CameraSlider(
+                StudioSlider(
                     label = "Orbit horizontal",
                     valueText = "${camera.yawDegrees.toInt()}°",
                     value = camera.yawDegrees,
                     range = -180f..180f,
                     onValueChange = { camera = camera.withYaw(it) },
                 )
-                CameraSlider(
+                StudioSlider(
                     label = "Orbit vertical",
                     valueText = "${camera.pitchDegrees.toInt()}°",
                     value = camera.pitchDegrees,
                     range = -32f..32f,
                     onValueChange = { camera = camera.withPitch(it) },
                 )
-                CameraSlider(
+                StudioSlider(
                     label = "Zoom",
                     valueText = "${(camera.zoom * 100).toInt()}%",
                     value = camera.zoom,
                     range = 0f..1f,
                     onValueChange = { camera = camera.withZoom(it) },
                 )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "LIGHTING",
+                    fontSize = 12.sp,
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                StudioSlider(
+                    label = "Light intensity",
+                    valueText = "${(settings.lightIntensity * 100).toInt()}%",
+                    value = settings.lightIntensity,
+                    range = StudioSettings.MIN_LIGHT_INTENSITY..StudioSettings.MAX_LIGHT_INTENSITY,
+                    onValueChange = { settings = settings.withLightIntensity(it) },
+                )
+                StudioSlider(
+                    label = "Light azimuth",
+                    valueText = "${settings.lightAzimuthDegrees.toInt()}°",
+                    value = settings.lightAzimuthDegrees,
+                    range = StudioSettings.MIN_LIGHT_AZIMUTH_DEGREES..StudioSettings.MAX_LIGHT_AZIMUTH_DEGREES,
+                    onValueChange = { settings = settings.withLightAzimuth(it) },
+                )
+                StudioSlider(
+                    label = "Light elevation",
+                    valueText = "${settings.lightElevationDegrees.toInt()}°",
+                    value = settings.lightElevationDegrees,
+                    range = StudioSettings.MIN_LIGHT_ELEVATION_DEGREES..StudioSettings.MAX_LIGHT_ELEVATION_DEGREES,
+                    onValueChange = { settings = settings.withLightElevation(it) },
+                )
+
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "BACKGROUND",
+                    fontSize = 12.sp,
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                BackgroundPreset.values().toList().chunked(2).forEach { presets ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        presets.forEach { preset ->
+                            FilterChip(
+                                selected = settings.background == preset,
+                                onClick = { settings = settings.copy(background = preset) },
+                                label = { Text(preset.label) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "DEPTH OF FIELD",
+                    fontSize = 12.sp,
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                StudioSlider(
+                    label = "Focus distance",
+                    valueText = "${formatMeters(settings.focusDistanceMeters)} m",
+                    value = settings.focusDistanceMeters,
+                    range = StudioSettings.MIN_FOCUS_DISTANCE_METERS..StudioSettings.MAX_FOCUS_DISTANCE_METERS,
+                    onValueChange = { settings = settings.withFocusDistanceMeters(it) },
+                )
+                StudioSlider(
+                    label = "Blur amount",
+                    valueText = "${(settings.blurAmount * 100).toInt()}%",
+                    value = settings.blurAmount,
+                    range = StudioSettings.MIN_BLUR_AMOUNT..StudioSettings.MAX_BLUR_AMOUNT,
+                    onValueChange = { settings = settings.withBlurAmount(it) },
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Transparent PNG", color = MaterialTheme.colorScheme.onBackground)
+                        Text(
+                            "Clear pixels outside the device",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        )
+                    }
+                    Switch(
+                        checked = transparentPng,
+                        onCheckedChange = { transparentPng = it },
+                        modifier = Modifier.semantics { contentDescription = "Transparent PNG output" },
+                    )
+                }
+
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = "Processed locally. Export uses the system save sheet.",
@@ -281,8 +396,10 @@ fun MockupStudioScreen(onSurfaceReady: (MockupGLSurfaceView) -> Unit) {
     }
 }
 
+private fun formatMeters(value: Float): String = String.format(java.util.Locale.US, "%.2f", value)
+
 @Composable
-private fun CameraSlider(
+private fun StudioSlider(
     label: String,
     valueText: String,
     value: Float,

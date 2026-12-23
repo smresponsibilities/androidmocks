@@ -1,9 +1,14 @@
 name: Documentation
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: docs-${{ github.ref }}
+  group: docs-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   validate:
@@ -11,13 +16,52 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Verify roadmap and documentation
         run: python3 scripts/check_docs.py
+      - name: Check whitespace in changed files
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          zero_sha=0000000000000000000000000000000000000000
+          case "$EVENT_NAME" in
+            pull_request)
+              git diff --check "$PR_BASE_SHA...$GITHUB_SHA"
+              ;;
+            push)
+              if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "$zero_sha" ]]; then
+                git diff --check "$BEFORE_SHA" "$GITHUB_SHA"
+              else
+                git diff-tree --check --root --no-commit-id -r "$GITHUB_SHA"
+              fi
+              ;;
+            merge_group)
+              git diff --check "$MERGE_BASE_SHA" "$GITHUB_SHA"
+              ;;
+            *)
+              if git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+                git diff --check HEAD^ HEAD
+              else
+                git diff-tree --check --root --no-commit-id -r HEAD
+              fi
+              ;;
+          esac
+  unit-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile Python checks
+        run: python3 -m compileall --quiet scripts tests
       - name: Test validation rules
         run: python3 -m unittest discover -s tests -v
-      - name: Check whitespace
-        run: git show --format= --check HEAD

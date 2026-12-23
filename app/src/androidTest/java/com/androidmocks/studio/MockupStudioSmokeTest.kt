@@ -1,0 +1,132 @@
+package com.androidmocks.studio
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.androidmocks.studio.render.MockupGLSurfaceView
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+@RunWith(AndroidJUnit4::class)
+class MockupStudioSmokeTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun appLaunchesWithImportExportAndUvFixture() {
+        composeRule.onNodeWithText("AndroidMocks").assertIsDisplayed()
+        composeRule.onNodeWithText("Import screenshot").assertIsDisplayed()
+        composeRule.onNodeWithText("Export 1080p PNG").assertIsDisplayed()
+        composeRule.onNodeWithText("SYNTHETIC UV FIXTURE · A / B / C / D").assertIsDisplayed()
+    }
+
+    @Test
+    fun liveRendererReadsBack1080pBitmap() {
+        composeRule.waitUntil(10_000) {
+            composeRule.activity.findViewById<MockupGLSurfaceView>(R.id.mockup_preview) != null
+        }
+        val view = composeRule.activity.findViewById<MockupGLSurfaceView>(R.id.mockup_preview)
+        val latch = CountDownLatch(1)
+        val rendered = AtomicReference<Bitmap?>(null)
+        val failure = AtomicReference<Throwable?>(null)
+        composeRule.activity.runOnUiThread {
+            view.renderPng(1080, 1920) { result ->
+                result.fold(
+                    onSuccess = { rendered.set(it) },
+                    onFailure = { failure.set(it) },
+                )
+                latch.countDown()
+            }
+        }
+
+        assertTrue("OpenGL readback did not finish within 30 seconds", latch.await(30, TimeUnit.SECONDS))
+        failure.get()?.let { throw AssertionError("OpenGL export failed: ${it.message}") }
+        val bitmap = rendered.get() ?: error("Renderer returned no PNG bitmap")
+        try {
+            assertEquals(1080, bitmap.width)
+            assertEquals(1920, bitmap.height)
+            assertFixtureColorsKeepTheirScreenOrientation(bitmap)
+            val encoded = ByteArrayOutputStream()
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, encoded))
+            val decoded = BitmapFactory.decodeByteArray(encoded.toByteArray(), 0, encoded.size())
+                ?: error("PNG readback could not be decoded")
+            try {
+                assertEquals(1080, decoded.width)
+                assertEquals(1920, decoded.height)
+            } finally {
+                decoded.recycle()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun rendererResumesAfterActivityPause() {
+        composeRule.waitUntil(10_000) {
+            composeRule.activity.findViewById<MockupGLSurfaceView>(R.id.mockup_preview) != null
+        }
+        val view = composeRule.activity.findViewById<MockupGLSurfaceView>(R.id.mockup_preview)
+
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+
+        val latch = CountDownLatch(1)
+        val rendered = AtomicReference<Bitmap?>(null)
+        val failure = AtomicReference<Throwable?>(null)
+        composeRule.activity.runOnUiThread {
+            view.renderPng(64, 64) { result ->
+                result.fold(
+                    onSuccess = { rendered.set(it) },
+                    onFailure = { failure.set(it) },
+                )
+                latch.countDown()
+            }
+        }
+
+        assertTrue("Renderer did not recover after lifecycle resume", latch.await(30, TimeUnit.SECONDS))
+        failure.get()?.let { throw AssertionError("Post-resume render failed: ${it.message}") }
+        rendered.get()?.recycle() ?: error("Renderer returned no bitmap after lifecycle resume")
+    }
+
+    private fun assertFixtureColorsKeepTheirScreenOrientation(bitmap: Bitmap) {
+        val expected = intArrayOf(0xFFDB6A52.toInt(), 0xFF326D9A.toInt(), 0xFF347A68.toInt(), 0xFF7352A0.toInt())
+        val counts = LongArray(expected.size)
+        val sumX = LongArray(expected.size)
+        val sumY = LongArray(expected.size)
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                val pixel = pixels[y * bitmap.width + x]
+                val color = expected.indexOfFirst { target ->
+                    kotlin.math.abs(Color.red(pixel) - Color.red(target)) <= 18 &&
+                        kotlin.math.abs(Color.green(pixel) - Color.green(target)) <= 18 &&
+                        kotlin.math.abs(Color.blue(pixel) - Color.blue(target)) <= 18
+                }
+                if (color >= 0) {
+                    counts[color]++
+                    sumX[color] += x
+                    sumY[color] += y
+                }
+            }
+        }
+        assertTrue("UV fixture colors were not rendered", counts.all { it > 100 })
+        assertTrue("UV fixture is horizontally flipped", sumX[0] / counts[0] < sumX[1] / counts[1])
+        assertTrue("UV fixture is horizontally flipped", sumX[2] / counts[2] < sumX[3] / counts[3])
+        assertTrue("UV fixture is vertically flipped", sumY[0] / counts[0] < sumY[2] / counts[2])
+        assertTrue("UV fixture is vertically flipped", sumY[1] / counts[1] < sumY[3] / counts[3])
+    }
+}

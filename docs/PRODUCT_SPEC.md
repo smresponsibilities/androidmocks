@@ -2,7 +2,7 @@
 
 ## Audience and jobs
 
-App developers need promotional screenshots; designers need accurate UI presentation; creators need short product videos without a desktop workflow. Success means a user can import a screenshot, frame it and export a usable image without account creation or network access. No claim that this workflow is implemented yet.
+App developers need promotional screenshots; designers need accurate UI presentation; creators need short product videos without a desktop workflow. Success means a user can import a screenshot, frame it and export a usable image without account creation or network access. The current prototype covers local screenshot import, a generic 3D phone preview and 1080p PNG export; production readiness, device compatibility and the remaining requirements are not yet established.
 
 ## Requirements
 

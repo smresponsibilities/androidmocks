@@ -22,7 +22,7 @@ State flow: UI intent → reducer → immutable state → render command → ren
 
 ## Platform choices
 
-Kotlin, Compose, Filament/gltfio, Room and serialization are candidates. API 26 is a proposed floor, contingent on library manifests and physical tests; choose target SDK against current Play rules at implementation. Pin compatible dependency versions after M0, with lockfiles and verification. Compare SurfaceView vs TextureView clipping, alpha and compositing. Do not introduce JNI until surface/PTS needs are demonstrated. See [ADR index](adr/README.md).
+The current prototype uses Kotlin, Compose, Android Photo Picker, a GLSurfaceView/OpenGL ES 2 renderer and an offscreen framebuffer; it has no persistence or video modules yet. Filament/gltfio, Room and serialization remain candidates for later milestones. API 26 and target SDK 35 are the current prototype settings, not a supported-device or distribution claim. Compare surface clipping, alpha and compositing on physical hardware before selecting the production renderer. Do not introduce JNI until surface/PTS needs are demonstrated. See the [ADR index](adr/README.md).
 
 ## Acceptance
 

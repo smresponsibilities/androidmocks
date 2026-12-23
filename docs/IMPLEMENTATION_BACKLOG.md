@@ -20,6 +20,6 @@ Each item is open. Dependencies and exit criteria are mandatory. Use issue IDs w
 | B14 | Multi-device and text layers | B06, B10 | Memory gate, T11 |
 | B15 | Release and accessibility | B11–B14 | T10–T12, physical matrix |
 
-## First implementation PR
+## Current implementation status
 
-B01 only: choose compatible dependencies, create minimal Compose screen, pure model types, CI build/lint/unit and emulator launch; do not add fake renderer or assets. B02 then proves actual rendering. Keep spike branches disposable; record failures and decision changes in ADRs. See [roadmap](../ROADMAP.md).
+The initial app prototype now includes a Compose studio, Android Photo Picker, an original generic OpenGL ES phone mesh, camera orbit/zoom, offscreen 1080p PNG readback and a labeled synthetic UV fixture. Its renderer choice and limits are recorded in [ADR 0005](adr/0005-prototype-renderer.md). B01 and the relevant feature work remain open until their build, lint, emulator and image-output evidence is retained. Hosted CI is not physical Adreno/Mali or low-memory-device evidence; M0 and the hardware-dependent M1 exit gates remain open. Keep the backlog rows open until each stated acceptance criterion is satisfied. See the [roadmap](../ROADMAP.md).

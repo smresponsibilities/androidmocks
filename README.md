@@ -2,7 +2,7 @@
 
 An independent, offline-first Android studio for turning screenshots and screen recordings into 3D device mockups.
 
-**Status: planning only.** No APK, rendering engine, device models, or supported-device claims exist yet. AndroidMocks is not affiliated with PoseKit, Google, Samsung or other device manufacturers.
+**Status: early prototype.** The repository now contains an offline Compose mockup studio with a generic OpenGL ES phone, Android Photo Picker import, orbit/zoom controls, and 1080p PNG export. Hosted CI is configured for build, lint, JVM tests and emulator smoke tests; no physical-device GPU or performance claims have been validated. AndroidMocks is not affiliated with PoseKit, Google, Samsung or other device manufacturers.
 
 ## Start here
 
@@ -17,8 +17,10 @@ An independent, offline-first Android studio for turning screenshots and screen 
 
 Import local media → choose a device → compose camera, lighting and background → preview → export a still image or animated video. Keep source media private. Start with independently modeled generic devices; expand only with verified rights.
 
-## Documentation checks
+## Build and checks
 
-Run `python3 scripts/check_docs.py` and `python3 -m unittest discover -s tests -v`. No Android SDK or network required. See [CI contract](docs/DOCS_CI.md).
+Open this directory as a Gradle project in Android Studio, or use JDK 17, Android SDK 35 and Gradle 8.11.1. Run `gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest` for build, lint and JVM tests. Run `gradle --no-daemon :app:connectedDebugAndroidTest` with an API 35 emulator for the instrumented smoke tests. The Android CI workflow runs these checks and uploads the debug APK when successful; the separate documentation workflow remains SDK-free. See the [CI contract](docs/DOCS_CI.md) and [renderer prototype decision](docs/adr/0005-prototype-renderer.md).
+
+Run `python3 scripts/check_docs.py`, `python3 scripts/check_android_manifest.py`, `python3 -m compileall --quiet scripts tests` and `python3 -m unittest discover -s tests -v` for the offline documentation and privacy checks.
 
 Apache-2.0 for project code and docs; separately identified assets retain their own terms. See [asset policy](docs/ASSET_LICENSING.md).

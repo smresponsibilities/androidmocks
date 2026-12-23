@@ -5,9 +5,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.androidmocks.studio.MainActivity
 import com.androidmocks.studio.R
@@ -33,14 +34,14 @@ class ImageQualityTest {
 
     @Test
     fun controlsExposeLightingPresetsFocusAndTransparency() {
-        composeRule.onNodeWithText("LIGHTING").assertExists()
-        composeRule.onNodeWithText("Light intensity").assertExists()
-        composeRule.onNodeWithText("BACKGROUND").assertExists()
-        composeRule.onNodeWithText("Soft white").assertExists()
-        composeRule.onNodeWithText("DEPTH OF FIELD").assertExists()
-        composeRule.onNodeWithText("Focus distance").assertExists()
-        composeRule.onNodeWithText("FOCUS PLANE · 0.38 m").assertExists()
-        composeRule.onNodeWithText("Transparent PNG").assertExists()
+        composeRule.onNodeWithText("LIGHTING").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Light intensity").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("BACKGROUND").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Soft white").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("DEPTH OF FIELD").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Focus distance").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("FOCUS PLANE · 0.38 m").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Transparent PNG").performScrollTo().assertIsDisplayed()
     }
 
     @Test

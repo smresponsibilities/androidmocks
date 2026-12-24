@@ -39,8 +39,9 @@ class CameraMotionFilterTest {
 
     @Test
     fun smoothingUsesElapsedSensorTimeAndClampsRelativeTiltToManualCameraRanges() {
+        val zeroed = CameraState.DEFAULT.withYaw(0f).withPitch(0f)
         val filter = CameraMotionFilter(smoothingTimeSeconds = 0.1f)
-        filter.recenter(MotionQuaternion.IDENTITY, CameraState.DEFAULT)
+        filter.recenter(MotionQuaternion.IDENTITY, zeroed)
         filter.update(MotionQuaternion.IDENTITY, 1_000_000_000L)
         val first = filter.update(yawQuaternion(80f), 1_010_000_000L)
         val afterShortInterval = filter.update(yawQuaternion(80f), 1_110_000_000L)
@@ -49,7 +50,7 @@ class CameraMotionFilterTest {
         assertTrue(first.yawDegrees in 0f..80f)
         assertTrue(afterShortInterval.yawDegrees > first.yawDegrees)
         assertEquals(80f, settled.yawDegrees, 0.01f)
-        filter.recenter(MotionQuaternion.IDENTITY, CameraState.DEFAULT)
+        filter.recenter(MotionQuaternion.IDENTITY, zeroed)
         filter.update(MotionQuaternion.IDENTITY, 4_000_000_000L)
         assertEquals(32f, filter.update(pitchQuaternion(80f), 5_000_000_000L).pitchDegrees, 0f)
     }

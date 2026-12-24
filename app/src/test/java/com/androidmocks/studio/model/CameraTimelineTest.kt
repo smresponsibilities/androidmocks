@@ -25,8 +25,8 @@ class CameraTimelineTest {
     fun interpolationTakesShortestYawPathAcrossTheWraparound() {
         val timeline = CameraTimeline.of(
             listOf(
-                CameraKeyframe(0L, CameraState.DEFAULT.withYaw(170f)),
-                CameraKeyframe(2_000_000L, CameraState.DEFAULT.withYaw(-170f)),
+                CameraKeyframe(0L, CameraState.DEFAULT.withYaw(170f).withPitch(0f)),
+                CameraKeyframe(2_000_000L, CameraState.DEFAULT.withYaw(-170f).withPitch(0f)),
             ),
         )
 

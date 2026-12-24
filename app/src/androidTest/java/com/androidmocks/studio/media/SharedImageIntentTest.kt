@@ -45,14 +45,14 @@ class SharedImageIntentTest {
         assertNull(SharedImageIntent.extract(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_STREAM, imageUri)
-        }))
+        }, contentResolver))
         assertNull(SharedImageIntent.extract(Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, imageUri)
-        }))
+        }, contentResolver))
         assertNull(SharedImageIntent.extract(Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, Uri.parse("file:///tmp/screenshot.png"))
-        }))
+        }, contentResolver))
     }
 }

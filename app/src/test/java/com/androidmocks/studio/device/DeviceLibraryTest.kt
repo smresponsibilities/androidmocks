@@ -43,6 +43,33 @@ class DeviceLibraryTest {
     }
 
     @Test
+    fun deviceGeometryIsDefensivelyCopiedOnInputAndOutput() {
+        val bodyMesh = floatArrayOf(0f, 1f, 2f)
+        val screenMesh = floatArrayOf(3f, 4f, 5f)
+        val device = DeviceDefinition(
+            id = "test-device",
+            displayName = "Test device",
+            dimensions = DeviceDimensions(0.07f, 0.14f, 0.01f),
+            screenAspect = 0.5f,
+            bodyMeshes = listOf(bodyMesh),
+            screenMesh = screenMesh,
+        )
+
+        bodyMesh[0] = 10f
+        screenMesh[0] = 20f
+        assertEquals(0f, device.bodyMeshes.single()[0], 0f)
+        assertEquals(3f, device.screenMesh[0], 0f)
+
+        device.bodyMeshes.single()[0] = 30f
+        device.screenMesh[0] = 40f
+        assertEquals(0f, device.bodyMeshes.single()[0], 0f)
+        assertEquals(3f, device.screenMesh[0], 0f)
+        assertThrows(UnsupportedOperationException::class.java) {
+            (device.bodyMeshes as MutableList<*>).clear()
+        }
+    }
+
+    @Test
     fun lookupReturnsBuiltInsAndRejectsUnknownIds() {
         val tall = DeviceLibrary.find("built-in-tall-frame")
         assertNotNull(tall)

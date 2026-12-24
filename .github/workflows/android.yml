@@ -84,31 +84,30 @@ jobs:
           profile: pixel_2
           disable-animations: true
           script: bash scripts/run_android_emulator_smoke.sh
-      - name: Upload emulator screenshot
+      - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: androidmocks-emulator-screenshot
-          path: artifacts/androidmocks-emulator.png
+          path: artifacts/androidmocks-emulator*.png
           if-no-files-found: error
           retention-days: 7
-      - name: Publish emulator screenshot preview
+      - name: Publish emulator screenshot previews
         if: always()
         run: |
           set -euo pipefail
-          if [ -s artifacts/androidmocks-emulator.png ]; then
-            encoded="$(base64 -w 0 artifacts/androidmocks-emulator.png)"
-            {
-              echo "### Emulator screenshot"
-              echo ""
-              echo "![AndroidMocks emulator screenshot](data:image/png;base64,${encoded})"
-              echo ""
-              echo "<details><summary>Screenshot data URI source</summary>"
-              echo ""
-              echo '```text'
-              echo "data:image/png;base64,${encoded}"
-              echo '```'
-              echo ""
-              echo "</details>"
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          for image in artifacts/androidmocks-emulator.png artifacts/androidmocks-emulator-pose.png; do
+            if [ -s "$image" ]; then
+              encoded="$(base64 -w 0 "$image")"
+              label="workspace"
+              if [ "$image" = "artifacts/androidmocks-emulator-pose.png" ]; then
+                label="pose panel"
+              fi
+              {
+                echo "### Emulator screenshot: ${label}"
+                echo ""
+                echo "![${label}](data:image/png;base64,${encoded})"
+                echo ""
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done

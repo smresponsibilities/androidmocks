@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -52,8 +53,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -605,20 +611,20 @@ fun MockupStudioScreen(
                 StudioPanel.POSE -> {
                     SectionTitle("CAMERA")
                     Spacer(Modifier.height(8.dp))
-                CameraPosePreset.values().toList().chunked(2).forEach { presets ->
+                CameraPosePreset.values().toList().chunked(3).forEach { presets ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         presets.forEach { preset ->
-                            FilterChip(
+                            AnglePresetTile(
+                                preset = preset,
                                 selected = preset.matches(camera),
                                 onClick = {
                                     val updated = preset.applyTo(camera)
                                     project = project.copy(camera = updated)
                                     motionController.setManualCamera(updated)
                                 },
-                                label = { Text(preset.label) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -892,6 +898,116 @@ private fun StudioSlider(
             enabled = enabled,
             valueRange = range,
             modifier = Modifier.semantics { contentDescription = label },
+        )
+    }
+}
+
+@Composable
+private fun AnglePresetTile(
+    preset: CameraPosePreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val tileBackground = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    }
+    val outline = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    }
+    val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (selected) 0.72f else 0.45f)
+    val screenColor = MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.92f else 0.62f)
+    val lensColor = MaterialTheme.colorScheme.background
+    Column(
+        modifier = modifier
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(shape)
+                .background(tileBackground)
+                .border(width = if (selected) 2.dp else 1.dp, color = outline, shape = shape),
+        ) {
+            val yawRadians = Math.toRadians(preset.yawDegrees.toDouble())
+            val facing = kotlin.math.cos(yawRadians).toFloat()
+            val sideways = kotlin.math.sin(yawRadians).toFloat()
+            val phoneHeight = size.height * 0.68f
+            val phoneWidth = phoneHeight * 0.50f
+            val centerPoint = center
+            val top = centerPoint.y - phoneHeight / 2f
+            val left = centerPoint.x - phoneWidth / 2f
+            val corner = CornerRadius(phoneWidth * 0.18f)
+            val depth = phoneWidth * 0.22f * kotlin.math.abs(sideways)
+            val tilt = preset.pitchDegrees * 0.45f + if (preset == CameraPosePreset.TABLETOP) 8f else 0f
+            rotate(degrees = tilt, pivot = centerPoint) {
+                if (depth > 0.75f) {
+                    val shift = if (sideways >= 0f) depth else -depth
+                    drawRoundRect(
+                        color = bodyColor.copy(alpha = 0.45f),
+                        topLeft = Offset(left + shift, top),
+                        size = Size(phoneWidth, phoneHeight),
+                        cornerRadius = corner,
+                    )
+                }
+                scale(
+                    scaleX = kotlin.math.abs(facing).coerceIn(0.34f, 1f),
+                    scaleY = 1f,
+                    pivot = centerPoint,
+                ) {
+                    drawRoundRect(
+                        color = bodyColor,
+                        topLeft = Offset(left, top),
+                        size = Size(phoneWidth, phoneHeight),
+                        cornerRadius = corner,
+                    )
+                    if (facing >= 0f) {
+                        val inset = phoneWidth * 0.08f
+                        drawRoundRect(
+                            color = screenColor,
+                            topLeft = Offset(left + inset, top + inset * 1.5f),
+                            size = Size(phoneWidth - inset * 2f, phoneHeight - inset * 3f),
+                            cornerRadius = CornerRadius(phoneWidth * 0.10f),
+                        )
+                    } else {
+                        val module = phoneWidth * 0.30f
+                        val moduleLeft = left + phoneWidth * 0.10f
+                        val moduleTop = top + phoneHeight * 0.08f
+                        drawRoundRect(
+                            color = bodyColor.copy(alpha = 0.85f),
+                            topLeft = Offset(moduleLeft, moduleTop),
+                            size = Size(module, module * 1.2f),
+                            cornerRadius = CornerRadius(module * 0.26f),
+                        )
+                        listOf(
+                            Offset(moduleLeft + module * 0.32f, moduleTop + module * 0.30f),
+                            Offset(moduleLeft + module * 0.68f, moduleTop + module * 0.30f),
+                            Offset(moduleLeft + module * 0.32f, moduleTop + module * 0.86f),
+                        ).forEach { lensCenter ->
+                            drawCircle(color = lensColor, radius = module * 0.15f, center = lensCenter)
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            text = preset.label,
+            fontSize = 11.sp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+            },
+            modifier = Modifier.padding(top = 4.dp),
+            maxLines = 1,
         )
     }
 }

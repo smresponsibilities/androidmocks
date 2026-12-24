@@ -149,6 +149,21 @@ fun MockupStudioScreen(
         )
     }
 
+    fun handlePreviewGesture(dx: Float, dy: Float, scale: Float) {
+        val current = project.camera
+        var updated = current
+        if (scale != 1f) updated = updated.withZoom(current.zoom + (scale - 1f) * 0.9f)
+        if (dx != 0f || dy != 0f) {
+            updated = updated
+                .withYaw(updated.yawDegrees + dx * 0.35f)
+                .withPitch(updated.pitchDegrees + dy * 0.25f)
+        }
+        if (updated != project.camera) {
+            project = project.copy(camera = updated)
+            motionController.setManualCamera(updated)
+        }
+    }
+
     fun finishRecording(message: String): ProjectDocument {
         var updated = project
         var notice = message
@@ -339,22 +354,6 @@ fun MockupStudioScreen(
     LaunchedEffect(activePanel) {
         panelScroll.scrollTo(0)
     }
-    LaunchedEffect(sceneView) {
-        sceneView?.setOnCameraGestureListener { dx, dy, scale ->
-            val current = project.camera
-            var updated = current
-            if (scale != 1f) updated = updated.withZoom(current.zoom + (scale - 1f) * 0.9f)
-            if (dx != 0f || dy != 0f) {
-                updated = updated
-                    .withYaw(updated.yawDegrees + dx * 0.35f)
-                    .withPitch(updated.pitchDegrees + dy * 0.25f)
-            }
-            if (updated != project.camera) {
-                project = project.copy(camera = updated)
-                motionController.setManualCamera(updated)
-            }
-        }
-    }
 
     LaunchedEffect(isRecording) {
         if (isRecording) {
@@ -494,6 +493,7 @@ fun MockupStudioScreen(
                                     MockupGLSurfaceView(viewContext, screenshot, device).also { view ->
                                         view.id = com.androidmocks.studio.R.id.mockup_preview
                                         view.contentDescription = "3D device preview. Drag to orbit and pinch to zoom."
+                                        view.setOnCameraGestureListener(::handlePreviewGesture)
                                         sceneView = view
                                         onSurfaceReady(view)
                                     }

@@ -71,6 +71,7 @@ class MockupStudioSmokeTest {
         composeRule.waitUntil(10_000) {
             composeRule.activity.findViewById<MockupGLSurfaceView>(R.id.mockup_preview) != null
         }
+        composeRule.waitForIdle()
         val view = composeRule.activity.findViewById<MockupGLSurfaceView>(R.id.mockup_preview)
         composeRule.activity.runOnUiThread {
             val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 100f, 100f, 0)

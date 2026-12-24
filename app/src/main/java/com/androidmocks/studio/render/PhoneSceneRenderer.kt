@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import com.androidmocks.studio.device.DeviceDefinition
 import com.androidmocks.studio.device.DeviceLibrary
+import com.androidmocks.studio.model.BackgroundPreset
 import com.androidmocks.studio.model.CameraState
 import com.androidmocks.studio.model.StudioSettings
 import java.nio.ByteBuffer
@@ -32,6 +33,7 @@ class PhoneSceneRenderer(
     private var camera = CameraState.DEFAULT
     private var studioSettings = StudioSettings.DEFAULT
     private var program = 0
+    private var backgroundProgram = 0
     private var screenshotTexture = 0
     private var surfaceWidth = 1
     private var surfaceHeight = 1
@@ -39,12 +41,15 @@ class PhoneSceneRenderer(
     private var bodyData = combineMeshes(initialDevice.bodyMeshes)
     private var screenData = initialDevice.screenMesh
     private val focusPlaneData = buildFocusPlaneMesh()
+    private val backgroundData = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
     private var bodyBuffer = floatBuffer(bodyData)
     private var screenBuffer = floatBuffer(screenData)
     private val focusPlaneBuffer = floatBuffer(focusPlaneData)
+    private val backgroundBuffer = floatBuffer(backgroundData)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+        backgroundProgram = createProgram(BACKGROUND_VERTEX_SHADER, BACKGROUND_FRAGMENT_SHADER)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glClearColor(0.035f, 0.045f, 0.065f, 1f)
@@ -208,6 +213,9 @@ class PhoneSceneRenderer(
             if (transparentBackground) 0f else 1f,
         )
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        if (!transparentBackground && background.isGradient) {
+            drawBackgroundGradient(background)
+        }
         GLES20.glUseProgram(program)
 
         val model = FloatArray(16)
@@ -289,6 +297,32 @@ class PhoneSceneRenderer(
                 focusPlaneLocation,
             )
         }
+    }
+
+    private fun drawBackgroundGradient(background: BackgroundPreset) {
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthMask(false)
+        GLES20.glUseProgram(backgroundProgram)
+        val positionLocation = GLES20.glGetAttribLocation(backgroundProgram, "aPosition")
+        backgroundBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(positionLocation)
+        GLES20.glVertexAttribPointer(positionLocation, 2, GLES20.GL_FLOAT, false, 0, backgroundBuffer)
+        GLES20.glUniform3f(
+            GLES20.glGetUniformLocation(backgroundProgram, "uTopColor"),
+            background.red,
+            background.green,
+            background.blue,
+        )
+        GLES20.glUniform3f(
+            GLES20.glGetUniformLocation(backgroundProgram, "uBottomColor"),
+            background.bottomRed,
+            background.bottomGreen,
+            background.bottomBlue,
+        )
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(positionLocation)
+        GLES20.glDepthMask(true)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
     }
 
     private fun lightDirectionX(): Float {
@@ -425,6 +459,25 @@ class PhoneSceneRenderer(
         const val FLOATS_PER_VERTEX = 8
         const val STRIDE_BYTES = FLOATS_PER_VERTEX * Float.SIZE_BYTES
         const val METERS_PER_WORLD_UNIT = 0.1f
+
+        const val BACKGROUND_VERTEX_SHADER = """
+            attribute vec2 aPosition;
+            varying float vFactor;
+            void main() {
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+                vFactor = aPosition.y * 0.5 + 0.5;
+            }
+        """
+
+        const val BACKGROUND_FRAGMENT_SHADER = """
+            precision mediump float;
+            uniform vec3 uTopColor;
+            uniform vec3 uBottomColor;
+            varying float vFactor;
+            void main() {
+                gl_FragColor = vec4(mix(uBottomColor, uTopColor, vFactor), 1.0);
+            }
+        """
 
         const val VERTEX_SHADER = """
             uniform mat4 uMvp;

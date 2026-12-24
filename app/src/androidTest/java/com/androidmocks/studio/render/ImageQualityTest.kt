@@ -42,6 +42,8 @@ class ImageQualityTest {
         composeRule.onNodeWithText("Light intensity").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("BACKGROUND").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Soft white").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Midnight").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Aurora").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("DEPTH OF FIELD").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Focus distance").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Export").performClick()
@@ -156,6 +158,30 @@ class ImageQualityTest {
         } finally {
             initial.recycle()
             switched.recycle()
+        }
+    }
+
+    @Test
+    fun gradientBackgroundRendersDistinctTopAndBottomAndStaysClearWhenTransparent() {
+        val view = sceneView()
+        view.setCamera(CameraState.DEFAULT.withYaw(0f).withPitch(0f))
+        view.setStudioSettings(StudioSettings.DEFAULT.copy(background = BackgroundPreset.MIDNIGHT))
+        val opaque = render(view, 72, 128)
+        val clear = render(view, 72, 128, transparentBackground = true)
+        try {
+            val top = opaque.getPixel(0, 0)
+            val bottom = opaque.getPixel(0, opaque.height - 1)
+            assertEquals(255, Color.alpha(top))
+            assertEquals(255, Color.alpha(bottom))
+            assertTrue(
+                "Gradient top should be brighter blue than gradient bottom",
+                Color.blue(top) - Color.blue(bottom) > 20,
+            )
+            assertEquals(0, Color.alpha(clear.getPixel(0, 0)))
+            assertEquals(0, Color.alpha(clear.getPixel(0, clear.height - 1)))
+        } finally {
+            opaque.recycle()
+            clear.recycle()
         }
     }
 

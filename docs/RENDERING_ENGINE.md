@@ -18,4 +18,4 @@ Checkerboard shows correct orientation and no stretch; near/far clipping and orb
 
 ## Prototype controls
 
-The current GLES 2.0 prototype converts its 0.1-world-unit scale to meters for camera focus, applies directional light only to the generic body, and leaves screen RGB on an unlit path. Its camera-space focus-plane outline is preview-only; still export can clear to alpha zero or use one of four display-space background presets. The depth effect is a bounded screen-texture blur approximation, not full-scene lens simulation. See [ADR 0006](adr/0006-prototype-lighting-focus.md).
+The current GLES 2.0 prototype converts its 0.1-world-unit scale to meters for camera focus, applies directional light only to the generic body, and leaves screen RGB on an unlit path. Its camera-space focus-plane outline is preview-only; still export can clear to alpha zero or use one of four solid or two vertical-gradient display-space background presets. The depth effect is a bounded screen-texture blur approximation, not full-scene lens simulation. See [ADR 0006](adr/0006-prototype-lighting-focus.md) and [ADR 0007](adr/0007-prototype-gradient-backgrounds.md).

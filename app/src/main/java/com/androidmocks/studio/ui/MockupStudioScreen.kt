@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,6 +52,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -757,12 +760,15 @@ fun MockupStudioScreen(
                 Spacer(Modifier.height(16.dp))
                 SectionTitle("BACKGROUND")
                 BackgroundPreset.values().toList().chunked(2).forEach { presets ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         presets.forEach { preset ->
-                            FilterChip(
+                            BackgroundSwatch(
+                                preset = preset,
                                 selected = settings.background == preset,
                                 onClick = { project = project.copy(settings = settings.copy(background = preset)) },
-                                label = { Text(preset.label) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -886,6 +892,56 @@ private fun StudioSlider(
             enabled = enabled,
             valueRange = range,
             modifier = Modifier.semantics { contentDescription = label },
+        )
+    }
+}
+
+@Composable
+private fun BackgroundSwatch(
+    preset: BackgroundPreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val brush = Brush.verticalGradient(
+        colors = listOf(
+            Color(preset.red, preset.green, preset.blue, 1f),
+            Color(preset.bottomRed, preset.bottomGreen, preset.bottomBlue, 1f),
+        ),
+    )
+    Column(
+        modifier = modifier
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(shape)
+                .background(brush)
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                    },
+                    shape = shape,
+                ),
+        )
+        Text(
+            text = preset.label,
+            fontSize = 11.sp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+            },
+            modifier = Modifier.padding(top = 4.dp),
+            maxLines = 1,
         )
     }
 }

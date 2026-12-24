@@ -2,7 +2,7 @@
 
 An independent, offline-first Android studio for turning screenshots and screen recordings into 3D device mockups.
 
-**Status: early prototype.** The repository contains an offline Compose mockup studio with a generic OpenGL ES phone, three selectable original unbranded phone shapes, quick camera angle presets, Android Photo Picker and image share-sheet import, full-turn orbit/zoom, editable lighting and focus controls, background presets, opaque or transparent PNG export in 9:16, 4:5, 3:4, 1:1 and 16:9 frames, an optional sensor-driven camera mode, camera keyframes, and app-private project recovery. The M2 and M5 additions are still under validation; GLB device import and physical-device sensor, GPU, image-quality or performance claims are not yet verified. AndroidMocks is not affiliated with PoseKit, Google, Samsung or other device manufacturers.
+**Status: early prototype.** The repository contains an offline Compose mockup studio with a preview-first control dock and direct orbit/pinch gestures, a generic OpenGL ES phone, three selectable original unbranded phone shapes, quick camera angle presets, Android Photo Picker and image share-sheet import, full-turn orbit/zoom, editable lighting and focus controls, solid and gradient background swatches, opaque or transparent PNG export in 9:16, 4:5, 3:4, 1:1 and 16:9 frames, an optional sensor-driven camera mode, camera keyframes, and app-private project recovery. The M2 and M5 additions are still under validation; GLB device import and physical-device sensor, GPU, image-quality or performance claims are not yet verified. AndroidMocks is not affiliated with PoseKit, Google, Samsung or other device manufacturers.
 
 ## Start here
 

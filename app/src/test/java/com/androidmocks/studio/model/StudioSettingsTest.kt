@@ -2,6 +2,7 @@ package com.androidmocks.studio.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudioSettingsTest {
@@ -25,5 +26,29 @@ class StudioSettingsTest {
     fun backgroundPresetsHaveDistinctDisplayColors() {
         assertNotEquals(BackgroundPreset.GRAPHITE, BackgroundPreset.SOFT_WHITE)
         assertNotEquals(BackgroundPreset.BLUE_STUDIO.red, BackgroundPreset.WARM_STUDIO.red)
+    }
+
+    @Test
+    fun backgroundPaletteIncludesBoundedSolidAndTwoStopGradientPresets() {
+        val presets = BackgroundPreset.values().toList()
+        assertEquals(presets.size, presets.map { it.label }.toSet().size)
+        assertEquals(4, presets.count { !it.isGradient })
+        val gradients = presets.filter { it.isGradient }
+        assertEquals(listOf(BackgroundPreset.MIDNIGHT, BackgroundPreset.AURORA), gradients)
+        presets.forEach { preset ->
+            listOf(
+                preset.red,
+                preset.green,
+                preset.blue,
+                preset.bottomRed,
+                preset.bottomGreen,
+                preset.bottomBlue,
+            ).forEach { channel ->
+                assertTrue("$preset channel $channel is out of range", channel.isFinite() && channel in 0f..1f)
+            }
+        }
+        gradients.forEach { preset ->
+            assertTrue(preset.red != preset.bottomRed || preset.green != preset.bottomGreen || preset.blue != preset.bottomBlue)
+        }
     }
 }

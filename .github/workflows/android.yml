@@ -92,3 +92,23 @@ jobs:
           path: artifacts/androidmocks-emulator.png
           if-no-files-found: error
           retention-days: 7
+      - name: Publish emulator screenshot preview
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -s artifacts/androidmocks-emulator.png ]; then
+            encoded="$(base64 -w 0 artifacts/androidmocks-emulator.png)"
+            {
+              echo "### Emulator screenshot"
+              echo ""
+              echo "![AndroidMocks emulator screenshot](data:image/png;base64,${encoded})"
+              echo ""
+              echo "<details><summary>Screenshot data URI source</summary>"
+              echo ""
+              echo '```text'
+              echo "data:image/png;base64,${encoded}"
+              echo '```'
+              echo ""
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

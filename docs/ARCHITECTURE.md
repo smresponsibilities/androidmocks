@@ -22,7 +22,7 @@ State flow: UI intent → reducer → immutable state → render command → ren
 
 ## Platform choices
 
-The current prototype uses Kotlin, Compose, Android Photo Picker, a GLSurfaceView/OpenGL ES 2 renderer and an offscreen framebuffer; it has no persistence or video modules yet. Filament/gltfio, Room and serialization remain candidates for later milestones. API 26 and target SDK 35 are the current prototype settings, not a supported-device or distribution claim. Compare surface clipping, alpha and compositing on physical hardware before selecting the production renderer. Do not introduce JNI until surface/PTS needs are demonstrated. See the [ADR index](adr/README.md).
+The current prototype uses Kotlin, Compose, Android Photo Picker, a GLSurfaceView/OpenGL ES 2 renderer, an offscreen framebuffer and app-private versioned project JSON with hash-addressed screenshot copies; it does not yet have a production persistence module or video pipeline. Project serialization is currently handled by a small Kotlin/JVM codec, while Filament/gltfio and Room remain candidates for later milestones. API 26 and target SDK 35 are the current prototype settings, not a supported-device or distribution claim. Compare surface clipping, alpha and compositing on physical hardware before selecting the production renderer. Do not introduce JNI until surface/PTS needs are demonstrated. See the [ADR index](adr/README.md).
 
 ## Acceptance
 

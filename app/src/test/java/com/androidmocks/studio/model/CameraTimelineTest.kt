@@ -50,6 +50,20 @@ class CameraTimelineTest {
     }
 
     @Test
+    fun keyframesCannotBeMutatedThroughTheReadOnlyListView() {
+        val timeline = CameraTimeline.of(
+            listOf(
+                CameraKeyframe(0L, CameraState.DEFAULT),
+                CameraKeyframe(1_000_000L, CameraState.DEFAULT.withYaw(45f)),
+            ),
+        )
+        val exposedMutableList = timeline.keyframes as MutableList<*>
+
+        assertThrows(UnsupportedOperationException::class.java) { exposedMutableList.clear() }
+        assertEquals(2, timeline.keyframes.size)
+    }
+
+    @Test
     fun repeatedIntegerTimeSamplingIsDeterministicAcrossThreeHundredFrames() {
         val timeline = CameraTimeline.of(
             listOf(

@@ -1,6 +1,7 @@
 package com.androidmocks.studio.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,6 +22,13 @@ class CameraStateTest {
         assertEquals(CameraState.MAX_DISTANCE, CameraState.DEFAULT.withZoom(0f).distance, 0f)
         assertEquals(CameraState.MIN_DISTANCE, CameraState.DEFAULT.withZoom(1f).distance, 0f)
         assertTrue(CameraState.DEFAULT.withZoom(0.5f).distance in CameraState.MIN_DISTANCE..CameraState.MAX_DISTANCE)
+    }
+
+    @Test
+    fun backPresetMatchesEquivalentYawValuesAcrossTheWraparound() {
+        assertTrue(CameraPosePreset.BACK.matches(CameraState.DEFAULT.withYaw(-180f)))
+        assertTrue(CameraPosePreset.BACK.matches(CameraState.DEFAULT.withYaw(-179.75f)))
+        assertFalse(CameraPosePreset.BACK.matches(CameraState.DEFAULT.withYaw(-179f)))
     }
 
     @Test

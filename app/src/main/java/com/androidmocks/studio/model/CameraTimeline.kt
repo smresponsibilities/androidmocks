@@ -1,5 +1,7 @@
 package com.androidmocks.studio.model
 
+import java.util.Collections
+
 /** A camera pose recorded at a nonnegative integer microsecond offset. */
 data class CameraKeyframe(val timeUs: Long, val camera: CameraState) {
     init {
@@ -57,7 +59,7 @@ data class CameraTimeline private constructor(val keyframes: List<CameraKeyframe
             require(sorted.zipWithNext().none { (first, second) -> first.timeUs == second.timeUs }) {
                 "Keyframe times must be unique."
             }
-            return CameraTimeline(sorted.toList())
+            return CameraTimeline(Collections.unmodifiableList(sorted))
         }
 
         private fun lerp(first: Float, second: Float, amount: Float): Float =

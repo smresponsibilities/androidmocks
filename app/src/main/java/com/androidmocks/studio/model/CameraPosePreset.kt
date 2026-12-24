@@ -16,5 +16,9 @@ enum class CameraPosePreset(val label: String, val yawDegrees: Float, val pitchD
         camera.withYaw(yawDegrees).withPitch(pitchDegrees)
 
     fun matches(camera: CameraState): Boolean =
-        abs(camera.yawDegrees - yawDegrees) <= 0.5f && abs(camera.pitchDegrees - pitchDegrees) <= 0.5f
+        abs(shortestAngleDelta(yawDegrees, camera.yawDegrees)) <= 0.5f &&
+            abs(camera.pitchDegrees - pitchDegrees) <= 0.5f
+
+    private fun shortestAngleDelta(from: Float, to: Float): Float =
+        ((to - from + 180f) % 360f + 360f) % 360f - 180f
 }

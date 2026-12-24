@@ -26,9 +26,10 @@ class CameraStateTest {
 
     @Test
     fun backPresetMatchesEquivalentYawValuesAcrossTheWraparound() {
-        assertTrue(CameraPosePreset.BACK.matches(CameraState.DEFAULT.withYaw(-180f)))
-        assertTrue(CameraPosePreset.BACK.matches(CameraState.DEFAULT.withYaw(-179.75f)))
-        assertFalse(CameraPosePreset.BACK.matches(CameraState.DEFAULT.withYaw(-179f)))
+        val levelCamera = CameraState.DEFAULT.withPitch(0f)
+        assertTrue(CameraPosePreset.BACK.matches(levelCamera.withYaw(-180f)))
+        assertTrue(CameraPosePreset.BACK.matches(levelCamera.withYaw(-179.75f)))
+        assertFalse(CameraPosePreset.BACK.matches(levelCamera.withYaw(-179f)))
     }
 
     @Test

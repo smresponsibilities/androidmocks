@@ -3,10 +3,12 @@ package com.androidmocks.studio
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.view.MotionEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.androidmocks.studio.render.MockupGLSurfaceView
@@ -35,16 +37,19 @@ class MockupStudioSmokeTest {
 
     @Test
     fun deviceLibraryAndAnglePresetsAreAvailable() {
+        composeRule.onNodeWithText("Phone").performClick()
         composeRule.onNodeWithText("DEVICE").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Compact slab").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Soft corner").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Tall frame").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Pose").performClick()
         composeRule.onNodeWithText("Hero").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Tabletop").performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun exportFramesAreAvailableForSocialOutput() {
+        composeRule.onNodeWithText("Export").performClick()
         composeRule.onNodeWithText("EXPORT FRAME").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("1:1").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("16:9").performScrollTo().assertIsDisplayed()
@@ -53,11 +58,39 @@ class MockupStudioSmokeTest {
 
     @Test
     fun motionAndTimelineControlsAreAvailableWithManualFallback() {
+        composeRule.onNodeWithText("Motion").performClick()
         composeRule.onNodeWithText("Motion posing").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Recenter motion").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("CAMERA TIMELINE").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Set keyframe").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Record motion").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun draggingOnPreviewOrbitsTheCamera() {
+        composeRule.waitUntil(10_000) {
+            composeRule.activity.findViewById<MockupGLSurfaceView>(R.id.mockup_preview) != null
+        }
+        val view = composeRule.activity.findViewById<MockupGLSurfaceView>(R.id.mockup_preview)
+        composeRule.activity.runOnUiThread {
+            val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 100f, 100f, 0)
+            val move = MotionEvent.obtain(0L, 16L, MotionEvent.ACTION_MOVE, 200f, 100f, 0)
+            val up = MotionEvent.obtain(0L, 32L, MotionEvent.ACTION_UP, 200f, 100f, 0)
+            try {
+                view.dispatchTouchEvent(down)
+                view.dispatchTouchEvent(move)
+                view.dispatchTouchEvent(up)
+            } finally {
+                down.recycle()
+                move.recycle()
+                up.recycle()
+            }
+        }
+
+        composeRule.onNodeWithText("Pose").performClick()
+        composeRule.onNodeWithText("57°").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Reset view").performClick()
+        composeRule.onNodeWithText("22°").performScrollTo().assertIsDisplayed()
     }
 
     @Test

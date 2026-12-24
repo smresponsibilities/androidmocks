@@ -2,9 +2,11 @@ package com.androidmocks.studio.ui
 
 import android.net.Uri
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -47,7 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +86,16 @@ import java.io.File
 import java.util.Locale
 
 private const val RECORD_INTERVAL_US = 500_000L
+private val CONTROL_PANEL_HEIGHT = 300.dp
+private val PANEL_BOTTOM_CLEARANCE = 60.dp
+
+private enum class StudioPanel(val label: String, val title: String) {
+    PHONE("Phone", "PHONE"),
+    POSE("Pose", "POSE"),
+    LOOK("Look", "STUDIO LOOK"),
+    MOTION("Motion", "MOTION STUDIO"),
+    EXPORT("Export", "OUTPUT"),
+}
 
 @Composable
 fun MockupStudioScreen(
@@ -110,6 +125,8 @@ fun MockupStudioScreen(
     var sceneView by remember { mutableStateOf<MockupGLSurfaceView?>(null) }
     var importing by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var activePanel by remember { mutableStateOf<StudioPanel?>(null) }
+    val panelScroll = rememberScrollState()
 
     val camera = project.camera
     val settings = project.settings
@@ -319,6 +336,25 @@ fun MockupStudioScreen(
     LaunchedEffect(settings, sceneView) {
         sceneView?.setStudioSettings(settings)
     }
+    LaunchedEffect(activePanel) {
+        panelScroll.scrollTo(0)
+    }
+    LaunchedEffect(sceneView) {
+        sceneView?.setOnCameraGestureListener { dx, dy, scale ->
+            val current = project.camera
+            var updated = current
+            if (scale != 1f) updated = updated.withZoom(current.zoom + (scale - 1f) * 0.9f)
+            if (dx != 0f || dy != 0f) {
+                updated = updated
+                    .withYaw(updated.yawDegrees + dx * 0.35f)
+                    .withPitch(updated.pitchDegrees + dy * 0.25f)
+            }
+            if (updated != project.camera) {
+                project = project.copy(camera = updated)
+                motionController.setManualCamera(updated)
+            }
+        }
+    }
 
     LaunchedEffect(isRecording) {
         if (isRecording) {
@@ -359,6 +395,8 @@ fun MockupStudioScreen(
         }
     }
 
+    BackHandler(enabled = activePanel != null) { activePanel = null }
+
     Surface(color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
             Column(
@@ -366,17 +404,16 @@ fun MockupStudioScreen(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(64.dp),
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column {
-                        Text("AndroidMocks", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                        Text("OFFLINE MOCKUP STUDIO", fontSize = 10.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.primary)
+                        Text("AndroidMocks", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                        Text("OFFLINE MOCKUP STUDIO", fontSize = 9.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.primary)
                     }
                     TextButton(onClick = {
                         project = project.copy(camera = CameraState.DEFAULT)
@@ -390,7 +427,7 @@ fun MockupStudioScreen(
                     OutlinedButton(
                         onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         enabled = !importing,
-                        modifier = Modifier.weight(1f).height(50.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
                         shape = RoundedCornerShape(14.dp),
                     ) {
                         if (importing) {
@@ -405,26 +442,49 @@ fun MockupStudioScreen(
                             exportPicker.launch("AndroidMocks-${frame.width}x${frame.height}.png")
                         },
                         enabled = !exporting && sceneView != null,
-                        modifier = Modifier.weight(1f).height(50.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
                         shape = RoundedCornerShape(14.dp),
                     ) {
                         Text(if (exporting) "Rendering…" else "Export 1080p PNG")
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                if (!projectLoaded) {
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Restoring local project…", fontSize = 11.sp)
+                    }
+                }
+                projectNotice?.let { notice ->
+                    Text(notice, fontSize = 11.sp, maxLines = 2, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 4.dp))
+                }
+                if (projectReadOnly) {
+                    Text("This project is read-only to protect its original data.", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                }
+                if (projectLoaded && project.mediaSha256 != null && !mediaAvailable) {
+                    Text("Project screenshot unavailable · reimport it to restore the preview", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                }
+
+                Spacer(Modifier.height(10.dp))
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        modifier = Modifier.fillMaxSize().padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        Text(
+                            text = "DRAG TO ORBIT · PINCH TO ZOOM",
+                            fontSize = 9.sp,
+                            letterSpacing = 0.9.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                        )
                         val frameAspect = project.exportFrame.aspectRatio
                         BoxWithConstraints(
-                            modifier = Modifier.fillMaxWidth().height(340.dp),
+                            modifier = Modifier.fillMaxWidth().weight(1f),
                             contentAlignment = Alignment.Center,
                         ) {
                             val previewWidth = minOf(maxWidth.value, maxHeight.value * frameAspect).dp
@@ -433,6 +493,7 @@ fun MockupStudioScreen(
                                 factory = { viewContext ->
                                     MockupGLSurfaceView(viewContext, screenshot, device).also { view ->
                                         view.id = com.androidmocks.studio.R.id.mockup_preview
+                                        view.contentDescription = "3D device preview. Drag to orbit and pinch to zoom."
                                         sceneView = view
                                         onSurfaceReady(view)
                                     }
@@ -440,46 +501,79 @@ fun MockupStudioScreen(
                                 modifier = Modifier.size(previewWidth, previewHeight),
                             )
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = if (screenshot === initialFixture) "SYNTHETIC UV FIXTURE · A / B / C / D" else "SCREENSHOT PREVIEW",
-                            fontSize = 11.sp,
-                            letterSpacing = 0.6.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = "FOCUS PLANE · ${formatMeters(settings.focusDistanceMeters)} m",
-                            fontSize = 11.sp,
-                            letterSpacing = 0.6.sp,
-                            color = MaterialTheme.colorScheme.secondary,
-                        )
-                        Text(
-                            text = "${device.displayName.uppercase(Locale.US)} · ${(device.dimensions.widthMeters * 1000).toInt()} × ${(device.dimensions.heightMeters * 1000).toInt()} MM",
-                            fontSize = 11.sp,
-                            letterSpacing = 0.6.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (screenshot === initialFixture) "SYNTHETIC UV FIXTURE · A / B / C / D" else "SCREENSHOT PREVIEW",
+                                fontSize = 10.sp,
+                                letterSpacing = 0.2.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "FOCUS PLANE · ${formatMeters(settings.focusDistanceMeters)} m",
+                                fontSize = 10.sp,
+                                letterSpacing = 0.2.sp,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 
-                if (!projectLoaded) {
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Restoring local project…", fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StudioPanel.values().forEach { panel ->
+                        ControlTab(
+                            label = panel.label,
+                            selected = activePanel == panel,
+                            onClick = { activePanel = if (activePanel == panel) null else panel },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
-                projectNotice?.let { notice ->
-                    Text(notice, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 10.dp))
-                }
-                if (projectReadOnly) {
-                    Text("This project is read-only to protect its original data.", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                }
-                if (projectLoaded && project.mediaSha256 != null && !mediaAvailable) {
-                    Text("Project screenshot unavailable · reimport it to restore the preview", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                }
+                Spacer(Modifier.height(4.dp))
+            }
 
-                Spacer(Modifier.height(18.dp))
+            activePanel?.let { panel ->
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = PANEL_BOTTOM_CLEARANCE)
+                        .fillMaxWidth()
+                        .height(CONTROL_PANEL_HEIGHT),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp,
+                    shadowElevation = 12.dp,
+                ) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = panel.title,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            TextButton(onClick = { activePanel = null }) {
+                                Text("Close", fontSize = 12.sp)
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(panelScroll),
+                        ) {
+                            when (panel) {
+                                StudioPanel.PHONE -> {
                 SectionTitle("DEVICE")
                 DeviceLibrary.builtIns().toList().chunked(2).forEach { options ->
                     Row(
@@ -504,8 +598,10 @@ fun MockupStudioScreen(
                     modifier = Modifier.padding(top = 6.dp),
                 )
 
-                Spacer(Modifier.height(18.dp))
-                SectionTitle("CAMERA")
+                }
+                StudioPanel.POSE -> {
+                    SectionTitle("CAMERA")
+                    Spacer(Modifier.height(8.dp))
                 CameraPosePreset.values().toList().chunked(2).forEach { presets ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -552,10 +648,12 @@ fun MockupStudioScreen(
                     },
                 )
 
-                Spacer(Modifier.height(10.dp))
-                SectionTitle("MOTION")
+                }
+                StudioPanel.MOTION -> {
+                    SectionTitle("MOTION")
+                    Spacer(Modifier.height(8.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -635,9 +733,11 @@ fun MockupStudioScreen(
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) { Text(if (isRecording) "Stop recording" else "Record motion") }
-
-                Spacer(Modifier.height(18.dp))
-                SectionTitle("LIGHTING")
+                Spacer(Modifier.height(12.dp))
+                }
+                StudioPanel.LOOK -> {
+                    SectionTitle("LIGHTING")
+                    Spacer(Modifier.height(8.dp))
                 StudioSlider(
                     label = "Light intensity", valueText = "${(settings.lightIntensity * 100).toInt()}%", value = settings.lightIntensity,
                     range = StudioSettings.MIN_LIGHT_INTENSITY..StudioSettings.MAX_LIGHT_INTENSITY,
@@ -682,11 +782,13 @@ fun MockupStudioScreen(
                     onValueChange = { project = project.copy(settings = settings.withBlurAmount(it)) },
                 )
 
-                Spacer(Modifier.height(16.dp))
-                SectionTitle("EXPORT FRAME")
+                }
+                StudioPanel.EXPORT -> {
+                    SectionTitle("EXPORT FRAME")
+                    Spacer(Modifier.height(8.dp))
                 ExportFrame.values().toList().chunked(2).forEach { frames ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         frames.forEach { frame ->
@@ -699,6 +801,7 @@ fun MockupStudioScreen(
                         }
                         if (frames.size == 1) Spacer(Modifier.weight(1f))
                     }
+                    Spacer(Modifier.height(8.dp))
                 }
                 Text(
                     "PNG output · ${project.exportFrame.dimensionsLabel} px",
@@ -726,10 +829,21 @@ fun MockupStudioScreen(
                     "Project and imported screenshot are stored privately on this device. Export uses the system save sheet.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(bottom = 20.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = PANEL_BOTTOM_CLEARANCE),
+            )
         }
     }
 }
@@ -772,6 +886,41 @@ private fun StudioSlider(
             enabled = enabled,
             valueRange = range,
             modifier = Modifier.semantics { contentDescription = label },
+        )
+    }
+}
+
+@Composable
+private fun ControlTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val background = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val foreground = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+    }
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(background)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = foreground,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
         )
     }
 }

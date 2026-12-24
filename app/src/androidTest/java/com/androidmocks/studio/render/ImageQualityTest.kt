@@ -8,6 +8,7 @@ import android.graphics.Paint
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.androidmocks.studio.MainActivity
@@ -35,13 +36,15 @@ class ImageQualityTest {
 
     @Test
     fun controlsExposeLightingPresetsFocusAndTransparency() {
+        composeRule.onNodeWithText("FOCUS PLANE · 0.38 m").assertIsDisplayed()
+        composeRule.onNodeWithText("Look").performClick()
         composeRule.onNodeWithText("LIGHTING").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Light intensity").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("BACKGROUND").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Soft white").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("DEPTH OF FIELD").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Focus distance").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("FOCUS PLANE · 0.38 m").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Export").performClick()
         composeRule.onNodeWithText("Transparent PNG").performScrollTo().assertIsDisplayed()
     }
 

@@ -3,6 +3,8 @@ package com.androidmocks.studio.render
 import android.content.Context
 import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import com.androidmocks.studio.device.DeviceDefinition
 import com.androidmocks.studio.device.DeviceLibrary
 import com.androidmocks.studio.model.CameraState
@@ -18,6 +20,19 @@ class MockupGLSurfaceView(
     initialDevice: DeviceDefinition = DeviceLibrary.defaultDevice(),
 ) : GLSurfaceView(context) {
     private val sceneRenderer = PhoneSceneRenderer(initialScreenshot, initialDevice)
+    private var cameraGestureListener: ((Float, Float, Float) -> Unit)? = null
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private val scaleDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                cameraGestureListener?.invoke(0f, 0f, detector.scaleFactor)
+                return true
+            }
+        },
+    )
 
     init {
         setEGLContextClientVersion(2)
@@ -25,6 +40,55 @@ class MockupGLSurfaceView(
         preserveEGLContextOnPause = true
         setRenderer(sceneRenderer)
         renderMode = RENDERMODE_WHEN_DIRTY
+    }
+
+    fun setOnCameraGestureListener(listener: (dx: Float, dy: Float, scale: Float) -> Unit) {
+        cameraGestureListener = listener
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        scaleDetector.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                activePointerId = event.getPointerId(0)
+                lastTouchX = event.x
+                lastTouchY = event.y
+            }
+            MotionEvent.ACTION_MOVE -> if (!scaleDetector.isInProgress) {
+                val pointerIndex = event.findPointerIndex(activePointerId)
+                if (pointerIndex >= 0) {
+                    val x = event.getX(pointerIndex)
+                    val y = event.getY(pointerIndex)
+                    val dx = x - lastTouchX
+                    val dy = y - lastTouchY
+                    lastTouchX = x
+                    lastTouchY = y
+                    if (dx != 0f || dy != 0f) cameraGestureListener?.invoke(dx, dy, 1f)
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val pointerIndex = event.actionIndex
+                if (event.getPointerId(pointerIndex) == activePointerId) {
+                    val newPointerIndex = if (pointerIndex == 0) 1 else 0
+                    if (newPointerIndex < event.pointerCount) {
+                        activePointerId = event.getPointerId(newPointerIndex)
+                        lastTouchX = event.getX(newPointerIndex)
+                        lastTouchY = event.getY(newPointerIndex)
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> activePointerId = MotionEvent.INVALID_POINTER_ID
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 
     fun setCamera(state: CameraState) {

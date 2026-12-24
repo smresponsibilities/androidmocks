@@ -1,5 +1,6 @@
 package com.androidmocks.studio.device
 
+import java.util.Collections
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -40,7 +41,7 @@ object DeviceLibrary {
         ),
     )
 
-    fun builtIns(): List<DeviceDefinition> = builtIns
+    fun builtIns(): List<DeviceDefinition> = Collections.unmodifiableList(builtIns)
 
     fun find(id: String): DeviceDefinition? = builtIns.firstOrNull { it.id == id }
 

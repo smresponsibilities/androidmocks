@@ -3,6 +3,7 @@ package com.androidmocks.studio.device
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +32,14 @@ class DeviceLibraryTest {
             assertTrue(device.bodyMeshes.all { mesh -> mesh.all { value -> value.isFinite() } })
             assertTrue(device.screenMesh.all { it.isFinite() })
         }
+    }
+
+    @Test
+    fun builtInLibraryCannotBeMutatedThroughItsReadOnlyListView() {
+        val exposedMutableList = DeviceLibrary.builtIns() as MutableList<*>
+
+        assertThrows(UnsupportedOperationException::class.java) { exposedMutableList.clear() }
+        assertEquals(3, DeviceLibrary.builtIns().size)
     }
 
     @Test

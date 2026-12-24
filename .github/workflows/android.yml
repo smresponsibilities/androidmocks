@@ -84,20 +84,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           script: |
-            set +e
-            gradle --no-daemon :app:connectedDebugAndroidTest
-            test_status=$?
-            mkdir -p artifacts
-            adb exec-out run-as com.androidmocks.studio cat files/ci-artifacts/androidmocks-emulator.png > artifacts/androidmocks-emulator.png
-            screenshot_status=$?
-            set -e
-            if [ "$test_status" -ne 0 ]; then
-              exit "$test_status"
-            fi
-            if [ "$screenshot_status" -ne 0 ] || [ ! -s artifacts/androidmocks-emulator.png ]; then
-              echo "CI emulator screenshot was not created or retrieved." >&2
-              exit 1
-            fi
+            bash -c 'gradle --no-daemon :app:connectedDebugAndroidTest; test_status=$?; mkdir -p artifacts; adb exec-out run-as com.androidmocks.studio cat files/ci-artifacts/androidmocks-emulator.png > artifacts/androidmocks-emulator.png; screenshot_status=$?; if [ "$test_status" -ne 0 ]; then exit "$test_status"; fi; if [ "$screenshot_status" -ne 0 ] || [ ! -s artifacts/androidmocks-emulator.png ]; then echo "CI emulator screenshot was not created or retrieved." >&2; exit 1; fi'
       - name: Upload emulator screenshot
         if: always()
         uses: actions/upload-artifact@v4

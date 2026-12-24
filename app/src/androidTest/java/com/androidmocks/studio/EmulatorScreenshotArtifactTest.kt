@@ -55,6 +55,8 @@ class EmulatorScreenshotArtifactTest {
             ?: error("Emulator screenshot capture returned no bitmap")
         val artifact = File(instrumentation.targetContext.filesDir, "ci-artifacts/androidmocks-emulator.png")
         try {
+            assertTrue("Captured emulator screenshot width is too small", screenshot.width >= 320)
+            assertTrue("Captured emulator screenshot height is too small", screenshot.height >= 480)
             val directory = artifact.parentFile ?: error("CI screenshot artifact directory is unavailable")
             check(directory.mkdirs() || directory.isDirectory) { "Could not create CI screenshot artifact directory" }
             artifact.outputStream().use { output ->

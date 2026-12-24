@@ -96,6 +96,12 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          {
+            echo "### Emulator screenshots"
+            echo ""
+            echo "Download the 1080×1920 workspace and pose-panel PNGs from this run's Artifacts section."
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
           for image in artifacts/androidmocks-emulator.png artifacts/androidmocks-emulator-pose.png; do
             if [ -s "$image" ]; then
               encoded="$(base64 -w 0 "$image")"
@@ -104,9 +110,13 @@ jobs:
                 label="pose panel"
               fi
               {
-                echo "### Emulator screenshot: ${label}"
+                echo "<details><summary>${label} screenshot (base64 PNG source)</summary>"
                 echo ""
-                echo "![${label}](data:image/png;base64,${encoded})"
+                echo '```text'
+                echo "data:image/png;base64,${encoded}"
+                echo '```'
+                echo ""
+                echo "</details>"
                 echo ""
               } >> "$GITHUB_STEP_SUMMARY"
             fi

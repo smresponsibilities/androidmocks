@@ -10,13 +10,15 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
+import java.io.File
+import java.io.InputStream
 
 object ScreenshotLoader {
     private const val MAX_DECODE_DIMENSION = 2048
 
     fun load(contentResolver: ContentResolver, uri: Uri): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        openInput(contentResolver, uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             ?: error("Could not open the selected image.")
         require(bounds.outWidth > 0 && bounds.outHeight > 0) { "The selected file is not a supported image." }
 
@@ -27,11 +29,11 @@ object ScreenshotLoader {
             sampleSize *= 2
         }
         val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val decoded = contentResolver.openInputStream(uri)?.use {
+        val decoded = openInput(contentResolver, uri)?.use {
             BitmapFactory.decodeStream(it, null, options)
         } ?: error("Could not decode the selected image.")
 
-        val orientation = contentResolver.openInputStream(uri)?.use {
+        val orientation = openInput(contentResolver, uri)?.use {
             ExifInterface(it).getAttributeInt(
                 ExifInterface.TAG_ORIENTATION,
                 ExifInterface.ORIENTATION_NORMAL,
@@ -41,6 +43,13 @@ object ScreenshotLoader {
         if (oriented !== decoded) decoded.recycle()
         return fitToPhoneScreen(oriented)
     }
+
+    private fun openInput(contentResolver: ContentResolver, uri: Uri): InputStream? =
+        if (uri.scheme == "file") {
+            uri.path?.let { path -> runCatching { File(path).inputStream() }.getOrNull() }
+        } else {
+            contentResolver.openInputStream(uri)
+        }
 
     private fun applyOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
         val matrix = Matrix()

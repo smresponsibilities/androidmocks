@@ -1,0 +1,43 @@
+package com.androidmocks.studio.model
+
+import com.androidmocks.studio.device.DeviceLibrary
+import java.util.UUID
+
+/** Versioned, app-local project state. Media is addressed only by its content hash, never by URI. */
+data class ProjectDocument(
+    val projectId: String = UUID.randomUUID().toString(),
+    val title: String = DEFAULT_TITLE,
+    val deviceId: String = DeviceLibrary.DEFAULT_DEVICE_ID,
+    val camera: CameraState = CameraState.DEFAULT,
+    val settings: StudioSettings = StudioSettings.DEFAULT,
+    val exportFrame: ExportFrame = ExportFrame.PORTRAIT_9_16,
+    val timeline: CameraTimeline = CameraTimeline.EMPTY,
+    val playheadUs: Long = 0L,
+    val motionEnabled: Boolean = false,
+    val mediaSha256: String? = null,
+) {
+    init {
+        require(projectId.matches(UUID_PATTERN)) { "Project ID must be a UUID." }
+        require(title.isNotBlank() && title.length <= MAX_TITLE_LENGTH) { "Project title is invalid." }
+        require(DeviceLibrary.find(deviceId) != null) { "Project device is unknown." }
+        require(camera.isValidForTimeline()) { "Project camera values are invalid." }
+        require(playheadUs in 0L..CameraTimeline.MAX_DURATION_US) { "Project playhead is outside the timeline." }
+        require(mediaSha256 == null || mediaSha256.matches(SHA256_PATTERN)) { "Project media hash is invalid." }
+        require(settings.isValidForProject()) { "Project studio settings are invalid." }
+    }
+
+    companion object {
+        const val SCHEMA_VERSION = 2
+        const val DEFAULT_TITLE = "Untitled project"
+        const val MAX_TITLE_LENGTH = 120
+        private const val UUID_PATTERN = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+        private const val SHA256_PATTERN = "[0-9a-f]{64}"
+    }
+}
+
+private fun StudioSettings.isValidForProject(): Boolean =
+    lightIntensity.isFinite() && lightIntensity in StudioSettings.MIN_LIGHT_INTENSITY..StudioSettings.MAX_LIGHT_INTENSITY &&
+        lightAzimuthDegrees.isFinite() && lightAzimuthDegrees in StudioSettings.MIN_LIGHT_AZIMUTH_DEGREES..StudioSettings.MAX_LIGHT_AZIMUTH_DEGREES &&
+        lightElevationDegrees.isFinite() && lightElevationDegrees in StudioSettings.MIN_LIGHT_ELEVATION_DEGREES..StudioSettings.MAX_LIGHT_ELEVATION_DEGREES &&
+        focusDistanceMeters.isFinite() && focusDistanceMeters in StudioSettings.MIN_FOCUS_DISTANCE_METERS..StudioSettings.MAX_FOCUS_DISTANCE_METERS &&
+        blurAmount.isFinite() && blurAmount in StudioSettings.MIN_BLUR_AMOUNT..StudioSettings.MAX_BLUR_AMOUNT

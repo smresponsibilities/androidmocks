@@ -22,4 +22,21 @@ class CameraStateTest {
         assertEquals(CameraState.MIN_DISTANCE, CameraState.DEFAULT.withZoom(1f).distance, 0f)
         assertTrue(CameraState.DEFAULT.withZoom(0.5f).distance in CameraState.MIN_DISTANCE..CameraState.MAX_DISTANCE)
     }
+
+    @Test
+    fun namedPosePresetsProduceValidDistinctCamerasAndPreserveZoom() {
+        val poses = CameraPosePreset.values().toList()
+        assertTrue(poses.size >= 5)
+        assertEquals(poses.size, poses.map { it.label }.toSet().size)
+        val base = CameraState.DEFAULT.withZoom(0.4f)
+        poses.forEach { preset ->
+            val camera = preset.applyTo(base)
+            assertEquals(preset.yawDegrees, camera.yawDegrees, 0f)
+            assertEquals(preset.pitchDegrees, camera.pitchDegrees, 0f)
+            assertEquals(base.distance, camera.distance, 0f)
+            assertTrue(preset.matches(camera))
+            assertTrue(camera.yawDegrees in -180f..180f && camera.pitchDegrees in -32f..32f)
+        }
+        assertTrue(CameraPosePreset.FRONT.matches(CameraState.DEFAULT.withYaw(0f).withPitch(0f)))
+    }
 }

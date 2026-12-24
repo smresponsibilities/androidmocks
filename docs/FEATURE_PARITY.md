@@ -20,4 +20,6 @@ Baseline: publicly advertised [PoseKit listing](https://apps.apple.com/in/app/po
 | Multi-device, timeline, templates | Unknown | M4/M5 | T08, T11 |
 | Open-source license | Unknown | Apache-2.0 project; assets separate | T12 |
 
+Current prototype progress: clean-room implementations exist for local image import, generic 3D phone preview, three built-in unbranded phone shapes, one-tap angle presets, lighting/background/focus controls, transparent PNG output and social export frames (9:16, 4:5, 3:4, 1:1, 16:9). No parity row is claimed complete until its acceptance gates and retained evidence pass.
+
 See [test definitions](TESTING_STRATEGY.md). Do not present parity as achieved until gates pass.

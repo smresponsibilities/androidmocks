@@ -4,7 +4,9 @@ Research snapshot: 2026-12-04. Based on public product descriptions, not install
 
 ## PoseKit (iOS)
 
-The [App Store listing](https://apps.apple.com/in/app/posekit-quick-3d-mockup/id6809371445) describes recent iPhone models, interactive 3D framing, depth of field, motion-driven posing, still/video sources, local trimming, background choices and social aspect ratios. It advertises local processing and still/video exports, including HEVC alpha on iOS. This is vendor-reported functionality, not proof of implementation choices or Android portability.
+The [App Store listing](https://apps.apple.com/in/app/posekit-quick-3d-mockup/id6809371445) describes recent iPhone models, interactive 3D framing, depth of field, motion-driven posing, still/video sources, local trimming, background choices and social aspect ratios. It advertises local processing and still/video exports, including HEVC alpha on iOS. The public [PoseKit site](https://posekit.io/) additionally advertises local agent-driven rendering and camera keyframe animation. This is vendor-reported functionality, not proof of implementation choices or Android portability.
+
+Public independent projects were used only as UX and scope references. [Mockup3D Studio](https://github.com/thebigskyz/mockup3d-studio) (MIT) documents selectable device models, one-click angle presets, social export frames, templates and keyframe editing in a browser renderer. AndroidMocks implements its own original Kotlin/OpenGL shapes, angle presets and export frames; no code, models, HDRI or artwork from that project were copied.
 
 ## Alternatives and differentiation
 

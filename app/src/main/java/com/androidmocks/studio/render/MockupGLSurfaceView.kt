@@ -3,6 +3,8 @@ package com.androidmocks.studio.render
 import android.content.Context
 import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
+import com.androidmocks.studio.device.DeviceDefinition
+import com.androidmocks.studio.device.DeviceLibrary
 import com.androidmocks.studio.model.CameraState
 import com.androidmocks.studio.model.StudioSettings
 
@@ -13,8 +15,9 @@ import com.androidmocks.studio.model.StudioSettings
 class MockupGLSurfaceView(
     context: Context,
     initialScreenshot: Bitmap,
+    initialDevice: DeviceDefinition = DeviceLibrary.defaultDevice(),
 ) : GLSurfaceView(context) {
-    private val sceneRenderer = PhoneSceneRenderer(initialScreenshot)
+    private val sceneRenderer = PhoneSceneRenderer(initialScreenshot, initialDevice)
 
     init {
         setEGLContextClientVersion(2)
@@ -41,6 +44,13 @@ class MockupGLSurfaceView(
     fun setStudioSettings(settings: StudioSettings) {
         queueEvent {
             sceneRenderer.setStudioSettings(settings)
+            requestRender()
+        }
+    }
+
+    fun setDevice(device: DeviceDefinition) {
+        queueEvent {
+            sceneRenderer.setDevice(device)
             requestRender()
         }
     }

@@ -5,6 +5,8 @@ Reviewed public source excerpts on 2026-12-04; links are primary references. Tec
 | Source | Decision supported | Remaining uncertainty |
 | --- | --- | --- |
 | [PoseKit App Store](https://apps.apple.com/in/app/posekit-quick-3d-mockup/id6809371445) | Public feature benchmark | No hands-on competitor test |
+| [PoseKit public site](https://posekit.io/) | Local MCP/CLI render and keyframe positioning claims | Vendor-reported only; no implementation access |
+| [Mockup3D Studio public README](https://github.com/thebigskyz/mockup3d-studio) | Clean-room UX benchmark for device choice, angle presets and social frames | Independent MIT project, not PoseKit; its code/assets were not copied |
 | [Filament repository](https://github.com/google/filament) | Native PBR and glTF candidate | Version/API/GPU compatibility |
 | [Filament Android samples](https://github.com/google/filament/blob/main/android/samples/README.md) | Render targets, transparency, external textures | Exact alpha and video timing on hardware |
 | [Filament Stream](https://github.com/google/filament/blob/main/android/filament-android/src/main/java/com/google/android/filament/Stream.java) | External video texture candidate | Frame acknowledgement and synchronization |

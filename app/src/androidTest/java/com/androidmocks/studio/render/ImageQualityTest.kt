@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.androidmocks.studio.MainActivity
 import com.androidmocks.studio.R
+import com.androidmocks.studio.device.DeviceLibrary
 import com.androidmocks.studio.model.BackgroundPreset
 import com.androidmocks.studio.model.CameraState
 import com.androidmocks.studio.model.StudioSettings
@@ -132,6 +133,26 @@ class ImageQualityTest {
         } finally {
             dim.recycle()
             bright.recycle()
+        }
+    }
+
+    @Test
+    fun switchingDeviceChangesTheRenderedSilhouette() {
+        val view = sceneView()
+        val initial = render(view, 180, 320, transparentBackground = true)
+        val tallFrame = DeviceLibrary.find("built-in-tall-frame") ?: error("Missing tall-frame device")
+        composeRule.activity.runOnUiThread { view.setDevice(tallFrame) }
+        val switched = render(view, 180, 320, transparentBackground = true)
+        try {
+            val firstPixels = IntArray(initial.width * initial.height)
+            val secondPixels = IntArray(switched.width * switched.height)
+            initial.getPixels(firstPixels, 0, initial.width, 0, 0, initial.width, initial.height)
+            switched.getPixels(secondPixels, 0, switched.width, 0, 0, switched.width, switched.height)
+            val differingPixels = firstPixels.indices.count { firstPixels[it] != secondPixels[it] }
+            assertTrue("Device switch did not change the rendered silhouette", differingPixels > 100)
+        } finally {
+            initial.recycle()
+            switched.recycle()
         }
     }
 

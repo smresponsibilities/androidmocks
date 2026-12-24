@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.androidmocks.studio.render.MockupGLSurfaceView
 import org.junit.Assert.assertEquals
@@ -30,6 +31,33 @@ class MockupStudioSmokeTest {
         composeRule.onNodeWithText("Import screenshot").assertIsDisplayed()
         composeRule.onNodeWithText("Export 1080p PNG").assertIsDisplayed()
         composeRule.onNodeWithText("SYNTHETIC UV FIXTURE · A / B / C / D").assertIsDisplayed()
+    }
+
+    @Test
+    fun deviceLibraryAndAnglePresetsAreAvailable() {
+        composeRule.onNodeWithText("DEVICE").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Compact slab").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Soft corner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Tall frame").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Hero").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Tabletop").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun exportFramesAreAvailableForSocialOutput() {
+        composeRule.onNodeWithText("EXPORT FRAME").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1:1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("16:9").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("9:16").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun motionAndTimelineControlsAreAvailableWithManualFallback() {
+        composeRule.onNodeWithText("Motion posing").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Recenter motion").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CAMERA TIMELINE").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Set keyframe").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Record motion").performScrollTo().assertIsDisplayed()
     }
 
     @Test

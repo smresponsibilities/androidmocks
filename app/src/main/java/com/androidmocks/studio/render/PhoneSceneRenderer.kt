@@ -7,6 +7,8 @@ import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
+import com.androidmocks.studio.device.DeviceDefinition
+import com.androidmocks.studio.device.DeviceLibrary
 import com.androidmocks.studio.model.CameraState
 import com.androidmocks.studio.model.StudioSettings
 import java.nio.ByteBuffer
@@ -16,14 +18,17 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
  * Owns GL objects and mutations exclusively on the GLSurfaceView renderer thread. The screenshot
  * bitmap is retained for texture uploads after surface recreation and must remain immutable.
  */
-class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
+class PhoneSceneRenderer(
+    initialScreenshot: Bitmap,
+    initialDevice: DeviceDefinition = DeviceLibrary.defaultDevice(),
+) : GLSurfaceView.Renderer {
     private var screenshot = initialScreenshot
+    private var device = initialDevice
     private var camera = CameraState.DEFAULT
     private var studioSettings = StudioSettings.DEFAULT
     private var program = 0
@@ -31,11 +36,11 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
     private var surfaceWidth = 1
     private var surfaceHeight = 1
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val bodyData = buildBodyMesh()
-    private val screenData = buildScreenMesh()
+    private var bodyData = combineMeshes(initialDevice.bodyMeshes)
+    private var screenData = initialDevice.screenMesh
     private val focusPlaneData = buildFocusPlaneMesh()
-    private val bodyBuffer = floatBuffer(bodyData)
-    private val screenBuffer = floatBuffer(screenData)
+    private var bodyBuffer = floatBuffer(bodyData)
+    private var screenBuffer = floatBuffer(screenData)
     private val focusPlaneBuffer = floatBuffer(focusPlaneData)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -62,6 +67,15 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
 
     fun setStudioSettings(value: StudioSettings) {
         studioSettings = value
+    }
+
+    fun setDevice(value: DeviceDefinition) {
+        if (device.id == value.id) return
+        device = value
+        bodyData = combineMeshes(value.bodyMeshes)
+        screenData = value.screenMesh
+        bodyBuffer = floatBuffer(bodyData)
+        screenBuffer = floatBuffer(screenData)
     }
 
     fun setScreenshot(bitmap: Bitmap) {
@@ -372,69 +386,14 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
         .asFloatBuffer()
         .apply { put(values); position(0) }
 
-    private fun buildBodyMesh(): FloatArray {
-        val halfWidth = 0.40f
-        val halfHeight = 0.83f
-        val radius = 0.15f
-        val halfDepth = 0.055f
-        val contour = mutableListOf<Pair<Float, Float>>()
-        val corners = listOf(
-            Triple(halfWidth - radius, halfHeight - radius, 0f),
-            Triple(-halfWidth + radius, halfHeight - radius, 90f),
-            Triple(-halfWidth + radius, -halfHeight + radius, 180f),
-            Triple(halfWidth - radius, -halfHeight + radius, 270f),
-        )
-        val segments = 8
-        corners.forEach { (centerX, centerY, startDegrees) ->
-            for (step in 0..segments) {
-                val radians = Math.toRadians((startDegrees + 90f * step / segments).toDouble())
-                contour += (centerX + radius * cos(radians).toFloat()) to
-                    (centerY + radius * sin(radians).toFloat())
-            }
+    private fun combineMeshes(meshes: List<FloatArray>): FloatArray {
+        val result = FloatArray(meshes.sumOf { it.size })
+        var offset = 0
+        meshes.forEach { mesh ->
+            mesh.copyInto(result, offset)
+            offset += mesh.size
         }
-
-        val vertices = ArrayList<Float>(contour.size * 8 * 8)
-        val center = Vertex(0f, 0f, halfDepth, 0f, 0f, 1f)
-        for (index in contour.indices) {
-            val next = (index + 1) % contour.size
-            val first = Vertex(contour[index].first, contour[index].second, halfDepth, 0f, 0f, 1f)
-            val second = Vertex(contour[next].first, contour[next].second, halfDepth, 0f, 0f, 1f)
-            appendTriangle(vertices, center, first, second)
-
-            val backCenter = Vertex(0f, 0f, -halfDepth, 0f, 0f, -1f)
-            val backFirst = Vertex(first.x, first.y, -halfDepth, 0f, 0f, -1f)
-            val backSecond = Vertex(second.x, second.y, -halfDepth, 0f, 0f, -1f)
-            appendTriangle(vertices, backCenter, backSecond, backFirst)
-
-            val middleX = (first.x + second.x) / 2f
-            val middleY = (first.y + second.y) / 2f
-            val length = sqrt(middleX * middleX + middleY * middleY).coerceAtLeast(0.001f)
-            val normalX = middleX / length
-            val normalY = middleY / length
-            val frontA = Vertex(first.x, first.y, halfDepth, normalX, normalY, 0f)
-            val frontB = Vertex(second.x, second.y, halfDepth, normalX, normalY, 0f)
-            val backA = Vertex(first.x, first.y, -halfDepth, normalX, normalY, 0f)
-            val backB = Vertex(second.x, second.y, -halfDepth, normalX, normalY, 0f)
-            appendTriangle(vertices, frontA, backA, backB)
-            appendTriangle(vertices, frontA, backB, frontB)
-        }
-        return vertices.toFloatArray()
-    }
-
-    private fun buildScreenMesh(): FloatArray {
-        val left = -0.335f
-        val right = 0.335f
-        val bottom = -0.67f
-        val top = 0.67f
-        val z = 0.058f
-        val topLeft = Vertex(left, top, z, 0f, 0f, 1f, 0f, 0f)
-        val bottomLeft = Vertex(left, bottom, z, 0f, 0f, 1f, 0f, 1f)
-        val bottomRight = Vertex(right, bottom, z, 0f, 0f, 1f, 1f, 1f)
-        val topRight = Vertex(right, top, z, 0f, 0f, 1f, 1f, 0f)
-        val vertices = ArrayList<Float>(6 * FLOATS_PER_VERTEX)
-        appendTriangle(vertices, topLeft, bottomLeft, bottomRight)
-        appendTriangle(vertices, topLeft, bottomRight, topRight)
-        return vertices.toFloatArray()
+        return result
     }
 
     private fun buildFocusPlaneMesh(): FloatArray {
@@ -460,30 +419,6 @@ class PhoneSceneRenderer(initialScreenshot: Bitmap) : GLSurfaceView.Renderer {
             vertices += 0f
         }
         return vertices.toFloatArray()
-    }
-
-    private data class Vertex(
-        val x: Float,
-        val y: Float,
-        val z: Float,
-        val nx: Float,
-        val ny: Float,
-        val nz: Float,
-        val u: Float = 0f,
-        val v: Float = 0f,
-    )
-
-    private fun appendTriangle(output: MutableList<Float>, first: Vertex, second: Vertex, third: Vertex) {
-        listOf(first, second, third).forEach { vertex ->
-            output += vertex.x
-            output += vertex.y
-            output += vertex.z
-            output += vertex.nx
-            output += vertex.ny
-            output += vertex.nz
-            output += vertex.u
-            output += vertex.v
-        }
     }
 
     private companion object {

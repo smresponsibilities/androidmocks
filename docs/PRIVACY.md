@@ -1,6 +1,6 @@
 # Privacy and threat model
 
-Core app must work offline with no account, advertising SDK, telemetry SDK or INTERNET permission. Use Android Photo Picker or ACTION_OPEN_DOCUMENT fallback; avoid broad storage permissions. Preserve grants only where necessary, explain copied media and provide delete/relink. Source assets are never modified. App-private cache and project data are excluded from cloud backup unless explicitly designed and disclosed; check platform backup behavior at implementation.
+Core app must work offline with no account, advertising SDK, telemetry SDK or INTERNET permission. Use Android Photo Picker, image-only ACTION_SEND/ACTION_VIEW URI grants or ACTION_OPEN_DOCUMENT fallback; avoid broad storage permissions. Preserve grants only where necessary, explain copied media and provide delete/relink. Source assets are never modified. The app disables Android backup and stores project JSON plus hash-addressed screenshot copies only in app-private files; project documents never contain the source content URI or its grants.
 
 | Threat | Control |
 | --- | --- |

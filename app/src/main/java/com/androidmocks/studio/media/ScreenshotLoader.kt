@@ -18,8 +18,8 @@ object ScreenshotLoader {
 
     fun load(contentResolver: ContentResolver, uri: Uri): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        openInput(contentResolver, uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: error("Could not open the selected image.")
+        val boundsInput = openInput(contentResolver, uri) ?: error("Could not open the selected image.")
+        boundsInput.use { BitmapFactory.decodeStream(it, null, bounds) }
         require(bounds.outWidth > 0 && bounds.outHeight > 0) { "The selected file is not a supported image." }
 
         var sampleSize = 1

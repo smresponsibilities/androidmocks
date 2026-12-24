@@ -30,8 +30,8 @@ data class ProjectDocument(
         const val SCHEMA_VERSION = 2
         const val DEFAULT_TITLE = "Untitled project"
         const val MAX_TITLE_LENGTH = 120
-        private const val UUID_PATTERN = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-        private const val SHA256_PATTERN = "[0-9a-f]{64}"
+        private val UUID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+        private val SHA256_PATTERN = Regex("[0-9a-f]{64}")
     }
 }
 

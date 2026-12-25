@@ -74,6 +74,12 @@
     <string name="still_working">Preparing image…</string>
     <string name="still_saved">Image saved</string>
     <string name="still_error">Could not export image. Try again when the preview is ready.</string>
+    <string name="recording_title">Frame from recording</string>
+    <string name="recording_preview">Selected recording frame preview</string>
+    <string name="recording_time">Requested %1$.3f s · Sample %2$d of %3$d</string>
+    <string name="recording_use_frame">Use preview as screen image</string>
+    <string name="recording_note">Only this still becomes the screen image. The recording and audio are not kept in the project.</string>
+    <string name="recording_unavailable">Could not use this frame. Choose another position or an SDR MP4 up to 60 seconds, 96 MiB and about 4 megapixels (H.264 or HEVC).</string>
     <string name="photo_import">Import photo</string>
     <string name="photo_replace">Replace photo</string>
     <string name="photo_clear">Clear</string>

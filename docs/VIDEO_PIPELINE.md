@@ -13,3 +13,29 @@ Use integer microseconds for source time, rational frame rate and explicit decod
 ## Acceptance
 
 Use synthetic VFR clip with burned-in timestamps, rotated source, B-frames, corrupt input and short trim. Verify every rendered output sample corresponds to defined source frame selection, repeated export uses identical timeline decisions, no drift or leaked decoder surfaces. Test device codec variation; see [export](VIDEO_EXPORT.md).
+
+## First recording ingress: use one preview as screen art
+
+**Device → Frame from recording** uses Android's scoped video picker. It supports
+a single unencrypted SDR H.264 or HEVC MP4 video track up to 60 seconds, 96 MiB,
+and 4,194,304 coded pixels. The selected container is copied into an unlinked
+application-private file descriptor, but audio tracks are not selected, decoded,
+played or added to the project; cancel, completion,
+or process death leaves no named recording behind. The app does not acquire a
+persistent URI grant. Android's picker may itself offer a cloud media provider.
+
+The seek bar resolves a requested time against the last indexed presentation
+timestamp at or before it, and frame buttons step through that index rather than
+assuming constant FPS or decode order. The editing clock starts at zero even when
+the platform reports an MP4 edit-list offset; decoder requests preserve Android's
+source timestamp. A bounded Android buffer decoder accepts only a frame with
+that exact presentation timestamp. It handles the frame crop, stride, and display
+rotation while producing an SDR preview without obtaining a Surface.
+The exact bitmap shown, not a second seek, becomes the project's ordinary screen
+image only after confirmation. No autoplay, video trim/export, or live recording
+texture is enabled by this workflow. The original recording is not a project
+asset. Existing scene motion and still export are unchanged.
+
+The test fixture is five original synthetic color markers in a silent H.264
+MP4; `scripts/generate_recording_fixture.py` verifies exact variable timestamps,
+B-frames and decoded markers independently with FFmpeg.

@@ -84,8 +84,28 @@ class MainActivity : ComponentActivity() {
     private var importing by mutableStateOf(false)
     private var photoError by mutableStateOf(false)
     private var screenFit by mutableStateOf(ScreenFit.CONTAIN)
+    private var recordingTarget: String? = null
+    private val recording by lazy {
+        RecordingFrameController(applicationContext,projectStore) { id,photo ->
+            if (isDestroyed || document?.projectId != id || projectLoading) projectStore.release(photo)
+            else acceptImported(photo)
+        }
+    }
+    private val recordingPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val target = recordingTarget
+        recordingTarget = null
+        if (uri != null && target != null && document?.projectId == target && !projectLoading &&
+            !exportingOrImporting()) recording.open(target,uri)
+    }
+    private fun pickRecording() {
+        if (projectLoading || exportingOrImporting() || recordingTarget != null) return
+        recordingTarget = document?.projectId ?: return
+        pauseMotion()
+        try { recordingPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+        catch (_: RuntimeException) { recordingTarget = null; photoError = true }
+    }
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && document != null && !projectLoading) {
+        if (uri != null && document != null && !projectLoading && recording.ui == null) {
             val generation = ++photoGeneration
             importing = true
             photoError = false
@@ -201,7 +221,7 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    private fun exportingOrImporting() = exportBusy || importing
+    private fun exportingOrImporting() = exportBusy || importing || recording.ui != null
     private fun deleteProject(id: String) {
         if (id == projectId || exportingOrImporting() || projectLoading) return
         projectDelete = null
@@ -354,7 +374,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun exportStill(transparent: Boolean, destination: StillDestination,
                             aspect: StillAspect, longEdge: Int, format: StillFormat) {
-        if (document == null || missingMedia || importing || projectLoading || exportBusy ||
+        if (document == null || missingMedia || projectLoading || exportingOrImporting() ||
             (destination == StillDestination.GALLERY && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
         pauseMotion()
         val holder = exportHolder
@@ -450,6 +470,7 @@ class MainActivity : ComponentActivity() {
         setContent { StudioTheme {
             LaunchedEffect(exportHolder.revision) { launchReadyExport() }
             ProjectDialogs()
+            RecordingFrameDialog(recording)
             if (projectLoading || projectOpenFailed) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
@@ -461,7 +482,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else StudioScreen(editor,status,::viewport,
-                DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
+                DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,
+                    ::pickPhoto,::pickRecording,::clearPhoto,::changeFit),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,
                     ::selectGlare,canEditScenePreset(),::selectLookPreset),
@@ -673,6 +695,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
+        recording.dismiss()
         // Pending imports/restores still own results; let their stale callbacks dispose safely.
         photoWorker.shutdown()
         pendingPreview?.recycle(); pendingPreview = null
@@ -757,7 +780,7 @@ private enum class ProjectCreation(val label: Int) {
 // UI state and actions are grouped by inspector domain rather than passed as a flat screen signature.
 private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseFinish:(StudioFinish)->Unit,
     val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val fit:ScreenFit,
-    val pickPhoto:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit)
+    val pickPhoto:()->Unit,val pickRecording:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
     val saveNamed:(String)->Unit,val recallNamed:(String)->Unit,val removeNamed:(String)->Unit)
@@ -811,6 +834,10 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         DeviceCards(state.scene.device,labels,device.chooseDevice)
                         FinishSwatches(state.scene.finish,device.chooseFinish)
                         if(!largeText) photoActions()
+                        OutlinedButton(onClick=device.pickRecording,enabled=!device.importing && !output.exportBusy,
+                            modifier=Modifier.heightIn(min=48.dp)) {
+                            Text(stringResource(R.string.recording_title))
+                        }
                         if (device.importing) Text(stringResource(R.string.photo_loading))
                         if (device.photoError) Text(stringResource(R.string.photo_error))
                         if (device.hasPhoto) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(8.dp)) {

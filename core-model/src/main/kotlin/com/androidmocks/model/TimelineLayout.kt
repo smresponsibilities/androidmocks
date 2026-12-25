@@ -8,16 +8,77 @@ object TimelineLayout {
         var time=0L
         return timeline.keyframes.map { key -> time.also { time += key.holdUs+key.transitionUs } }
     }
+    private val rate = VideoRate(30)
+    private const val US_PER_SECOND = 1_000_000L
+
+    /** Frame timestamps use the same rational floor as export; the timeline end
+     * is offered as an extra preview position, never as an export frame. */
+    fun step(timeUs: Long,durationUs: Long,forward: Boolean): Long {
+        require(durationUs in 0..MotionTimeline.MAX_DURATION_US)
+        val t = timeUs.coerceIn(0,durationUs)
+        if (durationUs == 0L || (forward && t == durationUs) || (!forward && t == 0L)) return t
+        val count = rate.frameCount(durationUs)
+        if (t == durationUs) return rate.frameTimeUs(count-1,durationUs)
+        // floor(n*1e6/30) <= t is equivalent to n*1e6 < (t+1)*30.
+        val i = ((t+1)*30-1)/US_PER_SECOND
+        val lower = rate.frameTimeUs(i,durationUs)
+        return when {
+            forward && i+1 < count -> rate.frameTimeUs(i+1,durationUs)
+            forward -> durationUs
+            lower < t -> lower
+            else -> rate.frameTimeUs(i-1,durationUs)
+        }
+    }
+
     fun snap(timeUs: Long,durationUs: Long): Long {
         require(durationUs in 0..MotionTimeline.MAX_DURATION_US)
-        val t=timeUs.coerceIn(0,durationUs)
-        if(t==durationUs || durationUs==0L) return t
-        val rate=VideoRate(30)
-        val index=t*30/1_000_000L
-        val a=rate.frameTimeUs(index.coerceAtMost(rate.frameCount(durationUs)-1),durationUs)
-        val b=if(index+1<rate.frameCount(durationUs)) rate.frameTimeUs(index+1,durationUs) else durationUs
-        return if(abs(t-a)<=abs(b-t)) a else b
+        val t = timeUs.coerceIn(0,durationUs)
+        if (t==durationUs || durationUs==0L) return t
+        val i = ((t+1)*30-1)/US_PER_SECOND
+        val low = rate.frameTimeUs(i,durationUs)
+        val high = step(t,durationUs,forward=true)
+        return if(abs(t-low)<=abs(high-t)) low else high
     }
+
+    private data class Insertion(val index: Int,val offset: Long,val split: Pair<MotionEase,MotionEase>?)
+
+    private fun insertionAt(timeline: MotionTimeline,timeUs: Long): Insertion? {
+        val keys = timeline.keyframes
+        if (timeUs <= 0 || timeUs >= timeline.durationUs ||
+            keys.size == MotionTimeline.MAX_KEYFRAMES) return null
+        val starts = starts(timeline)
+        if (timeUs in starts) return null // Do not create another key at an existing cut.
+        val index = starts.indexOfLast { it < timeUs }
+        val key = keys[index]
+        val offset = timeUs-starts[index]
+        val split = if (offset <= key.holdUs) null else
+            key.ease.splitAt((offset-key.holdUs).toDouble()/key.transitionUs) ?: return null
+        return Insertion(index,offset,split)
+    }
+
+    fun canInsert(timeline: MotionTimeline,timeUs: Long) = insertionAt(timeline,timeUs) != null
+
+    data class InsertedPose(val timeline: MotionTimeline,val index: Int,val rig: CameraRig)
+
+    /** Key the displayed pose without lengthening the timeline. A hold is split
+     * using a same-pose cut, while a move keeps the two halves of its eased curve. */
+    fun insertPose(timeline: MotionTimeline,timeUs: Long): InsertedPose? {
+        val (index,offset,split) = insertionAt(timeline,timeUs) ?: return null
+        val keys = timeline.keyframes.toMutableList()
+        val selected = keys[index]
+        val rig = timeline.evaluate(timeUs)
+        val next = if (split == null) {
+            keys[index] = selected.copy(holdUs=offset,transitionUs=0)
+            selected.copy(rig=rig,holdUs=selected.holdUs-offset)
+        } else {
+            val elapsed = offset-selected.holdUs
+            keys[index] = selected.copy(transitionUs=elapsed,ease=split.first)
+            MotionKeyframe(rig,transitionUs=selected.transitionUs-elapsed,ease=split.second)
+        }
+        keys.add(index+1,next)
+        return InsertedPose(MotionTimeline(keys),index+1,rig)
+    }
+
     /** Move a pose's start, preserving all holds and all following starts except at the end. */
     fun move(timeline: MotionTimeline,index: Int,timeUs: Long): MotionTimeline {
         val keys=timeline.keyframes

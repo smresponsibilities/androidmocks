@@ -410,7 +410,7 @@ class MainActivity : ComponentActivity() {
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,
                     ::selectGlare,canEditScenePreset(),::selectLookPreset),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
-                    ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
+                    ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose),
                 OutputTools(exportBusy,exportMessage,::exportStill),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } }
     }
@@ -466,6 +466,17 @@ class MainActivity : ComponentActivity() {
     internal fun moveMotionPose(index:Int,timeUs:Long) = editMotion { it?.let { timeline ->
         TimelineLayout.move(timeline,index,timeUs).also { motionIndex=index }
     } }
+
+    internal fun insertMotionPose() {
+        if (exportBusy || motionPlaying || editor.activeGestureId != null) return
+        val time = motionPreviewUs ?: return
+        val timeline = editor.scene.motion ?: return
+        val added = TimelineLayout.insertPose(timeline,time) ?: return
+        motionIndex = added.index
+        // The displayed pose becomes editable in the same history entry as the insertion.
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(added.rig).copy(motion=added.timeline)))
+        motionError = false
+    }
 
     internal fun updateMotionSegment(holdUs: Long, transitionUs: Long, ease: MotionEase) = editMotion { timeline ->
         timeline?.let { it.replace(motionIndex,it.keyframes[motionIndex].copy(
@@ -694,7 +705,7 @@ private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val c
 private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
     val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
-    val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit)
+    val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit,val insertPose:()->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,
     val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
@@ -806,7 +817,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                     }
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
                         !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
-                        motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose)
+                        motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose,motion.insertPose)
             }
     }
     if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,

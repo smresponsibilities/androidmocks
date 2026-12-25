@@ -27,6 +27,17 @@
     <string name="motion_pause">Pause</string>
     <string name="motion_edit">Return to edit</string>
     <string name="motion_time">%1$.2f / %2$.2f s</string>
+    <string name="motion_first_frame">First frame</string>
+    <string name="motion_previous_frame">Previous frame</string>
+    <string name="motion_next_frame">Next frame</string>
+    <string name="motion_end_frame">End pose</string>
+    <string name="motion_insert_at_playhead">Insert pose at playhead</string>
+    <string name="motion_show_precision">Set exact timing</string>
+    <string name="motion_hide_precision">Hide exact timing</string>
+    <string name="motion_exact_hold">Hold in seconds</string>
+    <string name="motion_exact_transition">Transition in seconds</string>
+    <string name="motion_exact_limit">Use seconds with up to six decimal places. Total motion can be up to five minutes.</string>
+    <string name="motion_apply_timing">Apply timing</string>
     <string name="motion_pose">Pose %1$d</string>
     <string name="motion_hold">Hold</string>
     <string name="motion_transition">Transition to next pose</string>
@@ -36,6 +47,7 @@
     <string name="motion_smooth">Smooth</string>
     <string name="motion_ease_in">Ease in</string>
     <string name="motion_ease_out">Ease out</string>
+    <string name="motion_custom_ease">Custom easing</string>
     <string name="motion_orbit">Orbit reveal</string>
     <string name="motion_push">Push in</string>
     <string name="motion_error">Motion exceeds the five-minute or 128-pose limit.</string>

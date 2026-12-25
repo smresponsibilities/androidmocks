@@ -13,17 +13,52 @@ data class MotionEase(val x1: Double, val y1: Double, val x2: Double, val y2: Do
     fun value(progress: Double): Double {
         require(progress in 0.0..1.0)
         if (progress == 0.0 || progress == 1.0 || x1 == y1 && x2 == y2) return progress
-        fun cubic(t: Double, a: Double, b: Double): Double {
-            val u = 1.0-t
-            return 3*u*u*t*a+3*u*t*t*b+t*t*t
+        return cubic(parameterAt(progress),y1,y2).coerceIn(0.0,1.0)
+    }
+
+    /** Split the authored easing, not its timing presets. Both halves retain their
+     * share of a nonlinear move when concatenated at this exact input progress. */
+    internal fun splitAt(progress: Double): Pair<MotionEase, MotionEase>? {
+        require(progress > 0.0 && progress < 1.0)
+        if (x1 == y1 && x2 == y2) return LINEAR to LINEAR
+        val t = parameterAt(progress)
+        fun mix(a: Point,b: Point) = Point(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t)
+        val a = mix(Point(0.0,0.0),Point(x1,y1))
+        val b = mix(Point(x1,y1),Point(x2,y2))
+        val c = mix(Point(x2,y2),Point(1.0,1.0))
+        val d = mix(a,b)
+        val e = mix(b,c)
+        val y = cubic(t,y1,y2).coerceIn(0.0,1.0)
+        fun curve(vararg points: Double): MotionEase? {
+            // An imported curve can use reversed control points. Its subdivisions
+            // need not fit the v1 unit-square schema; do not silently reshape them.
+            if (points.any { it !in -1e-8..(1+1e-8) }) return null
+            val (x1,y1,x2,y2) = points.map { it.coerceIn(0.0,1.0) }
+            return MotionEase(x1,y1,x2,y2)
         }
+        val before = if (y == 0.0) LINEAR else
+            curve(a.x/progress,a.y/y,d.x/progress,d.y/y) ?: return null
+        val after = if (y == 1.0) LINEAR else curve(
+            (e.x-progress)/(1-progress),(e.y-y)/(1-y),
+            (c.x-progress)/(1-progress),(c.y-y)/(1-y)) ?: return null
+        return before to after
+    }
+
+    private data class Point(val x: Double,val y: Double)
+
+    private fun cubic(t: Double,a: Double,b: Double): Double {
+        val u = 1.0-t
+        return 3*u*u*t*a+3*u*t*t*b+t*t*t
+    }
+
+    private fun parameterAt(progress: Double): Double {
         var low = 0.0
         var high = 1.0
         repeat(48) {
             val mid = (low+high)/2
             if (cubic(mid,x1,x2)<progress) low=mid else high=mid
         }
-        return cubic((low+high)/2,y1,y2).coerceIn(0.0,1.0)
+        return (low+high)/2
     }
 
     companion object {

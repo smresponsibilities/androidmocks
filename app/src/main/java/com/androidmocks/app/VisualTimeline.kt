@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,8 +23,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.MotionEase
+import com.androidmocks.model.MotionKeyframe
+import com.androidmocks.model.MotionSeconds
 import com.androidmocks.model.MotionTimeline
 import com.androidmocks.model.StudioMotionPreset
 import com.androidmocks.model.TimelineLayout
@@ -32,7 +36,7 @@ import com.androidmocks.model.TimelineLayout
 internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boolean, index: Int,
     error: Boolean, enabled: Boolean, add: () -> Unit, select: (Int) -> Unit, replace: () -> Unit,
     remove: () -> Unit, update: (Long,Long,MotionEase) -> Unit, preset: (StudioMotionPreset) -> Unit,
-    scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit) {
+    scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit) {
     val keys = timeline?.keyframes.orEmpty()
     val selected = keys.getOrNull(index)
     val duration = timeline?.durationUs ?: 0L
@@ -56,6 +60,23 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                 if(snapped!=lastSnap){lastSnap=snapped;native.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);scrub(snapped)}
             },
             valueRange=0f..duration.coerceAtLeast(1).toFloat(),enabled=enabled && duration>0)
+        val cursor = time ?: 0L
+        val seek = enabled && !playing && duration>0
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            TextButton(onClick={scrub(0)},enabled=seek && (time==null || cursor>0)) { Text(stringResource(R.string.motion_first_frame)) }
+            TextButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=false))},enabled=seek && cursor>0) {
+                Text(stringResource(R.string.motion_previous_frame))
+            }
+            TextButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=true))},enabled=seek && cursor<duration) {
+                Text(stringResource(R.string.motion_next_frame))
+            }
+            TextButton(onClick={scrub(duration)},enabled=seek && cursor<duration) { Text(stringResource(R.string.motion_end_frame)) }
+        }
+        if (time!=null) {
+            OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor)) {
+                Text(stringResource(R.string.motion_insert_at_playhead))
+            }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             keys.indices.forEach { i ->
                 FilterChip(selected=index==i,onClick={select(i)},enabled=enabled,
@@ -63,7 +84,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
             }
         }
     }
-    if (selected!=null) {
+    if (selected!=null && timeline!=null) {
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             TextButton(onClick=replace,enabled=enabled && time==null) { Text(stringResource(R.string.motion_replace)) }
             TextButton(onClick=remove,enabled=enabled) { Text(stringResource(R.string.motion_delete)) }
@@ -85,14 +106,19 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                         label={Text(if(us==0L) stringResource(R.string.motion_cut) else stringResource(R.string.motion_seconds,us/1_000_000.0))})
                 }
             }
+            val easingOptions = listOf(MotionEase.LINEAR to R.string.motion_linear,MotionEase.SMOOTH to R.string.motion_smooth,
+                MotionEase.EASE_IN to R.string.motion_ease_in,MotionEase.EASE_OUT to R.string.motion_ease_out)
+            if (easingOptions.none { (ease,_) -> ease==selected.ease }) {
+                Text(stringResource(R.string.motion_custom_ease),style=MaterialTheme.typography.labelMedium)
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                listOf(MotionEase.LINEAR to R.string.motion_linear,MotionEase.SMOOTH to R.string.motion_smooth,
-                    MotionEase.EASE_IN to R.string.motion_ease_in,MotionEase.EASE_OUT to R.string.motion_ease_out).forEach { (ease,label) ->
+                easingOptions.forEach { (ease,label) ->
                     FilterChip(selected=selected.ease==ease,enabled=enabled,
                         onClick={update(selected.holdUs,selected.transitionUs,ease)},label={Text(stringResource(label))})
                 }
             }
         }
+        if (time==null) PreciseTiming(timeline,index,selected,enabled,update)
     }
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         OutlinedButton(onClick={preset(StudioMotionPreset.ORBIT_REVEAL)},enabled=enabled) { Text(stringResource(R.string.motion_orbit)) }
@@ -100,6 +126,37 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     }
     if (error) Text(stringResource(R.string.motion_error),color=MaterialTheme.colorScheme.error)
     Text(stringResource(R.string.motion_help),style=MaterialTheme.typography.bodySmall)
+}
+
+@Composable private fun PreciseTiming(timeline: MotionTimeline,index: Int,key: MotionKeyframe,enabled: Boolean,
+    update: (Long,Long,MotionEase)->Unit) {
+    var open by remember(index) { mutableStateOf(false) }
+    TextButton(onClick={open=!open},enabled=enabled) {
+        Text(stringResource(if(open) R.string.motion_hide_precision else R.string.motion_show_precision))
+    }
+    if (!open) return
+    var holdText by remember(index,key) { mutableStateOf(MotionSeconds.format(key.holdUs)) }
+    var moveText by remember(index,key) { mutableStateOf(MotionSeconds.format(key.transitionUs)) }
+    val terminal = index == timeline.keyframes.lastIndex
+    val hold = MotionSeconds.parse(holdText)
+    val move = if (terminal) key.transitionUs else MotionSeconds.parse(moveText)
+    val validTotal = hold != null && move != null &&
+        timeline.durationUs-key.holdUs+hold+(if(terminal) 0L else move-key.transitionUs) <= MotionTimeline.MAX_DURATION_US
+    OutlinedTextField(value=holdText,onValueChange={if(it.length<=12) holdText=it},enabled=enabled,
+        modifier=Modifier.fillMaxWidth(),singleLine=true,isError=hold==null,
+        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+        label={Text(stringResource(R.string.motion_exact_hold))})
+    if (!terminal) {
+        OutlinedTextField(value=moveText,onValueChange={if(it.length<=12) moveText=it},enabled=enabled,
+            modifier=Modifier.fillMaxWidth(),singleLine=true,isError=move==null,
+            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+            label={Text(stringResource(R.string.motion_exact_transition))})
+    }
+    if (!validTotal) Text(stringResource(R.string.motion_exact_limit),color=MaterialTheme.colorScheme.error)
+    Button(onClick={if(hold!=null && move!=null && validTotal) update(hold,move,key.ease)},
+        enabled=enabled && validTotal && (hold!=key.holdUs || move!=key.transitionUs)) {
+        Text(stringResource(R.string.motion_apply_timing))
+    }
 }
 
 /** Proportional track, separate accessible pose buttons remain below for overlapping keys. */

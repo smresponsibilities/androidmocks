@@ -424,7 +424,34 @@ class StudioIntegrationTest {
                 assertEquals(home,requireNotNull(it.studioViewport).displayedStudioRig)
             }
             count = frame(scenario,count)
+            lateinit var original: ProjectDocument
+            scenario.onActivity { activity ->
+                original = requireNotNull(activity.activeDocument)
+                activity.scrubMotion(700_000)
+                assertSame(original,activity.activeDocument)
+            }
+            clickStudioText(R.string.studio_motion)
+            clickStudioText(R.string.motion_next_frame)
+            val source = requireNotNull(original.scene.motion)
+            val keyedRig = source.evaluate(733_333)
             scenario.onActivity {
+                assertEquals(keyedRig,requireNotNull(it.studioViewport).displayedStudioRig)
+                assertSame(original,it.activeDocument)
+            }
+            clickStudioText(R.string.motion_insert_at_playhead)
+            scenario.onActivity {
+                val keyed = requireNotNull(it.activeDocument)
+                assertEquals(original.revision+1,keyed.revision)
+                assertEquals(1,keyed.motionIndex)
+                assertEquals(keyedRig,keyed.scene.studioRig)
+                assertEquals(listOf(0L,733_333L,1_500_000L),
+                    com.androidmocks.model.TimelineLayout.starts(requireNotNull(keyed.scene.motion)))
+                assertEquals(source.durationUs,keyed.scene.motion?.durationUs)
+                it.undo()
+                assertEquals(original.scene,it.activeDocument?.scene)
+                it.redo()
+                assertEquals(keyed.scene,it.activeDocument?.scene)
+                it.undo()
                 it.scrubMotion(2_000_000)
                 assertEquals(hero,requireNotNull(it.studioViewport).displayedStudioRig)
                 it.undo()

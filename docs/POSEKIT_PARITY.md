@@ -83,3 +83,21 @@ composition, and one-step undo/redo. The Studio instrumentation path clicks
 Paper from the actual Light panel and checks a durable project round trip
 with its original screen art and named pose; native rendering must be
 validated separately on a supported emulator or device.
+
+## Motion authoring — exact timing and pose insertion
+
+The Motion panel steps forward and backward over the same integer 30 fps
+sample times as the export plan. End pose is a separate preview position, not
+an extra output frame. Scrubbing and stepping do not edit a project. Select
+**Set exact timing** to apply a hold and outgoing transition together using
+seconds with up to six decimal places; a final pose has no outgoing transition.
+
+Pause between existing poses, then use **Insert pose at playhead** to start
+editing that exact view without extending the sequence. The editor splits a
+hold or subdivides the authored [cubic easing curve](https://www.w3.org/TR/css-easing-1/#cubic-bezier-easing-functions);
+it does not restart the same easing preset on both sides. Existing cuts,
+the 128-pose cap, and subdivisions that cannot fit the current bounded curve
+format are left unchanged. The insertion and camera change form one undo
+entry. Existing project files, privacy and still export stay unchanged.
+Native motion-to-MP4 remains disabled; these editing controls do not certify
+the Android encoder or renderer.

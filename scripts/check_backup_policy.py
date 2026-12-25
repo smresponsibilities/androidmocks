@@ -8,9 +8,33 @@ DOMAINS = {"root", "file", "database", "sharedpref", "external",
            "device_root", "device_file", "device_database", "device_sharedpref"}
 
 
+def validate_still_share(app, paths):
+    providers = app.findall("provider")
+    shares = [provider for provider in providers if
+              provider.get(ANDROID + "name") == ".StillShareProvider" or
+              provider.get(ANDROID + "authorities") == "${applicationId}.still-shares"]
+    assert len(shares) == 1, "Expected one still share provider"
+    share = shares[0]
+    assert share.attrib == {
+        ANDROID + "name": ".StillShareProvider",
+        ANDROID + "authorities": "${applicationId}.still-shares",
+        ANDROID + "exported": "false",
+        ANDROID + "grantUriPermissions": "true",
+    }, "Unexpected still share provider attributes"
+    assert len(share) == 1 and share[0].tag == "meta-data"
+    assert share[0].attrib == {
+        ANDROID + "name": "android.support.FILE_PROVIDER_PATHS",
+        ANDROID + "resource": "@xml/still_share_paths",
+    }, "Unexpected still share provider path resource"
+    assert paths.tag == "paths" and not paths.attrib and len(paths) == 1
+    assert paths[0].tag == "cache-path"
+    assert paths[0].attrib == {"name": "image", "path": "outgoing-stills/"}, "Share root widened"
+
+
 def validate():
     app = ET.parse(ROOT / "AndroidManifest.xml").getroot().find("application")
     assert app is not None
+    validate_still_share(app, ET.parse(ROOT / "res/xml/still_share_paths.xml").getroot())
     for attr, expected in {
         "allowBackup": "false",
         "dataExtractionRules": "@xml/data_extraction_rules",
@@ -31,4 +55,4 @@ def validate():
 
 if __name__ == "__main__":
     validate()
-    print("PASS: explicit backup exclusions and launcher resource")
+    print("PASS: backup exclusions, private still-share scope, and launcher resource")

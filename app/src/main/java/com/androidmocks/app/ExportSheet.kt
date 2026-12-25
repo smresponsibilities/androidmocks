@@ -21,7 +21,7 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ExportSheet(aspect:StillAspect,longEdge:Int,transparent:Boolean,format:StillFormat,busy:Boolean,status:Int,
     motionTime:Long?,focus:StudioFocus,message:Int,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
-    chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,save:(Boolean)->Unit) {
+    chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,save:(StillDestination)->Unit) {
     ModalBottomSheet(onDismissRequest=dismiss,containerColor=StudioDock,
         sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
@@ -55,8 +55,10 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
                 FilterChip(selected=!transparent,enabled=!busy,onClick={chooseTransparent(false)},modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_background))})
             }
             if(transparent && focus!=StudioFocus.OFF) Text(stringResource(R.string.focus_transparent_export_note),style=MaterialTheme.typography.bodySmall)
-            Button(onClick={save(false)},enabled=!busy && status==R.string.fixture_ready,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(if(format==StillFormat.PNG) R.string.still_save else R.string.still_save_jpeg)) }
-            if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) OutlinedButton(onClick={save(true)},enabled=!busy && status==R.string.fixture_ready,
+            Button(onClick={save(StillDestination.DOCUMENT)},enabled=!busy && status==R.string.fixture_ready,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(if(format==StillFormat.PNG) R.string.still_save else R.string.still_save_jpeg)) }
+            OutlinedButton(onClick={save(StillDestination.SHARE)},enabled=!busy && status==R.string.fixture_ready,
+                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_share)) }
+            if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) OutlinedButton(onClick={save(StillDestination.GALLERY)},enabled=!busy && status==R.string.fixture_ready,
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_gallery)) }
             if(message!=0) Text(stringResource(message))
         }

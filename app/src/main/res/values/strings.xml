@@ -155,4 +155,7 @@
     <string name="studio_look_amber_detail">A sand finish, amber gradient, soft focus and a light screen reflection.</string>
     <string name="studio_look_night_detail">Slate blue with cool edge light and a clear screen.</string>
     <string name="studio_look_transparent_note">Transparent PNGs omit the backdrop. Select Background in Export to include it.</string>
+    <string name="still_share">Share image</string>
+    <string name="still_share_open">Choose an app to share this image.</string>
+    <string name="still_share_error">Could not prepare a sharing copy. Use Save instead.</string>
 </resources>

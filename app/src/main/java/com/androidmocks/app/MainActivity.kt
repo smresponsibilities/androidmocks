@@ -273,7 +273,20 @@ class MainActivity : ComponentActivity() {
     }
     private fun launchReadyExport() {
         val holder=exportHolder
-        if(!resumed || isDestroyed || !holder.session.launchPicker()) return
+        if (!resumed || isDestroyed || isFinishing) return
+        if (holder.session.destination == StillDestination.SHARE) {
+            val share = holder.session.takeShare() ?: return
+            val token = holder.session.generation
+            try {
+                startActivity(StillShares.chooser(applicationContext, share))
+                holder.finish(token,R.string.still_share_open)
+            } catch (_: RuntimeException) {
+                share.discard()
+                holder.finish(token,R.string.still_share_error)
+            }
+            return
+        }
+        if (!holder.session.launchPicker()) return
         holder.changed()
         try {
             when(holder.session.format) {
@@ -283,27 +296,43 @@ class MainActivity : ComponentActivity() {
         }
         catch (_: RuntimeException) { holder.finish(holder.session.generation,R.string.still_error) }
     }
-    private fun exportStill(transparent: Boolean, gallery: Boolean, aspect: StillAspect, longEdge: Int, format: StillFormat) {
-        if (document == null || missingMedia || importing || projectLoading || exportBusy || (gallery && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
+    private fun exportStill(transparent: Boolean, destination: StillDestination,
+                            aspect: StillAspect, longEdge: Int, format: StillFormat) {
+        if (document == null || missingMedia || importing || projectLoading || exportBusy ||
+            (destination == StillDestination.GALLERY && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
         pauseMotion()
         val holder = exportHolder
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
-        val token = holder.session.begin(name,format)
+        val token = holder.session.begin(name,format,destination)
         holder.message = R.string.still_working
         holder.changed()
         val handler=exportHandler
         val context=applicationContext
+        val shares = if (destination == StillDestination.SHARE) (context as StudioApplication).stillShares else null
         val accepted = studioViewport?.captureStill(format.allowsTransparency(transparent),longEdge,aspect.size(longEdge),
             onFailure = { holder.finish(token,R.string.still_error) }) { size, rgba ->
             if(holder.session.captured(token)) {
                 holder.changed()
                 holder.worker.execute {
                     val bytes=runCatching { StillPng.encode(size,rgba,format) }.getOrNull()
-                    val gallerySaved=if(bytes!=null && gallery && Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q)
-                        runCatching { StillPng.writeGallery(context,name,bytes,format) }.isSuccess else false
-                    handler.post {
-                        if(bytes==null || gallery) holder.finish(token,if(gallerySaved) R.string.still_saved else R.string.still_error)
-                        else if(holder.session.ready(token,bytes)) holder.changed()
+                    when (destination) {
+                        StillDestination.GALLERY -> {
+                            val saved = bytes != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                                runCatching { StillPng.writeGallery(context,name,bytes,format) }.isSuccess
+                            handler.post { holder.finish(token,if(saved) R.string.still_saved else R.string.still_error) }
+                        }
+                        StillDestination.DOCUMENT -> handler.post {
+                            if (bytes == null) holder.finish(token,R.string.still_error)
+                            else if (holder.session.ready(token,bytes)) holder.changed()
+                        }
+                        StillDestination.SHARE -> {
+                            val share = bytes?.let { runCatching { requireNotNull(shares).prepare(format,it) }.getOrNull() }
+                            handler.post {
+                                if (share == null) holder.finish(token,R.string.still_share_error)
+                                else if (holder.session.readyShare(token,share)) holder.changed()
+                                else share.discard()
+                            }
+                        }
                     }
                 }
             }
@@ -667,7 +696,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,
-    val exportStill:(Boolean,Boolean,StillAspect,Int,StillFormat)->Unit)
+    val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
@@ -784,7 +813,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
         {aspectName=it.name},{longEdge=it},{transparent=it},
         {selected -> formatName=selected.name; if(selected==StillFormat.JPEG) transparent=false },
         {showExport=false},
-        {gallery -> output.exportStill(transparent,gallery,aspect,longEdge,format)})
+        {destination -> output.exportStill(transparent,destination,aspect,longEdge,format)})
 }
 
 @Composable

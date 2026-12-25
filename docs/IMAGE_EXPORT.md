@@ -9,3 +9,25 @@ Render → encode to private temporary file → validate dimensions/format → p
 ## Acceptance
 
 Exact dimensions, correct corners/rotation, no unexpected padding, readable device screen, transparency checkerboard and no alpha fringe. Simulated low storage and cancellation leave no visible partial output. Match preview geometry on all supported aspect ratios. Repeated exports release readback buffers.
+
+## Share an image without saving a Gallery copy
+
+From Export, choose **Share image** after setting framing, format and
+transparency. The same renderer freezes the scene and current motion frame; its
+PNG or JPEG opens the Android Sharesheet. Nothing is sent until the user picks
+a destination. This path does not write a Gallery entry or share source photos,
+project documents, or MP4.
+
+A complete encoded image is atomically moved into one private Android cache
+subdirectory. The [Android FileProvider](https://developer.android.com/reference/androidx/core/content/FileProvider)
+is not exported and offers a single temporary, read-only URI to the chooser.
+The app will not grant write, persistable, or whole-directory access. New reads
+expire after 15 minutes; already opened files or copies made by the recipient
+cannot be recalled. Expired copies are pruned on startup and before the next
+share, and while the app process remains active. The cache is limited to eight
+files and 64 MiB, with at most 20 MiB per image; an active copy is not displaced
+to make space. Save remains available when the sharing cache is full.
+
+Unit coverage checks the staging boundary, quota, expiry and retained hand-off.
+The Android provider test independently checks both formats, the chooser's URI
+and flags, read-only enforcement and out-of-scope paths without a GPU.

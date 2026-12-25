@@ -145,6 +145,13 @@
     <string name="ratio_classic_landscape">4:3</string>
     <string name="ratio_wide_portrait">5:4</string>
     <string name="project_loading">Opening project…</string>
+    <string name="project_open_missing">That project is no longer in your library. No replacement was created.</string>
+    <string name="project_open_newer_schema">That project needs a newer build of AndroidMocks. Its files were left alone.</string>
+    <string name="project_open_corrupt">No readable saved revision was found. The original files were left alone.</string>
+    <string name="project_open_exists">A project already uses that name. Choose a different name.</string>
+    <string name="project_choose_saved">Choose a saved project or create a new one.</string>
+    <string name="project_selection_unreadable">Could not read the last selection. Open Projects to choose another.</string>
+    <string name="project_list_empty">No saved projects.</string>
     <string name="project_open_failed">Project could not be opened. Your files have not been overwritten.</string>
     <string name="project_retry">Retry</string>
     <string name="project_save_failed">Project not saved. Retry before leaving.</string>

@@ -32,3 +32,26 @@ original stays open and is never rewritten by the copy. No blank, corrupt, or
 future-format destination is overwritten. Image retention follows all
 committed projects that reference it. There is no schema migration, playback
 restart, gallery write, or cloud permission.
+
+## Library recovery and explicit project creation (B13-T01/T02)
+
+Selecting a project from the library opens the existing manifest only. A stale
+row is removed if the project is already gone; the editor keeps its current
+project, and no blank replacement is written. Delayed autosaves also refuse
+to recreate a deleted project. Explicit Create remains an
+atomic, collision-rejecting operation. The last-selection pointer selects no
+fallback project when it is invalid or points to a removed project. Only a
+fresh, empty library is bootstrapped with the default; an already-written sole
+default can be reopened uninterrupted if the first selection write did not
+finish. Other unselected libraries let the user choose a project explicitly.
+
+Missing projects, unreadable revisions, and files from a newer schema have
+separate notices. If a valid previous revision can be read, the existing
+recovery warning applies and that read does not repair or overwrite either
+manifest. An existing project can still be switched to from cold-start
+recovery, and pending edits to the current project are flushed on the same
+serialized lane. No format, app permissions or media behavior changes.
+
+The host regression runs the actual project-open and save-queue code against
+real temporary files with a test document codec. It does not certify the native
+Studio UI or emulate the Android JSON runtime.

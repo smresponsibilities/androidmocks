@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -24,6 +25,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
@@ -62,7 +66,7 @@ class MainActivity : ComponentActivity() {
     private var photoGeneration = 0L
     private val projectStore by lazy { ProjectStore.get(applicationContext) }
     private var document: ProjectDocument? = null
-    private var projectId = "default"
+    private var projectId by mutableStateOf("default")
     private var testProject = false
     private var projectsOpen by mutableStateOf(false)
     private var projectsLoading by mutableStateOf(false)
@@ -73,7 +77,9 @@ class MainActivity : ComponentActivity() {
     private var projectCreation by mutableStateOf(ProjectCreation.EMPTY)
     private var projectCopySaved by mutableStateOf<String?>(null)
     private var projectLoading by mutableStateOf(true)
-    private var projectOpenFailed by mutableStateOf(false)
+    private var projectOpenMessage by mutableStateOf<Int?>(null)
+    private var openingProject = false
+    private var startupRequest: ProjectOpenRequest = ProjectOpenRequest.Restore
     private var projectSaveFailed by mutableStateOf(false)
     private var projectRecovered by mutableStateOf(false)
     private var missingMedia by mutableStateOf(false)
@@ -169,25 +175,42 @@ class MainActivity : ComponentActivity() {
         saveEditor()
     }
 
-    private fun openProject(target: String = projectId, createOnly: Boolean = false) {
-        if (document != null && exportingOrImporting()) return
+    private fun openProject(request: ProjectOpenRequest) {
+        if (openingProject || projectsLoading || document != null && exportingOrImporting()) return
         val prior = document
         if (prior != null) { pauseMotion(); touch.cancel(); saveEditor(immediate=true) }
         photoGeneration++
+        openingProject = true
         projectLoading = true
-        projectOpenFailed = false
+        projectOpenMessage = null
         projectActionFailed = false
-        projectsOpen = false
-        val future = projectStore.open(target,prior?.projectId,remember=!testProject,createOnly=createOnly)
+        val future = projectStore.open(request,prior?.projectId,remember=!testProject)
         photoWorker.execute {
-            val result = runCatching { future.get() }.getOrNull()
+            val opened = runCatching { future.get() }
             runOnUiThread {
+                val result = opened.getOrNull()
                 if (isDestroyed) { result?.bitmap?.recycle(); return@runOnUiThread }
+                openingProject = false
                 if (result == null) {
                     projectLoading = false
-                    if (prior == null) projectOpenFailed = true else projectActionFailed = true
+                    val failure = opened.exceptionOrNull()
+                    val reason = ((failure as? ExecutionException)?.cause ?: failure) as? ProjectOpenException
+                    projectOpenMessage = when (reason?.problem) {
+                        ProjectOpenProblem.MISSING -> R.string.project_open_missing
+                        ProjectOpenProblem.NEWER_SCHEMA -> R.string.project_open_newer_schema
+                        ProjectOpenProblem.NO_READABLE_REVISION -> R.string.project_open_corrupt
+                        ProjectOpenProblem.ALREADY_EXISTS -> R.string.project_open_exists
+                        ProjectOpenProblem.CHOOSE_PROJECT -> R.string.project_choose_saved
+                        ProjectOpenProblem.SELECTION_UNREADABLE -> R.string.project_selection_unreadable
+                        null -> R.string.project_open_failed
+                    }
+                    if (reason?.problem == ProjectOpenProblem.MISSING && request is ProjectOpenRequest.Existing) {
+                        projectIds = projectIds.filterNot { it == request.id }
+                    }
+                    if (prior != null && !projectsOpen) projectActionFailed = true
                     return@runOnUiThread
                 }
+                projectsOpen = false
                 val value = result.document
                 studioViewport?.dispose(); studioViewport = null
                 pendingPreview?.recycle(); pendingPreview = null
@@ -216,6 +239,7 @@ class MainActivity : ComponentActivity() {
         projectsOpen = true
         projectsLoading = true
         projectActionFailed = false
+        if (document != null) projectOpenMessage = null
         projectName = ""
         projectCreation = ProjectCreation.EMPTY
         projectCopySaved = null
@@ -232,7 +256,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun exportingOrImporting() = exportBusy || importing || recording.ui != null
     private fun deleteProject(id: String) {
-        if (id == projectId || exportingOrImporting() || projectLoading) return
+        if (id == document?.projectId || exportingOrImporting() || projectLoading || projectsLoading) return
         projectDelete = null
         projectsLoading = true
         val future = projectStore.delete(id)
@@ -281,23 +305,27 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable private fun ProjectDialogs() {
-        if (projectsOpen) AlertDialog(onDismissRequest={ projectsOpen=false; projectDelete=null },
+        if (projectsOpen) AlertDialog(onDismissRequest={ if (!projectLoading) { projectsOpen=false; projectDelete=null } },
             title={ Text(stringResource(R.string.project_list)) },
             text={ Column(Modifier.heightIn(max=350.dp).verticalScroll(rememberScrollState())) {
-                if (projectsLoading) CircularProgressIndicator()
+                val busy = projectsLoading || projectLoading
+                if (busy) CircularProgressIndicator()
                 if (projectActionFailed) Text(stringResource(R.string.project_action_failed))
+                projectOpenMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
+                if (!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
                 projectCopySaved?.let { Text(stringResource(R.string.project_copy_saved,it)) }
                 for (id in projectIds) Row(verticalAlignment=Alignment.CenterVertically) {
-                    TextButton(onClick={ openProject(id) },enabled=!projectsLoading && id!=projectId,modifier=Modifier.weight(1f)) { Text(id) }
-                    if(id!=projectId) TextButton(onClick={ projectDelete=id },enabled=!projectsLoading) { Text(stringResource(R.string.project_delete)) }
+                    TextButton(onClick={ openProject(ProjectOpenRequest.Existing(id)) },enabled=!busy && id!=document?.projectId,
+                        modifier=Modifier.weight(1f)) { Text(id) }
+                    if(id!=document?.projectId) TextButton(onClick={ projectDelete=id },enabled=!busy) { Text(stringResource(R.string.project_delete)) }
                 }
                 OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
-                    singleLine=true,label={ Text(stringResource(R.string.project_name)) })
+                    enabled=!busy,singleLine=true,label={ Text(stringResource(R.string.project_name)) })
                 Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     ProjectCreation.entries.forEach { mode ->
                         FilterChip(selected=projectCreation==mode,onClick={projectCreation=mode},
-                            enabled=!projectsLoading && canCreateProject(mode),label={Text(stringResource(mode.label))})
+                            enabled=!busy && canCreateProject(mode),label={Text(stringResource(mode.label))})
                     }
                 }
                 if (projectCreation != ProjectCreation.EMPTY) {
@@ -307,14 +335,14 @@ class MainActivity : ComponentActivity() {
                 }
             } },confirmButton={
                 TextButton(onClick={ if (projectCreation == ProjectCreation.EMPTY)
-                    openProject(projectName,createOnly=true) else forkProject() },
-                    enabled=!projectsLoading && canCreateProject(projectCreation) &&
+                    openProject(ProjectOpenRequest.Create(projectName)) else forkProject() },
+                    enabled=!projectLoading && !projectsLoading && canCreateProject(projectCreation) &&
                         projectName.matches(Regex("[A-Za-z0-9_-]{1,64}")) && projectName !in projectIds) {
                     Text(stringResource(if (projectCreation == ProjectCreation.EMPTY)
                         R.string.project_create else R.string.project_create_copy))
                 }
             },
-            dismissButton={ TextButton(onClick={projectsOpen=false}) { Text(stringResource(android.R.string.cancel)) } })
+            dismissButton={ TextButton(onClick={projectsOpen=false},enabled=!projectLoading) { Text(stringResource(android.R.string.cancel)) } })
         projectDelete?.let { id -> AlertDialog(onDismissRequest={projectDelete=null},
             title={Text(stringResource(R.string.project_delete))},text={Text(id)},
             confirmButton={TextButton(onClick={deleteProject(id)}){Text(stringResource(R.string.project_delete))}},
@@ -463,34 +491,25 @@ class MainActivity : ComponentActivity() {
         if(retained!=null) { exportHolder.dispose(); exportHolder=retained }
         // The persisted selection is authoritative for real projects, including a rotation during a switch.
         val restored = if(testProject) savedInstanceState?.getString("studio.projectId") ?: explicit else null
-        if(restored!=null) { projectId=restored; openProject() }
-        else {
-            val selected=projectStore.selectedId()
-            photoWorker.execute {
-                val id=runCatching { selected.get() }.getOrNull()
-                runOnUiThread {
-                    if(!isDestroyed) {
-                        if(id==null) { projectLoading=false; projectOpenFailed=true }
-                        else { projectId=id; openProject() }
-                    }
-                }
-            }
-        }
+        startupRequest = restored?.let { ProjectOpenRequest.DebugFixture(it) } ?: ProjectOpenRequest.Restore
+        openProject(startupRequest)
         setContent { StudioTheme {
             LaunchedEffect(exportHolder.revision) { launchReadyExport() }
             ProjectDialogs()
             RecordingFrameDialog(recording)
-            if (projectLoading || projectOpenFailed) {
+            if (document == null) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
                         if (projectLoading) { CircularProgressIndicator(); Text(stringResource(R.string.project_loading)) }
                         else {
-                            Text(stringResource(R.string.project_open_failed))
-                            TextButton(onClick={ openProject() }) { Text(stringResource(R.string.project_retry)) }
+                            Text(stringResource(projectOpenMessage ?: R.string.project_open_failed),
+                                modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                            Button(onClick=::listProjects) { Text(stringResource(R.string.project_list)) }
+                            TextButton(onClick={ openProject(startupRequest) }) { Text(stringResource(R.string.project_retry)) }
                         }
                     }
                 }
-            } else StudioScreen(editor,status,::viewport,
+            } else key(projectId) { StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,
                     ::pickPhoto,::pickRecording,::clearPhoto,::changeFit),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
@@ -500,7 +519,7 @@ class MainActivity : ComponentActivity() {
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
                     ::editMotionStoryboard),
                 OutputTools(exportBusy,exportMessage,stillExport,::changeStillExport,::exportStill),
-                ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } }
+                ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
 
     private fun viewport(): FixtureViewport = studioViewport ?: FixtureViewport(this).apply {

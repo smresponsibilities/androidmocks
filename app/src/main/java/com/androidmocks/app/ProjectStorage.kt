@@ -106,9 +106,11 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         } finally { temp.delete() }
     }
     /** Selection is a UI pointer, not an authoritative media reference. */
-    @Synchronized fun selectedId(): String {
+    @Synchronized fun selectedId(): String = selectedIdOrNull() ?: "default"
+
+    @Synchronized fun selectedIdOrNull(): String? {
         val file = File(root,"active-project")
-        if (!present(file)) return "default"
+        if (!present(file)) return null
         if (!regular(file) || file.length() !in 1L..64L) throw IOException("Invalid project selection")
         val id = file.readText(Charsets.US_ASCII)
         if (!idPattern.matches(id)) throw IOException("Invalid project selection")
@@ -129,10 +131,12 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         save(value)
     }
 
-    @Synchronized fun save(value: T) {
+    @Synchronized fun save(value: T, existingOnly: Boolean = false) {
         val id=codec.id(value); validate(value,id)
         val dir=path(id)
         val existing=load(id)
+        // A late save from an editor that outlived a deletion must not resurrect it.
+        if (existingOnly && existing == Loaded.Missing) throw IOException("Cannot save deleted project")
         val primary=File(dir,"project.json")
         val backup=File(dir,"project.json.bak")
         val encoded=codec.encode(value)

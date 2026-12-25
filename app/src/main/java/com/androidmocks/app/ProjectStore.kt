@@ -6,6 +6,7 @@ import android.net.Uri
 import com.androidmocks.model.ScreenshotPalette
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.Callable
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.Future
@@ -14,12 +15,20 @@ import java.util.concurrent.Future
  * Activity owns UI callbacks, not the executor; rotation cannot cancel a committed save.
  * One process and one private root, matching ProjectStorage's ownership contract.
  */
-internal class ProjectStore(private val context: Context) {
-    private val io = ScheduledThreadPoolExecutor(1) { r -> Thread(r,"StudioProjectIO") }.apply {
-        removeOnCancelPolicy = true
-    }
-    private val storage by lazy { ProjectStorage(File(context.filesDir,"studio"),ProjectJson) }
-    private val saves = ProjectSaveQueue(io,ProjectDocument::projectId,ProjectDocument::revision, { storage.save(it) })
+internal class ProjectStore(
+    storageProvider: ()->ProjectStorage<ProjectDocument>,
+    private val openImage: (Uri)->InputStream?,
+    private val io: ScheduledThreadPoolExecutor,
+) {
+    constructor(context: Context): this(
+        { ProjectStorage(File(context.filesDir,"studio"),ProjectJson) },
+        { uri -> context.contentResolver.openInputStream(uri) },
+        ScheduledThreadPoolExecutor(1) { task -> Thread(task,"StudioProjectIO") }.apply {
+            removeOnCancelPolicy = true
+        },
+    )
+    private val storage by lazy(storageProvider)
+    private val saves = ProjectSaveQueue(io,ProjectDocument::projectId,ProjectDocument::revision, { storage.save(it,existingOnly=true) })
 
     companion object {
         fun get(context: Context): ProjectStore =
@@ -52,29 +61,63 @@ internal class ProjectStore(private val context: Context) {
         val palette: List<Int> = bitmap?.let(::photoPalette).orEmpty()
     }
 
+    /** Non-mutating readback; Restore uses the nullable pointer contract instead. */
     fun selectedId(): Future<String> = io.submit(Callable { storage.selectedId() })
     fun listIds(): Future<List<String>> = io.submit(Callable { storage.listIds() })
 
-    /** Flush prior owner's pending writes before switching. The selection file is only a UI pointer. */
-    fun open(id: String, previous: String? = null, remember: Boolean = false,
-        createOnly: Boolean = false): Future<OpenProject> = io.submit(Callable {
+    /** Flush pending work on the serialized lane, but never create on a Library open. */
+    fun open(request: ProjectOpenRequest, previous: String? = null, remember: Boolean = false): Future<OpenProject> = io.submit(Callable {
         previous?.let { saves.drain(it).getOrThrow() }
-        saves.drain(id).getOrThrow()
-        val loaded = storage.load(id)
-        if (createOnly && loaded != ProjectStorage.Loaded.Missing) throw IOException("Project already exists")
-        val document = when (loaded) {
-            is ProjectStorage.Loaded.Found -> loaded.value
-            ProjectStorage.Loaded.Missing -> ProjectDocument.empty(id).also(storage::save)
-            is ProjectStorage.Loaded.Unsupported -> throw ProjectStorage.FutureSchema(loaded.version)
-            is ProjectStorage.Loaded.Corrupt -> throw IOException(loaded.reason)
+        val plan = if (request == ProjectOpenRequest.Restore) {
+            val selected = try { storage.selectedIdOrNull() } catch (_: IOException) {
+                throw ProjectOpenException(ProjectOpenProblem.SELECTION_UNREADABLE)
+            }
+            if (selected != null) ProjectOpenRequest.Existing(selected) else {
+                when (storage.listIds()) {
+                    emptyList<String>() -> ProjectOpenRequest.Create("default")
+                    // Recover a first-launch interruption between writing the only
+                    // default and remembering it, without writing it again.
+                    listOf("default") -> ProjectOpenRequest.Existing("default")
+                    else -> throw ProjectOpenException(ProjectOpenProblem.CHOOSE_PROJECT)
+                }
+            }
+        } else request
+        val opened = when (plan) {
+            is ProjectOpenRequest.Existing -> {
+                // Check first so opening a stale row cannot drain an old target write
+                // into a newly created project directory.
+                requireExisting(plan.id)
+                saves.drain(plan.id).getOrThrow()
+                requireExisting(plan.id)
+            }
+            is ProjectOpenRequest.Create -> create(plan.id)
+            is ProjectOpenRequest.DebugFixture -> {
+                if (storage.load(plan.id) == ProjectStorage.Loaded.Missing) create(plan.id)
+                else { saves.drain(plan.id).getOrThrow(); requireExisting(plan.id) }
+            }
+            ProjectOpenRequest.Restore -> error("Restore must resolve to a concrete request")
         }
-        if (remember) storage.rememberSelection(id)
+        val document = opened.value
+        if (remember && plan !is ProjectOpenRequest.DebugFixture) storage.rememberSelection(document.projectId)
         val bitmap = document.screenMedia?.let { media ->
             try { decodeVerified(media) } catch (_: Exception) { null }
         }
-        OpenProject(document, (loaded as? ProjectStorage.Loaded.Found)?.recovered == true,
-            bitmap, document.screenMedia != null && bitmap == null)
+        OpenProject(document,opened.recovered,bitmap,document.screenMedia != null && bitmap == null)
     })
+
+    private fun requireExisting(id: String): ProjectStorage.Loaded.Found<ProjectDocument> = when (val loaded=storage.load(id)) {
+        is ProjectStorage.Loaded.Found -> loaded
+        ProjectStorage.Loaded.Missing -> throw ProjectOpenException(ProjectOpenProblem.MISSING)
+        is ProjectStorage.Loaded.Unsupported -> throw ProjectOpenException(ProjectOpenProblem.NEWER_SCHEMA)
+        is ProjectStorage.Loaded.Corrupt -> throw ProjectOpenException(ProjectOpenProblem.NO_READABLE_REVISION)
+    }
+
+    private fun create(id: String): ProjectStorage.Loaded.Found<ProjectDocument> {
+        if (storage.load(id) != ProjectStorage.Loaded.Missing) throw ProjectOpenException(ProjectOpenProblem.ALREADY_EXISTS)
+        val document = ProjectDocument.empty(id)
+        storage.createNew(document)
+        return ProjectStorage.Loaded.Found(document,false)
+    }
 
     /** Fork the exact supplied edit snapshot without writing the source or changing selection.
      * Only a full copy accesses the existing image blob; layout recovery works without it. */
@@ -109,7 +152,7 @@ internal class ProjectStore(private val context: Context) {
      */
     fun importPhoto(uri: Uri): Future<ImportedPhoto> {
         require(uri.scheme == "content")
-        return importPhotoStream { requireNotNull(context.contentResolver.openInputStream(uri)) }
+        return importPhotoStream { requireNotNull(openImage(uri)) }
     }
 
     internal fun importPhotoStream(source: () -> java.io.InputStream): Future<ImportedPhoto> = io.submit(Callable {

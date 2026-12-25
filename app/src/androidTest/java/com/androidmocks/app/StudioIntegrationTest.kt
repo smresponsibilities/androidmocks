@@ -151,7 +151,9 @@ class StudioIntegrationTest {
                         activity.undo()
                         assertEquals(beforeLook.scene,requireNotNull(activity.activeDocument).scene)
                         activity.redo()
+                        activity.changeStillExport(StillExportRecipe(com.androidmocks.model.StillAspect.STORY,2048,StillFormat.JPEG,false))
                         saved = requireNotNull(activity.activeDocument)
+                        assertEquals(StillFormat.JPEG,saved.stillExport.format)
                         assertEquals(paper.scene,saved.scene)
                         assertEquals(beforeLook.screenMedia,saved.screenMedia)
                         assertEquals(1,requireNotNull(activity.studioViewport).engineOpenCount)
@@ -177,7 +179,10 @@ class StudioIntegrationTest {
                     }
                     scenario.recreate()
                     count=frame(scenario,0)
-                    scenario.onActivity { assertEquals(saved,it.activeDocument) }
+                    scenario.onActivity {
+                        assertEquals(saved,it.activeDocument)
+                        it.changeStillExport(StillExportRecipe())
+                    }
                     val restored=store.decodePhoto(requireNotNull(saved.screenMedia)).get(15,TimeUnit.SECONDS)
                     try {
                         assertEquals(decoded.width,restored.width)

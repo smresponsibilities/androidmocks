@@ -21,20 +21,33 @@ internal fun checkProjectJson(root: File) {
         assertEquals(snapshot,ProjectJson.decode(bytes))
         // Schema 1 is the certified S2 format; migrate the missing finish to the original material.
         val legacy=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",1)
+        legacy.remove("stillExport")
         legacy.remove("savedPoses")
         legacy.remove("finish")
         legacy.remove("customBackgroundRgb")
         legacy.remove("glare")
         val v2=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",2)
+        v2.remove("stillExport")
         v2.remove("savedPoses")
         v2.remove("customBackgroundRgb")
         v2.remove("glare")
         val v3=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",3)
+        v3.remove("stillExport")
         v3.remove("savedPoses")
         v3.remove("glare")
         val v4=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",4)
+        v4.remove("stillExport")
         v4.remove("savedPoses")
         assertEquals(snapshot,ProjectJson.decode(v4.toString().toByteArray()))
+        val v5=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",5)
+        v5.remove("stillExport")
+        assertEquals(snapshot,ProjectJson.decode(v5.toString().toByteArray()))
+        val recipe = StillExportRecipe(StillAspect.STORY,2048,StillFormat.JPEG,false)
+        val withRecipe = snapshot.edit(stillExport=recipe)
+        assertEquals(withRecipe,ProjectJson.decode(ProjectJson.encode(withRecipe)))
+        val fork = withRecipe.fork("fresh-layout",false)
+        assertEquals(recipe,ProjectJson.decode(ProjectJson.encode(fork)).stillExport)
+        assertTrue(fork.mediaHashes.isEmpty())
         val named=snapshot.edit(scene=snapshot.scene.copy(poses=PoseShelf.Empty.save("Studio hero",rig)))
         assertEquals(named,ProjectJson.decode(ProjectJson.encode(named)))
         assertEquals(snapshot,ProjectJson.decode(v3.toString().toByteArray()))
@@ -55,6 +68,14 @@ internal fun checkProjectJson(root: File) {
         reject { it.put("finish","UNKNOWN") }
         reject { it.remove("finish") }
         reject { it.remove("glare") }
+        reject { it.remove("stillExport") }
+        reject { it.put("stillExport",JSONObject.NULL) }
+        reject { it.getJSONObject("stillExport").put("longEdge",1200) }
+        reject { it.getJSONObject("stillExport").put("longEdge","1440") }
+        reject { it.getJSONObject("stillExport").put("aspect","unrecognized") }
+        reject { it.getJSONObject("stillExport").put("transparent","false") }
+        reject { it.getJSONObject("stillExport").put("format","JPEG") } // default transparency is true
+        reject { it.getJSONObject("stillExport").put("destination","content://untrusted") }
         reject { it.remove("savedPoses") }
         reject { it.put("savedPoses", JSONObject.NULL) }
         fun corruptPose(edit:(JSONObject)->Unit) {
@@ -76,11 +97,12 @@ internal fun checkProjectJson(root: File) {
         reject { it.getJSONArray("rig").put(8,0) }
         val future=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",99)
         assertEquals(99,(runCatching { ProjectJson.decode(future.toString().toByteArray()) }.exceptionOrNull() as ProjectStorage.FutureSchema).version)
-        storage.save(snapshot)
-        storage.save(snapshot.edit(screenFit="CONTAIN"))
+        storage.save(withRecipe)
+        storage.save(withRecipe.edit(screenFit="CONTAIN",stillExport=StillExportRecipe()))
         File(root,"projects/project-1/project.json").writeText("{broken")
         val recovered=storage.load("project-1") as ProjectStorage.Loaded.Found
-        assertEquals(snapshot,recovered.value)
+        assertEquals(withRecipe,recovered.value)
+        assertEquals(recipe,recovered.value.stillExport)
         assertTrue(recovered.recovered)
         assertTrue(storage.collect(graceMs=0).blocked)
     }

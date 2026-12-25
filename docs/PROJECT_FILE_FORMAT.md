@@ -1,6 +1,22 @@
 # Project file format
 
-Room indexes project ID/title/modified time and export history; canonical scene JSON plus managed asset files support versioning. Proposed portable `.androidmocks` ZIP contains `project.json`, `media/`, optional `models/`, and `manifest.json` with SHA-256 and rights metadata. Export portable package is explicit and warns it contains original user media.
+## Implemented local Studio schema 6
+
+Each project now remembers the selected still aspect, resolution, PNG/JPEG and
+transparency as its `stillExport` recipe. Reopening or copying a project
+restores those values. Gallery, Files and Sharesheet destinations are not saved,
+and restoring a project never starts an export. JPEG recipes are always opaque.
+
+Schemas 1–5 open with the previous defaults (Match Preview, 1440, transparent
+PNG). A later edit can write schema 6; the previous valid manifest remains the
+backup. Older builds refuse unsupported newer manifests instead of silently
+dropping settings. Unknown recipe keys, opacity/format conflicts and any other
+resolution are rejected without a partial write.
+
+## Portable project proposal
+
+Room could index project ID/title/modified time and export history; canonical
+scene JSON plus managed asset files would support versioning. Proposed portable `.androidmocks` ZIP contains `project.json`, `media/`, optional `models/`, and `manifest.json` with SHA-256 and rights metadata. Export portable package is explicit and warns it contains original user media.
 
 ## Schema v1 proposal
 

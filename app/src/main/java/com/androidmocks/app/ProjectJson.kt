@@ -7,11 +7,11 @@ import org.json.JSONTokener
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-/** Strict schema v1–v5. Android's built-in JSON reader; no external dependencies.
+/** Strict schema v1–v6. Android's built-in JSON reader; no external dependencies.
  * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
  */
 internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
-    const val VERSION = 5
+    const val VERSION = 6
     override fun id(value: ProjectDocument) = value.projectId
     override fun revision(value: ProjectDocument) = value.revision
     override fun media(value: ProjectDocument) = value.mediaHashes
@@ -22,6 +22,9 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
     }
     override fun encode(value: ProjectDocument): ByteArray {
         val s = value.scene
+        val recipe = value.stillExport
+        val output = JSONObject().put("aspect",recipe.aspect.name).put("longEdge",recipe.longEdge)
+            .put("format",recipe.format.name).put("transparent",recipe.transparent)
         val media = value.screenMedia?.let {
             JSONObject().put("sha256",it.sha256).put("mimeType",it.mimeType)
                 .put("width",it.width).put("height",it.height).put("byteSize",it.byteSize)
@@ -37,6 +40,7 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             .put("lighting",s.lighting.name).put("contactShadows",s.contactShadows).put("focus",s.focus.name)
             .put("motion",s.motion?.let { doubles(it.encode()) } ?: JSONObject.NULL)
             .put("finish",s.finish.name).put("motionIndex",value.motionIndex).put("screenMedia",media).put("screenFit",value.screenFit)
+            .put("stillExport",output)
             .toString().toByteArray(Charsets.UTF_8)
     }
     private fun keys(obj: JSONObject, vararg expected: String) {
@@ -87,7 +91,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             2 -> fields + "finish"
             3 -> fields + arrayOf("finish","customBackgroundRgb")
             4 -> fields + arrayOf("finish","customBackgroundRgb","glare")
-            else -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses")
+            5 -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses")
+            else -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport")
         }))
         val r = readRig(o)
         val timeline = if (o.isNull("motion")) null else MotionTimeline.decode(array(o,"motion",1+MotionTimeline.MAX_KEYFRAMES*15))
@@ -106,7 +111,13 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             ProjectMedia(string(mo,"sha256"),string(mo,"mimeType"),integer(mo,"width",1,2048).toInt(),
                 integer(mo,"height",1,2048).toInt(),integer(mo,"byteSize",1,50L*1024*1024))
         }
+        val recipe = if (version<6) StillExportRecipe() else {
+            val ro = o.get("stillExport") as? JSONObject ?: error("Expected still export object")
+            keys(ro,"aspect","longEdge","format","transparent")
+            StillExportRecipe(StillAspect.valueOf(string(ro,"aspect")),integer(ro,"longEdge",1080,2048).toInt(),
+                StillFormat.valueOf(string(ro,"format")),ro.get("transparent") as? Boolean ?: error("Expected transparency boolean"))
+        }
         return ProjectDocument(string(o,"projectId"),integer(o,"revision",0,Long.MAX_VALUE-1),s,m,
-            string(o,"screenFit"),integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt())
+            string(o,"screenFit"),integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt(),recipe)
     }
 }

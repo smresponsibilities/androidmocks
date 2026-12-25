@@ -17,7 +17,7 @@ internal data class ProjectMedia(val sha256: String, val mimeType: String,
 /** Studio v1 project contract. Render and export jobs use immutable snapshots. */
 internal data class ProjectDocument(val projectId: String, val revision: Long,
     val scene: Scene, val screenMedia: ProjectMedia?, val screenFit: String,
-    val motionIndex: Int = 0) {
+    val motionIndex: Int = 0, val stillExport: StillExportRecipe = StillExportRecipe()) {
     init {
         require(projectId.matches(Regex("[A-Za-z0-9_-]{1,64}")))
         require(revision in 0..Long.MAX_VALUE-1)
@@ -32,8 +32,9 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
     val mediaHashes: Set<String> get() = setOfNotNull(screenMedia?.sha256)
 
     fun edit(scene: Scene = this.scene, screenMedia: ProjectMedia? = this.screenMedia,
-        screenFit: String = this.screenFit, motionIndex: Int = this.motionIndex): ProjectDocument {
-        val next = copy(scene = scene, screenMedia = screenMedia, screenFit = screenFit, motionIndex = motionIndex)
+        screenFit: String = this.screenFit, motionIndex: Int = this.motionIndex,
+        stillExport: StillExportRecipe = this.stillExport): ProjectDocument {
+        val next = copy(scene=scene,screenMedia=screenMedia,screenFit=screenFit,motionIndex=motionIndex,stillExport=stillExport)
         return if (next == this) this else next.copy(revision = Math.addExact(revision, 1))
     }
 

@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
     private var importing by mutableStateOf(false)
     private var photoError by mutableStateOf(false)
     private var screenFit by mutableStateOf(ScreenFit.CONTAIN)
+    private var stillExport by mutableStateOf(StillExportRecipe())
     private var recordingTarget: String? = null
     private val recording by lazy {
         RecordingFrameController(applicationContext,projectStore) { id,photo ->
@@ -156,9 +157,16 @@ class MainActivity : ComponentActivity() {
         val current = document ?: return
         if (editor.activeGestureId != null || projectLoading) return
         val next = current.edit(scene=editor.scene,screenFit=screenFit.name,
-            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0))
+            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0),stillExport=stillExport)
         if (next != current) { document = next; enqueueProject(next,immediate=immediate) }
         else if (immediate) enqueueProject(current,immediate=true)
+    }
+
+    internal fun changeStillExport(value: StillExportRecipe) {
+        if (document==null || projectLoading || exportingOrImporting() ||
+            editor.activeGestureId!=null || stillExport==value) return
+        stillExport=value
+        saveEditor()
     }
 
     private fun openProject(target: String = projectId, createOnly: Boolean = false) {
@@ -189,6 +197,7 @@ class MainActivity : ComponentActivity() {
                 motionIndex = value.motionIndex
                 motionPreviewUs = null
                 screenFit = ScreenFit.valueOf(value.screenFit)
+                stillExport = value.stillExport
                 hasPhoto = value.screenMedia != null
                 photoPalette = result.palette
                 missingMedia = result.missingMedia
@@ -244,7 +253,7 @@ class MainActivity : ComponentActivity() {
         val includeImage = projectCreation == ProjectCreation.WITH_IMAGE
         if (includeImage && (missingMedia || current.screenMedia == null)) return
         val source = current.copy(scene=editor.scene,screenFit=screenFit.name,
-            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0))
+            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0),stillExport=stillExport)
         projectsLoading = true
         projectActionFailed = false
         projectCopySaved = null
@@ -489,7 +498,7 @@ class MainActivity : ComponentActivity() {
                     ::selectGlare,canEditScenePreset(),::selectLookPreset),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose),
-                OutputTools(exportBusy,exportMessage,::exportStill),
+                OutputTools(exportBusy,exportMessage,stillExport,::changeStillExport,::exportStill),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } }
     }
 
@@ -791,8 +800,8 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit,val insertPose:()->Unit)
-private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,
-    val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
+private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
+    val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
@@ -800,12 +809,11 @@ private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecover
 private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewport,device:DeviceTools,
     pose:PoseTools,look:LookTools,motion:MotionTools,output:OutputTools,project:ProjectTools) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var transparent by rememberSaveable { mutableStateOf(true) }
-    var formatName by rememberSaveable { mutableStateOf(StillFormat.PNG.name) }
-    val format = StillFormat.valueOf(formatName)
-    var aspectName by rememberSaveable { mutableStateOf(StillAspect.MATCH.name) }
-    val aspect = StillAspect.valueOf(aspectName)
-    var longEdge by rememberSaveable { mutableIntStateOf(1440) }
+    val recipe = output.recipe
+    val transparent = recipe.transparent
+    val format = recipe.format
+    val aspect = recipe.aspect
+    val longEdge = recipe.longEdge
     var showExport by rememberSaveable { mutableStateOf(false) }
     StudioChrome(tab, { tab=it }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,{showExport=true},viewport,longEdge,
@@ -899,9 +907,11 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         val labels = listOf(R.string.studio_charcoal, R.string.studio_ivory, R.string.studio_blue,
                             R.string.studio_black,R.string.studio_sage,R.string.studio_sand,
                             R.string.gradient_slate,R.string.gradient_amber,R.string.gradient_mint)
-                        BackdropCards(state.scene.background,transparent,labels,{transparent=true; formatName=StillFormat.PNG.name},{transparent=false; look.chooseBackground(it)},state.scene.customBackgroundRgb)
+                        BackdropCards(state.scene.background,transparent,labels,
+                            {output.changeRecipe(recipe.chooseTransparency())},
+                            {output.changeRecipe(recipe.copy(transparent=false)); look.chooseBackground(it)},state.scene.customBackgroundRgb)
                         PaletteCards(look.palette,state.scene.customBackgroundRgb,transparent,!device.importing && !output.exportBusy) {
-                            transparent=false; look.choosePalette(it)
+                            output.changeRecipe(recipe.copy(transparent=false)); look.choosePalette(it)
                         }
                     }
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
@@ -910,8 +920,9 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
             }
     }
     if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,
-        {aspectName=it.name},{longEdge=it},{transparent=it},
-        {selected -> formatName=selected.name; if(selected==StillFormat.JPEG) transparent=false },
+        {output.changeRecipe(recipe.copy(aspect=it))},{output.changeRecipe(recipe.copy(longEdge=it))},
+        {output.changeRecipe(recipe.copy(transparent=format.allowsTransparency(it)))},
+        {output.changeRecipe(recipe.chooseFormat(it))},
         {showExport=false},
         {destination -> output.exportStill(transparent,destination,aspect,longEdge,format)})
 }

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.androidmocks.model.MotionEase
 import com.androidmocks.model.MotionKeyframe
 import com.androidmocks.model.MotionSeconds
+import com.androidmocks.model.MotionStoryboard
 import com.androidmocks.model.MotionTimeline
 import com.androidmocks.model.StudioMotionPreset
 import com.androidmocks.model.TimelineLayout
@@ -36,7 +37,8 @@ import com.androidmocks.model.TimelineLayout
 internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boolean, index: Int,
     error: Boolean, enabled: Boolean, add: () -> Unit, select: (Int) -> Unit, replace: () -> Unit,
     remove: () -> Unit, update: (Long,Long,MotionEase) -> Unit, preset: (StudioMotionPreset) -> Unit,
-    scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit) {
+    scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit,
+    organize:(MotionStoryboard.Command)->Unit,organizeReady:Boolean) {
     val keys = timeline?.keyframes.orEmpty()
     val selected = keys.getOrNull(index)
     val duration = timeline?.durationUs ?: 0L
@@ -85,6 +87,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         }
     }
     if (selected!=null && timeline!=null) {
+        PoseStoryboard(timeline,index,enabled && organizeReady && !playing && time==null,organize)
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             TextButton(onClick=replace,enabled=enabled && time==null) { Text(stringResource(R.string.motion_replace)) }
             TextButton(onClick=remove,enabled=enabled) { Text(stringResource(R.string.motion_delete)) }
@@ -126,6 +129,39 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     }
     if (error) Text(stringResource(R.string.motion_error),color=MaterialTheme.colorScheme.error)
     Text(stringResource(R.string.motion_help),style=MaterialTheme.typography.bodySmall)
+}
+
+@Composable private fun PoseStoryboard(timeline: MotionTimeline,index: Int,enabled: Boolean,
+    act: (MotionStoryboard.Command)->Unit) {
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick={open=!open},modifier=Modifier.heightIn(min=48.dp)) {
+        Text(stringResource(if(open) R.string.motion_hide_storyboard else R.string.motion_show_storyboard))
+    }
+    if (!open) return
+    val start = remember(timeline,index) { TimelineLayout.starts(timeline)[index] }
+    val available = remember(timeline,index) {
+        MotionStoryboard.Command.entries.filter { MotionStoryboard.edit(timeline,index,it)!=null }.toSet()
+    }
+    Text(stringResource(R.string.motion_storyboard_position,index+1,timeline.keyframes.size,MotionSeconds.format(start)),
+        style=MaterialTheme.typography.titleSmall)
+    Text(stringResource(if(enabled) R.string.motion_storyboard_help else R.string.motion_storyboard_unavailable),
+        style=MaterialTheme.typography.bodySmall)
+    val commands = listOf(
+        MotionStoryboard.Command.MOVE_EARLIER to R.string.motion_move_earlier,
+        MotionStoryboard.Command.MOVE_LATER to R.string.motion_move_later,
+        MotionStoryboard.Command.DUPLICATE to R.string.motion_duplicate_pose,
+        MotionStoryboard.Command.REVERSE to R.string.motion_reverse_sequence,
+    )
+    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),
+        verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        commands.forEach { (command,label) ->
+            OutlinedButton(onClick={act(command)},enabled=enabled && command in available,
+                modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(label)) }
+        }
+    }
+    if (enabled && MotionStoryboard.Command.DUPLICATE !in available) {
+        Text(stringResource(R.string.motion_duplicate_limit),style=MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable private fun PreciseTiming(timeline: MotionTimeline,index: Int,key: MotionKeyframe,enabled: Boolean,

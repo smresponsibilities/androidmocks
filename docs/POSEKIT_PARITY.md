@@ -101,3 +101,22 @@ format are left unchanged. The insertion and camera change form one undo
 entry. Existing project files, privacy and still export stay unchanged.
 Native motion-to-MP4 remains disabled; these editing controls do not certify
 the Android encoder or renderer.
+
+## Motion storyboard — reorder, duplicate and reverse (B10)
+
+Open **Motion → Organize poses** to move the selected pose earlier or later without
+using a drag gesture. Its camera and hold move together; outgoing transition
+durations and curves stay in sequence order. This does not change total runtime.
+**Duplicate pose** adds an editable copy with a quarter-second hold before the
+same outgoing motion. The 128-pose and five-minute limits are enforced before any
+edit. **Reverse sequence** keeps each camera's hold and mirrors nonlinear motion
+using the [cubic easing control points](https://www.w3.org/TR/css-easing-1/#cubic-bezier-easing-functions).
+At an instantaneous cut the destination still wins at the exact timestamp in
+both directions. A cut is not converted into a transition.
+
+Each command is one scene undo and keeps the affected camera selected. The
+existing JSON format, privacy boundary, still export and integer frame clock
+are unchanged. Changes are only offered in edit mode, not during playback,
+scrubbing or export. The text buttons wrap at narrow widths and complement
+rather than replace the proportional timing track. Native motion-to-MP4 is
+still disabled; interpreting the timeline in the model is not encoder proof.

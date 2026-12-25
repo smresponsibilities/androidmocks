@@ -38,6 +38,16 @@
     <string name="motion_exact_transition">Transition in seconds</string>
     <string name="motion_exact_limit">Use seconds with up to six decimal places. Total motion can be up to five minutes.</string>
     <string name="motion_apply_timing">Apply timing</string>
+    <string name="motion_show_storyboard">Organize poses</string>
+    <string name="motion_hide_storyboard">Hide pose organizer</string>
+    <string name="motion_storyboard_position">Pose %1$d of %2$d · Start: %3$s s</string>
+    <string name="motion_storyboard_help">Holds move with their poses. When reordering, transitions keep their places. Duplicating adds a 0.25 s hold.</string>
+    <string name="motion_storyboard_unavailable">Return to edit or finish the current action to change pose order.</string>
+    <string name="motion_move_earlier">Move earlier</string>
+    <string name="motion_move_later">Move later</string>
+    <string name="motion_duplicate_pose">Duplicate pose</string>
+    <string name="motion_reverse_sequence">Reverse sequence</string>
+    <string name="motion_duplicate_limit">No room to duplicate: a sequence can hold up to 128 poses and last up to five minutes.</string>
     <string name="motion_pose">Pose %1$d</string>
     <string name="motion_hold">Hold</string>
     <string name="motion_transition">Transition to next pose</string>

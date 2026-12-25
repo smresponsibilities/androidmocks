@@ -236,7 +236,7 @@ class ImageQualityTest {
     fun importedTexturedDeviceRendersItsBaseColorTexture() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val store = com.androidmocks.studio.data.LocalDeviceStore(java.io.File(context.filesDir, "devices"))
-        val glb = com.androidmocks.studio.SyntheticDeviceAsset.glb()
+        val glb = com.androidmocks.studio.SyntheticDeviceAsset.texturedGlb()
         val imported = store.persist(
             com.androidmocks.studio.SyntheticDeviceAsset.manifestJson(glb),
             java.io.ByteArrayInputStream(glb),

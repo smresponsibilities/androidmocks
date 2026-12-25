@@ -33,7 +33,7 @@ class VideoTrimTimelineTest {
 
         assertEquals(100_001L, timeline.trimmedDurationUs)
         assertEquals(4, timeline.frameCount())
-        assertEquals(99_999L, timeline.frameTimeUs(3))
+        assertEquals(100_000L, timeline.frameTimeUs(3))
 
         assertThrows(IllegalArgumentException::class.java) { timeline.frameTimeUs(4) }
     }

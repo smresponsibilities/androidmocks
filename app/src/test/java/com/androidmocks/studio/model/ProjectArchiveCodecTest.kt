@@ -78,7 +78,7 @@ class ProjectArchiveCodecTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             ProjectArchiveCodec.decode(
-                zipOf(
+                rawZipOf(
                     PROJECT_ENTRY_NAME to projectBytes,
                     PROJECT_ENTRY_NAME to projectBytes,
                     MANIFEST_ENTRY_NAME to manifest.toByteArray(),
@@ -139,6 +139,69 @@ class ProjectArchiveCodecTest {
                 zip.closeEntry()
             }
         }
+        return output.toByteArray()
+    }
+
+    /**
+     * Handcrafted stored-entry ZIP. ZipOutputStream refuses duplicate names at write time, so the
+     * codec's duplicate-entry rejection must be fed a crafted archive with repeated local entries.
+     */
+    private fun rawZipOf(vararg entries: Pair<String, ByteArray>): ByteArray {
+        val output = ByteArrayOutputStream()
+        val centralDirectory = ByteArrayOutputStream()
+        var offset = 0
+        entries.forEach { (name, data) ->
+            val nameBytes = name.toByteArray(StandardCharsets.UTF_8)
+            val crc = java.util.zip.CRC32().apply { update(data) }.value.toInt()
+            val local = ByteBuffer.allocate(30 + nameBytes.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            local.putInt(0x04034b50)
+            local.putShort(20)
+            local.putShort(0)
+            local.putShort(0)
+            local.putShort(0)
+            local.putShort(0)
+            local.putInt(crc)
+            local.putInt(data.size)
+            local.putInt(data.size)
+            local.putShort(nameBytes.size)
+            local.putShort(0)
+            local.put(nameBytes)
+            val localBytes = local.array()
+            output.write(localBytes)
+            output.write(data)
+            val central = ByteBuffer.allocate(46 + nameBytes.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            central.putInt(0x02014b50)
+            central.putShort(20)
+            central.putShort(20)
+            central.putShort(0)
+            central.putShort(0)
+            central.putShort(0)
+            central.putShort(0)
+            central.putInt(crc)
+            central.putInt(data.size)
+            central.putInt(data.size)
+            central.putShort(nameBytes.size)
+            central.putShort(0)
+            central.putShort(0)
+            central.putShort(0)
+            central.putShort(0)
+            central.putInt(0)
+            central.putInt(offset)
+            central.put(nameBytes)
+            centralDirectory.write(central.array())
+            offset += localBytes.size + data.size
+        }
+        output.write(centralDirectory.toByteArray())
+        val end = ByteBuffer.allocate(22).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        end.putInt(0x06054b50)
+        end.putShort(0)
+        end.putShort(0)
+        end.putShort(entries.size.toShort())
+        end.putShort(entries.size.toShort())
+        end.putInt(centralDirectory.size())
+        end.putInt(offset)
+        end.putShort(0)
+        output.write(end.array())
         return output.toByteArray()
     }
 

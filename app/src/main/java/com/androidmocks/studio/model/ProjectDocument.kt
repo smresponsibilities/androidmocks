@@ -19,7 +19,9 @@ data class ProjectDocument(
     init {
         require(projectId.matches(UUID_PATTERN)) { "Project ID must be a UUID." }
         require(title.isNotBlank() && title.length <= MAX_TITLE_LENGTH) { "Project title is invalid." }
-        require(DeviceLibrary.find(deviceId) != null) { "Project device is unknown." }
+        // Built-in and imported device IDs share one bounded format; catalog membership is resolved
+        // when the scene loads, falling back to the default built-in device.
+        require(deviceId.matches(DEVICE_ID_PATTERN)) { "Project device ID is invalid." }
         require(camera.isValidForTimeline()) { "Project camera values are invalid." }
         require(playheadUs in 0L..CameraTimeline.MAX_DURATION_US) { "Project playhead is outside the timeline." }
         require(mediaSha256 == null || mediaSha256.matches(SHA256_PATTERN)) { "Project media hash is invalid." }
@@ -32,6 +34,7 @@ data class ProjectDocument(
         const val MAX_TITLE_LENGTH = 120
         private val UUID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
         private val SHA256_PATTERN = Regex("[0-9a-f]{64}")
+        private val DEVICE_ID_PATTERN = Regex("[A-Za-z0-9_-]{1,80}")
     }
 }
 

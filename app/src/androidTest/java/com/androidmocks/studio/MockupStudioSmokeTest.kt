@@ -55,6 +55,8 @@ class MockupStudioSmokeTest {
         composeRule.onNodeWithText("1:1").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("16:9").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("9:16").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Export project").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Import project").performScrollTo().assertIsDisplayed()
     }
 
     @Test

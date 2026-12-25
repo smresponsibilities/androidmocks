@@ -2,6 +2,7 @@ package com.androidmocks.studio.data
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.androidmocks.studio.model.ProjectArchiveCodec
 import com.androidmocks.studio.model.ProjectDocument
 import com.androidmocks.studio.model.ProjectDocumentCodec
 import com.androidmocks.studio.model.UnsupportedProjectVersionException
@@ -108,6 +109,54 @@ internal class LocalProjectStore(private val directory: File) {
             atomicWrite(backupFile, previousBytes)
         }
         atomicWrite(projectFile, serialized)
+    }
+
+    /** Reads the raw inputs for a portable archive; media must be present when the project references it. */
+    @Synchronized
+    fun archiveInputs(): ProjectArchiveCodec.Inputs {
+        if (!projectFile.isFile) throw IOException("There is no saved project to export yet.")
+        val json = projectFile.readText(Charsets.UTF_8)
+        val document = ProjectDocumentCodec.decode(json)
+        val hash = document.mediaSha256
+            ?: return ProjectArchiveCodec.Inputs(projectJson = json, mediaBytes = null)
+        val file = mediaFile(hash)
+        require(file.isFile && file.length() in 1..MAX_MEDIA_BYTES.toLong()) {
+            "Project screenshot is missing; reimport it before exporting the project."
+        }
+        return ProjectArchiveCodec.Inputs(projectJson = json, mediaBytes = file.readBytes())
+    }
+
+    /**
+     * Replaces the stored project with one imported from a validated archive. The archive media
+     * must match the document's SHA-256 reference. Returns the decoded document.
+     */
+    @Synchronized
+    fun importDocument(json: String, mediaBytes: ByteArray?): ProjectDocument {
+        val document = ProjectDocumentCodec.decode(json)
+        val hash = document.mediaSha256
+        if (hash != null) {
+            require(mediaBytes != null) { "Project screenshot is missing from the archive." }
+            require(mediaBytes.size in 1..MAX_MEDIA_BYTES) {
+                "Project screenshot exceeds the local storage limit."
+            }
+            require(sha256(mediaBytes) == hash) {
+                "Archive screenshot does not match the project's SHA-256 reference."
+            }
+            persistMediaBytes(mediaBytes, hash)
+        }
+        save(document)
+        return document
+    }
+
+    private fun persistMediaBytes(bytes: ByteArray, hash: String) {
+        require(hash.matches(Regex("[0-9a-f]{64}"))) { "Project media hash is invalid." }
+        if (!mediaDirectory.exists() && !mediaDirectory.mkdirs()) {
+            throw IOException("Could not create local project media storage.")
+        }
+        val target = mediaFile(hash)
+        val existingIsValid = target.isFile && target.length() == bytes.size.toLong() &&
+            runCatching { sha256(target.readBytes()) == hash }.getOrDefault(false)
+        if (!existingIsValid) atomicWrite(target, bytes)
     }
 
     private fun restore(document: ProjectDocument, priorMessage: String?): ProjectRestoreResult {

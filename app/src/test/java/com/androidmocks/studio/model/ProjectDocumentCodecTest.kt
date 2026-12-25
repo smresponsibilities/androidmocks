@@ -111,7 +111,12 @@ class ProjectDocumentCodecTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             ProjectDocumentCodec.decode(
-                valid.replace("\"deviceId\":\"built-in-soft-corner\"", "\"deviceId\":\"unknown-device\""),
+                valid.replace("\"deviceId\":\"built-in-soft-corner\"", "\"deviceId\":\"../escape\""),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectDocumentCodec.decode(
+                valid.replace("\"deviceId\":\"built-in-soft-corner\"", "\"deviceId\":\"\""),
             )
         }
         assertThrows(IllegalArgumentException::class.java) {
@@ -131,5 +136,15 @@ class ProjectDocumentCodecTest {
         assertThrows(IllegalArgumentException::class.java) {
             ProjectDocumentCodec.decode(valid.replace("\"playheadUs\":0", "\"playheadUs\":60000001"))
         }
+    }
+
+    @Test
+    fun roundTripsImportedDeviceIds() {
+        val document = ProjectDocument().copy(deviceId = "user-tall-phone")
+
+        val encoded = ProjectDocumentCodec.encode(document)
+
+        assertEquals(document, ProjectDocumentCodec.decode(encoded))
+        assertTrue(encoded.contains("\"deviceId\":\"user-tall-phone\""))
     }
 }

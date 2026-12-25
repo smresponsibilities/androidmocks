@@ -1,0 +1,153 @@
+package com.androidmocks.studio.model
+
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProjectArchiveCodecTest {
+    @Test
+    fun roundTripsProjectJsonAndMedia() {
+        val projectJson = ProjectDocumentCodec.encode(ProjectDocument())
+        val media = ByteArray(1024) { (it % 251).toByte() }
+
+        val decoded = ProjectArchiveCodec.decode(ProjectArchiveCodec.encode(projectJson, media))
+
+        assertEquals(projectJson, decoded.projectJson)
+        assertTrue(decoded.mediaBytes!!.contentEquals(media))
+    }
+
+    @Test
+    fun roundTripsProjectWithoutMedia() {
+        val projectJson = ProjectDocumentCodec.encode(ProjectDocument())
+
+        val decoded = ProjectArchiveCodec.decode(ProjectArchiveCodec.encode(projectJson, null))
+
+        assertEquals(projectJson, decoded.projectJson)
+        assertNull(decoded.mediaBytes)
+    }
+
+    @Test
+    fun rejectsBytesThatAreNotAnArchive() {
+        assertThrows(Exception::class.java) {
+            ProjectArchiveCodec.decode(ByteArray(64) { it.toByte() })
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectArchiveCodec.decode(ByteArray(0))
+        }
+    }
+
+    @Test
+    fun rejectsAnArchiveWithoutManifestOrProject() {
+        val projectJson = ProjectDocumentCodec.encode(ProjectDocument())
+        val manifest = manifestJson(listOf(entry(PROJECT_ENTRY_NAME, projectJson.toByteArray())))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectArchiveCodec.decode(zipOf(manifest to MANIFEST_ENTRY_NAME))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectArchiveCodec.decode(zipOf(PROJECT_ENTRY_NAME to projectJson.toByteArray()))
+        }
+    }
+
+    @Test
+    fun rejectsUndeclaredUnsafeOrDuplicateEntries() {
+        val projectJson = ProjectDocumentCodec.encode(ProjectDocument())
+        val projectBytes = projectJson.toByteArray(StandardCharsets.UTF_8)
+        val manifest = manifestJson(listOf(entry(PROJECT_ENTRY_NAME, projectBytes)))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectArchiveCodec.decode(
+                zipOf(
+                    PROJECT_ENTRY_NAME to projectBytes,
+                    MANIFEST_ENTRY_NAME to manifest.toByteArray(),
+                    "extra.txt" to "x".toByteArray(),
+                ),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectArchiveCodec.decode(
+                zipOf("../evil.json" to projectBytes, MANIFEST_ENTRY_NAME to manifest.toByteArray()),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectArchiveCodec.decode(
+                zipOf(
+                    PROJECT_ENTRY_NAME to projectBytes,
+                    PROJECT_ENTRY_NAME to projectBytes,
+                    MANIFEST_ENTRY_NAME to manifest.toByteArray(),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun rejectsEntriesThatDoNotMatchTheirManifest() {
+        val projectJson = ProjectDocumentCodec.encode(ProjectDocument())
+        val tampered = projectJson.replace("\"title\":", "\"title\": \"x\",\"unused\":").toByteArray(StandardCharsets.UTF_8)
+        val manifest = manifestJson(listOf(entry(PROJECT_ENTRY_NAME, projectJson.toByteArray(StandardCharsets.UTF_8))))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectArchiveCodec.decode(zipOf(PROJECT_ENTRY_NAME to tampered, MANIFEST_ENTRY_NAME to manifest.toByteArray()))
+        }
+    }
+
+    @Test
+    fun rejectsOversizedProjectEntries() {
+        val oversized = ByteArray(ProjectArchiveCodec.MAX_PROJECT_BYTES + 1) { 0x20 }
+        val manifest = manifestJson(listOf(entry(PROJECT_ENTRY_NAME, oversized)))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectArchiveCodec.decode(zipOf(PROJECT_ENTRY_NAME to oversized, MANIFEST_ENTRY_NAME to manifest.toByteArray()))
+        }
+    }
+
+    @Test
+    fun rejectsUnsupportedManifestSchemaVersions() {
+        val projectJson = ProjectDocumentCodec.encode(ProjectDocument())
+        val manifest = manifestJson(listOf(entry(PROJECT_ENTRY_NAME, projectJson.toByteArray())))
+            .replace("\"schemaVersion\":1", "\"schemaVersion\":2")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectArchiveCodec.decode(zipOf(PROJECT_ENTRY_NAME to projectJson.toByteArray(), MANIFEST_ENTRY_NAME to manifest.toByteArray()))
+        }
+    }
+
+    private fun entry(path: String, bytes: ByteArray): Pair<String, ByteArray> = path to bytes
+
+    private fun manifestJson(entries: List<Pair<String, ByteArray>>): String = buildString {
+        append("{\"schemaVersion\":1,\"entries\":[")
+        entries.forEachIndexed { index, (path, bytes) ->
+            if (index > 0) append(',')
+            append("{\"path\":\"$path\",\"sha256\":\"${sha256(bytes)}\",\"size\":${bytes.size}}")
+        }
+        append("]}")
+    }
+
+    private fun zipOf(vararg entries: Pair<String, ByteArray>): ByteArray {
+        val output = ByteArrayOutputStream()
+        ZipOutputStream(output).use { zip ->
+            entries.forEach { (name, bytes) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        return output.toByteArray()
+    }
+
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
+        .digest(bytes)
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
+
+    private companion object {
+        const val PROJECT_ENTRY_NAME = ProjectArchiveCodec.PROJECT_ENTRY
+        const val MANIFEST_ENTRY_NAME = ProjectArchiveCodec.MANIFEST_ENTRY
+    }
+}

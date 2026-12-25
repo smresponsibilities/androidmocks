@@ -1,5 +1,6 @@
 package com.androidmocks.studio.device
 
+import com.androidmocks.studio.util.StrictJsonParser
 import java.io.IOException
 import java.io.InputStream
 import java.math.BigDecimal
@@ -72,7 +73,7 @@ object GlbDeviceValidator {
 
     fun parseManifest(json: String): DeviceAssetManifest {
         require(json.length in 1..MAX_MANIFEST_JSON_CHARS) { "Device manifest is empty or exceeds the 64 KiB text limit." }
-        val root = GlbJsonParser(json).parse().asObject("device manifest")
+        val root = parseGlbJson(json).asObject("device manifest")
         require(root.requiredInt("schemaVersion") == 1) { "Unsupported device manifest schema version." }
         val dimensions = root.requiredObject("dimensionsMeters")
         val manifest = DeviceAssetManifest(
@@ -98,7 +99,7 @@ object GlbDeviceValidator {
 
         val container = readContainer(bytes, size)
         val jsonText = decodeJson(bytes, container.jsonOffset, container.jsonLength)
-        val root = GlbJsonParser(jsonText).parse().asObject("GLB JSON")
+        val root = parseGlbJson(jsonText).asObject("GLB JSON")
         validateNoExternalUrisOrExtensions(root)
         listOf("animations", "skins").forEach { field ->
             require(root.optionalArray(field).orEmpty().isEmpty()) { "Animated and skinned device GLBs are not supported." }
@@ -881,147 +882,8 @@ object GlbDeviceValidator {
         }
     }
 
-    private class GlbJsonParser(private val input: String) {
-        private var index = 0
-        private var values = 0
-
-        fun parse(): Any? {
-            val value = parseValue(0)
-            skipWhitespace()
-            require(index == input.length) { "Unexpected content after GLB JSON." }
-            return value
-        }
-
-        private fun parseValue(depth: Int): Any? {
-            require(depth <= GlbDeviceValidator.MAX_JSON_DEPTH) { "GLB JSON is nested too deeply." }
-            require(++values <= GlbDeviceValidator.MAX_JSON_VALUES) { "GLB JSON contains too many values." }
-            skipWhitespace()
-            require(index < input.length) { "Unexpected end of GLB JSON." }
-            return when (input[index]) {
-                '{' -> parseObject(depth + 1)
-                '[' -> parseArray(depth + 1)
-                '"' -> parseString()
-                't' -> literal("true", true)
-                'f' -> literal("false", false)
-                'n' -> literal("null", null)
-                '-', in '0'..'9' -> parseNumber()
-                else -> throw IllegalArgumentException("Invalid GLB JSON value at character $index.")
-            }
-        }
-
-        private fun parseObject(depth: Int): Map<String, Any?> {
-            index++
-            skipWhitespace()
-            val result = linkedMapOf<String, Any?>()
-            if (take('}')) return result
-            while (true) {
-                skipWhitespace()
-                require(index < input.length && input[index] == '"') { "GLB JSON object keys must be strings." }
-                val key = parseString()
-                require(key !in result) { "Duplicate GLB JSON field '$key'." }
-                skipWhitespace()
-                require(take(':')) { "Expected ':' in GLB JSON object." }
-                result[key] = parseValue(depth)
-                skipWhitespace()
-                if (take('}')) return result
-                require(take(',')) { "Expected ',' in GLB JSON object." }
-            }
-        }
-
-        private fun parseArray(depth: Int): List<Any?> {
-            index++
-            skipWhitespace()
-            val result = mutableListOf<Any?>()
-            if (take(']')) return result
-            while (true) {
-                result += parseValue(depth)
-                skipWhitespace()
-                if (take(']')) return result
-                require(take(',')) { "Expected ',' in GLB JSON array." }
-            }
-        }
-
-        private fun parseString(): String {
-            require(take('"')) { "Expected a quoted GLB JSON string." }
-            val result = StringBuilder()
-            while (index < input.length) {
-                val char = input[index++]
-                when {
-                    char == '"' -> {
-                        require(result.length <= GlbDeviceValidator.MAX_JSON_STRING_CHARS) { "GLB JSON string is too long." }
-                        return result.toString()
-                    }
-                    char == '\\' -> {
-                        require(index < input.length) { "Incomplete GLB JSON escape." }
-                        when (val escaped = input[index++]) {
-                            '"', '\\', '/' -> result.append(escaped)
-                            'b' -> result.append('\b')
-                            'f' -> result.append('\u000C')
-                            'n' -> result.append('\n')
-                            'r' -> result.append('\r')
-                            't' -> result.append('\t')
-                            'u' -> {
-                                require(index + 4 <= input.length) { "Incomplete Unicode escape in GLB JSON." }
-                                val code = input.substring(index, index + 4).toIntOrNull(16)
-                                    ?: throw IllegalArgumentException("Invalid Unicode escape in GLB JSON.")
-                                result.append(code.toChar())
-                                index += 4
-                            }
-                            else -> throw IllegalArgumentException("Invalid escape in GLB JSON.")
-                        }
-                    }
-                    char.code < 0x20 -> throw IllegalArgumentException("Control character in GLB JSON string.")
-                    else -> result.append(char)
-                }
-                require(result.length <= GlbDeviceValidator.MAX_JSON_STRING_CHARS) { "GLB JSON string is too long." }
-            }
-            throw IllegalArgumentException("Unterminated GLB JSON string.")
-        }
-
-        private fun parseNumber(): BigDecimal {
-            val start = index
-            if (input[index] == '-') index++
-            require(index < input.length) { "Invalid GLB JSON number." }
-            if (input[index] == '0') {
-                index++
-            } else {
-                require(input[index] in '1'..'9') { "Invalid GLB JSON number." }
-                while (index < input.length && input[index] in '0'..'9') index++
-            }
-            if (index < input.length && input[index] == '.') {
-                index++
-                val fractionStart = index
-                while (index < input.length && input[index] in '0'..'9') index++
-                require(index > fractionStart) { "Invalid GLB JSON fraction." }
-            }
-            if (index < input.length && input[index] in "eE") {
-                index++
-                if (index < input.length && input[index] in "+-") index++
-                val exponentStart = index
-                while (index < input.length && input[index] in '0'..'9') index++
-                require(index > exponentStart) { "Invalid GLB JSON exponent." }
-            }
-            require(index - start <= 128) { "GLB JSON number is too long." }
-            return input.substring(start, index).toBigDecimalOrNull()
-                ?: throw IllegalArgumentException("Invalid GLB JSON number.")
-        }
-
-        private fun <T> literal(text: String, value: T): T {
-            require(input.startsWith(text, index)) { "Invalid GLB JSON literal." }
-            index += text.length
-            return value
-        }
-
-        private fun take(char: Char): Boolean {
-            if (index >= input.length || input[index] != char) return false
-            index++
-            return true
-        }
-
-        private fun skipWhitespace() {
-            while (index < input.length && input[index] in " \n\r\t") index++
-        }
-    }
+    private fun parseGlbJson(json: String): Any? =
+        StrictJsonParser(json, "GLB JSON", MAX_JSON_DEPTH, MAX_JSON_VALUES, MAX_JSON_STRING_CHARS).parse()
 
     @Suppress("UNCHECKED_CAST")
     private fun Any?.asObject(label: String): Map<String, Any?> =

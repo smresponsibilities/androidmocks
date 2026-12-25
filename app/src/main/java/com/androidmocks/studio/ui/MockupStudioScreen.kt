@@ -75,6 +75,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.androidmocks.studio.data.LocalDeviceStore
 import com.androidmocks.studio.data.LocalProjectStore
+import com.androidmocks.studio.data.ProjectRestoreResult
 import com.androidmocks.studio.device.DeviceDefinition
 import com.androidmocks.studio.device.DeviceLibrary
 import com.androidmocks.studio.device.ImportedDeviceCatalog
@@ -85,6 +86,7 @@ import com.androidmocks.studio.model.CameraPosePreset
 import com.androidmocks.studio.model.CameraState
 import com.androidmocks.studio.model.CameraTimeline
 import com.androidmocks.studio.model.ExportFrame
+import com.androidmocks.studio.model.ProjectArchiveCodec
 import com.androidmocks.studio.model.ProjectDocument
 import com.androidmocks.studio.model.StudioSettings
 import com.androidmocks.studio.motion.RotationVectorMotionController
@@ -147,6 +149,9 @@ fun MockupStudioScreen(
     var sceneView by remember { mutableStateOf<MockupGLSurfaceView?>(null) }
     var importing by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var exportingProject by remember { mutableStateOf(false) }
+    var importingProject by remember { mutableStateOf(false) }
+    var pendingProjectImport by remember { mutableStateOf<Uri?>(null) }
     var activePanel by remember { mutableStateOf<StudioPanel?>(null) }
     val panelScroll = rememberScrollState()
 
@@ -348,6 +353,20 @@ fun MockupStudioScreen(
         }
     }
 
+    fun applyRestored(restored: ProjectRestoreResult) {
+        project = restored.document
+        projectReadOnly = restored.readOnly
+        projectNotice = restored.statusMessage
+        val restoredScreenshot = restored.screenshot
+        if (restoredScreenshot != null) {
+            screenshot = restoredScreenshot
+            mediaAvailable = true
+        } else {
+            mediaAvailable = false
+        }
+        projectLoaded = true
+    }
+
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri: Uri? ->
         if (uri != null) {
             val frame = project.exportFrame
@@ -390,20 +409,62 @@ fun MockupStudioScreen(
     }
 
     LaunchedEffect(projectStore) {
-        val restored = withContext(Dispatchers.IO) { projectStore.load() }
+        applyRestored(withContext(Dispatchers.IO) { projectStore.load() })
         importedDevices = withContext(Dispatchers.IO) {
             runCatching { deviceStore.loadAll() }.getOrDefault(emptyList())
         }
-        project = restored.document
-        projectReadOnly = restored.readOnly
-        projectNotice = restored.statusMessage
-        if (restored.screenshot != null) {
-            screenshot = restored.screenshot
-            mediaAvailable = true
-        } else {
-            mediaAvailable = false
+    }
+
+    fun importProjectArchive(uri: Uri) {
+        scope.launch {
+            importingProject = true
+            try {
+                val decoded = withContext(Dispatchers.IO) {
+                    ProjectArchiveCodec.decode(readBoundedArchiveBytes(context, uri))
+                }
+                withContext(Dispatchers.IO) {
+                    projectStore.importDocument(decoded.projectJson, decoded.mediaBytes)
+                }
+                applyRestored(withContext(Dispatchers.IO) { projectStore.load() })
+                projectNotice = "Project imported from the archive and saved on this device."
+                snackbarHostState.showSnackbar("Project imported and saved on this device")
+            } catch (error: Exception) {
+                snackbarHostState.showSnackbar(error.message ?: "Couldn't import that project archive.")
+            } finally {
+                importingProject = false
+            }
         }
-        projectLoaded = true
+    }
+
+    val projectImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) pendingProjectImport = uri
+    }
+
+    val projectExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                exportingProject = true
+                try {
+                    val archive = withContext(Dispatchers.IO) {
+                        val inputs = projectStore.archiveInputs()
+                        ProjectArchiveCodec.encode(inputs.projectJson, inputs.mediaBytes)
+                    }
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching {
+                            context.contentResolver.openOutputStream(uri, "w")?.use { it.write(archive) }
+                                ?: error("Could not create the selected file.")
+                        }.isSuccess
+                    }
+                    snackbarHostState.showSnackbar(
+                        if (saved) "Project archive saved" else "Couldn't save the project archive. Choose another location and retry.",
+                    )
+                } catch (error: Exception) {
+                    snackbarHostState.showSnackbar(error.message ?: "Project export failed. Try again.")
+                } finally {
+                    exportingProject = false
+                }
+            }
+        }
     }
 
     LaunchedEffect(projectLoaded, projectReadOnly) {
@@ -941,6 +1002,40 @@ fun MockupStudioScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            projectExportPicker.launch("AndroidMocks-project.androidmocks")
+                        },
+                        enabled = !exportingProject,
+                        modifier = Modifier.weight(1f).height(44.dp),
+                    ) {
+                        if (exportingProject) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (exportingProject) "Packing…" else "Export project")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            projectImportPicker.launch(arrayOf("application/zip", "application/octet-stream"))
+                        },
+                        enabled = !importingProject,
+                        modifier = Modifier.weight(1f).height(44.dp),
+                    ) {
+                        if (importingProject) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (importingProject) "Importing…" else "Import project")
+                    }
+                }
+                Text(
+                    "Project export bundles this project and its saved screenshot into one archive; it contains your original media. Importing replaces the current project.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(top = 6.dp),
+                )
                 Text(
                     "Project and imported screenshot are stored privately on this device. Export uses the system save sheet.",
                     fontSize = 12.sp,
@@ -952,6 +1047,24 @@ fun MockupStudioScreen(
                         }
                     }
                 }
+            }
+            pendingProjectImport?.let { importUri ->
+                AlertDialog(
+                    onDismissRequest = { pendingProjectImport = null },
+                    title = { Text("Import this project?") },
+                    text = {
+                        Text("Importing replaces the current local project and its saved screenshot. The previous revision is kept as a backup.")
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            pendingProjectImport = null
+                            importProjectArchive(importUri)
+                        }) { Text("Import") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingProjectImport = null }) { Text("Cancel") }
+                    },
+                )
             }
             devicePendingRemoval?.let { deviceToRemove ->
                 AlertDialog(
@@ -984,6 +1097,25 @@ fun MockupStudioScreen(
 }
 
 private fun formatMeters(value: Float): String = String.format(Locale.US, "%.2f", value)
+
+private fun readBoundedArchiveBytes(context: android.content.Context, uri: Uri): ByteArray {
+    val limit = ProjectArchiveCodec.MAX_TOTAL_BYTES
+    val output = java.io.ByteArrayOutputStream()
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalArgumentException("Could not open the selected project archive.")
+    input.use { stream ->
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = stream.read(buffer)
+            if (count < 0) break
+            output.write(buffer, 0, count)
+            if (output.size() > limit) {
+                throw IllegalArgumentException("The selected project archive exceeds the 64 MiB limit.")
+            }
+        }
+    }
+    return output.toByteArray()
+}
 
 private fun formatTime(timeUs: Long): String {
     val totalSeconds = timeUs / 1_000_000L

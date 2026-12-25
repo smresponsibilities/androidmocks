@@ -49,7 +49,7 @@ class ProjectArchiveCodecTest {
         val manifest = manifestJson(listOf(entry(PROJECT_ENTRY_NAME, projectJson.toByteArray())))
 
         assertThrows(IllegalArgumentException::class.java) {
-            ProjectArchiveCodec.decode(zipOf(manifest to MANIFEST_ENTRY_NAME))
+            ProjectArchiveCodec.decode(zipOf(MANIFEST_ENTRY_NAME to manifest.toByteArray(StandardCharsets.UTF_8)))
         }
         assertThrows(IllegalArgumentException::class.java) {
             ProjectArchiveCodec.decode(zipOf(PROJECT_ENTRY_NAME to projectJson.toByteArray()))

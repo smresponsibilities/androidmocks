@@ -48,6 +48,7 @@ data class Scene(
     val finish: StudioFinish = StudioFinish.TITANIUM,
     val customBackgroundRgb: Int? = null,
     val glare: StudioGlare = StudioGlare.OFF,
+    val poses: PoseShelf = PoseShelf.Empty,
 ) {
     init {
         require(durationUs >= 0)

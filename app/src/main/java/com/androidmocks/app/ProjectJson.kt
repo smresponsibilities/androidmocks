@@ -7,11 +7,11 @@ import org.json.JSONTokener
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-/** Strict schema v1/v2/v3/v4. Android's built-in JSON reader; no external dependencies.
+/** Strict schema v1–v5. Android's built-in JSON reader; no external dependencies.
  * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
  */
 internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
-    const val VERSION = 4
+    const val VERSION = 5
     override fun id(value: ProjectDocument) = value.projectId
     override fun revision(value: ProjectDocument) = value.revision
     override fun media(value: ProjectDocument) = value.mediaHashes
@@ -31,6 +31,9 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             .put("canvasWidth",s.canvas.width).put("canvasHeight",s.canvas.height).put("durationUs",s.durationUs)
             .put("rig",rig(requireNotNull(s.studioRig))).put("background",s.background.name)
             .put("customBackgroundRgb",s.customBackgroundRgb ?: JSONObject.NULL).put("glare",s.glare.name)
+            .put("savedPoses", JSONArray().apply {
+                s.poses.entries.forEach { pose -> put(JSONObject().put("name",pose.name).put("rig",rig(pose.rig))) }
+            })
             .put("lighting",s.lighting.name).put("contactShadows",s.contactShadows).put("focus",s.focus.name)
             .put("motion",s.motion?.let { doubles(it.encode()) } ?: JSONObject.NULL)
             .put("finish",s.finish.name).put("motionIndex",value.motionIndex).put("screenMedia",media).put("screenFit",value.screenFit)
@@ -54,6 +57,20 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             n.toDouble().also { require(it.isFinite()) }
         }
     }
+    private fun readRig(obj: JSONObject): CameraRig {
+        val values = array(obj,"rig",9)
+        require(values.size == 9)
+        return CameraRig(Vec3(values[0],values[1],values[2]),Rotation(values[3],values[4],values[5],values[6]),values[7],values[8])
+    }
+    private fun readShelf(obj: JSONObject): PoseShelf {
+        val a = obj.get("savedPoses") as? JSONArray ?: error("Expected saved poses array")
+        require(a.length() <= PoseShelf.LIMIT)
+        return PoseShelf.restore(List(a.length()) { i ->
+            val entry = a.get(i) as? JSONObject ?: error("Expected saved pose object")
+            keys(entry,"name","rig")
+            SavedPose(string(entry,"name"),readRig(entry))
+        })
+    }
     override fun decode(bytes: ByteArray): ProjectDocument {
         require(bytes.size in 1..512*1024)
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
@@ -69,11 +86,10 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             1 -> fields
             2 -> fields + "finish"
             3 -> fields + arrayOf("finish","customBackgroundRgb")
-            else -> fields + arrayOf("finish","customBackgroundRgb","glare")
+            4 -> fields + arrayOf("finish","customBackgroundRgb","glare")
+            else -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses")
         }))
-        val a = array(o,"rig",9)
-        require(a.size == 9)
-        val r = CameraRig(Vec3(a[0],a[1],a[2]),Rotation(a[3],a[4],a[5],a[6]),a[7],a[8])
+        val r = readRig(o)
         val timeline = if (o.isNull("motion")) null else MotionTimeline.decode(array(o,"motion",1+MotionTimeline.MAX_KEYFRAMES*15))
         val s = Scene(canvas=CanvasSize(integer(o,"canvasWidth",1,8192).toInt(),integer(o,"canvasHeight",1,8192).toInt()),
             durationUs=integer(o,"durationUs",0,MotionTimeline.MAX_DURATION_US),
@@ -82,6 +98,7 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             focus=StudioFocus.valueOf(string(o,"focus")),motion=timeline,
             finish=if(version == 1) StudioFinish.TITANIUM else StudioFinish.valueOf(string(o,"finish")),
             customBackgroundRgb=if(version<3 || o.isNull("customBackgroundRgb")) null else integer(o,"customBackgroundRgb",0,0xffffff).toInt(),
+            poses=if(version<5) PoseShelf.Empty else readShelf(o),
             glare=if(version<4) StudioGlare.OFF else StudioGlare.valueOf(string(o,"glare"))).withStudioRig(r)
         val m = if (o.isNull("screenMedia")) null else {
             val mo = o.get("screenMedia") as? JSONObject ?: error("Expected media object")

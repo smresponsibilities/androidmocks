@@ -40,3 +40,28 @@ Public official [App Store listing and version history](https://apps.apple.com/i
 ## Native gate correction — 2026-12-06
 
 Run [47563719766](https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766) at b9206fd failed both jobs. API26: Studio 5/5, fixtures 7/7, native/stress 9/9, but smoke script required exactly 3 Studio tests. API36: Studio 3/5; gradient and contact-shadow transparent corner tests expected alpha 0 and received 1 (lines 169, 194); fixtures 7/7 and native/stress 9/9. Pinned Filament [inline_dithering.fs](https://github.com/google/filament/blob/v1.81.1/shaders/src/inline_dithering.fs) explicitly dithers alpha with triangle noise /255 and [colorGrading.mat](https://github.com/google/filament/blob/v1.81.1/filament/src/materials/colorGrading/colorGrading.mat) applies it. This explains the one-LSB symptom; disable dithering only for transparent offscreen export, not preview/opaque, retain exact alpha assertions, add all four corners to baseline transparent PNG test. Fix expected suite count to 5, retain runner exit and crash checks. No pixel threshold/clamp, no waived failures. Actual corrected native result pending. Hold DOF until this gate passes.
+
+## R03 — project camera bookmarks (Studio candidate)
+
+Camera → Saved poses stores up to eight named angles in the current project.
+Use an angle after changing the lighting, backdrop, device or framing. Only the
+camera moves; a different device may clamp its distance to its safe range.
+Save, recall and removal enter the same Undo history as other camera edits.
+“Add motion keyframe” stays a separate action: saving a bookmark does not
+create a timeline. Bookmarks are unavailable during playback or scrubbing.
+They use no media permission, network, or new renderer resources.
+
+Schema 5 persists only the name and numeric rig of each bookmark in the private
+project manifest. Schemas 1–4 open with an empty shelf. Unknown fields, duplicate
+names, invalid rotations and over-capacity lists are rejected, not truncated.
+This is immediate recall, not eased camera playback or global preset sharing.
+No physical-device or emulator verification is claimed by these model checks.
+
+Local receipt (this candidate): OpenJDK 21, Kotlin CLI 2.3.0 and JUnit 4.13.2
+ran 67 JVM tests including all core-model tests, the real project storage
+tests, and a host invocation of the Android JSON migration/backup check using
+the standalone Android JSON implementation. All 104 host Python tests passed.
+The Gradle wrapper could not download the pinned distribution and no local
+Android SDK/emulator was available. The added Activity recreation assertions
+were not run. Roll back the commit as a unit; earlier builds reject projects
+already written as v5 instead of silently erasing their bookmarks.

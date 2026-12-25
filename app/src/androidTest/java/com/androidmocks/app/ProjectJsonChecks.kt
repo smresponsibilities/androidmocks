@@ -21,14 +21,22 @@ internal fun checkProjectJson(root: File) {
         assertEquals(snapshot,ProjectJson.decode(bytes))
         // Schema 1 is the certified S2 format; migrate the missing finish to the original material.
         val legacy=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",1)
+        legacy.remove("savedPoses")
         legacy.remove("finish")
         legacy.remove("customBackgroundRgb")
         legacy.remove("glare")
         val v2=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",2)
+        v2.remove("savedPoses")
         v2.remove("customBackgroundRgb")
         v2.remove("glare")
         val v3=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",3)
+        v3.remove("savedPoses")
         v3.remove("glare")
+        val v4=JSONObject(String(bytes,Charsets.UTF_8)).put("schemaVersion",4)
+        v4.remove("savedPoses")
+        assertEquals(snapshot,ProjectJson.decode(v4.toString().toByteArray()))
+        val named=snapshot.edit(scene=snapshot.scene.copy(poses=PoseShelf.Empty.save("Studio hero",rig)))
+        assertEquals(named,ProjectJson.decode(ProjectJson.encode(named)))
         assertEquals(snapshot,ProjectJson.decode(v3.toString().toByteArray()))
         val glossy=snapshot.edit(scene=snapshot.scene.copy(glare=StudioGlare.CRISP))
         assertEquals(glossy,ProjectJson.decode(ProjectJson.encode(glossy)))
@@ -47,6 +55,16 @@ internal fun checkProjectJson(root: File) {
         reject { it.put("finish","UNKNOWN") }
         reject { it.remove("finish") }
         reject { it.remove("glare") }
+        reject { it.remove("savedPoses") }
+        reject { it.put("savedPoses", JSONObject.NULL) }
+        fun corruptPose(edit:(JSONObject)->Unit) {
+            val doc=JSONObject(String(ProjectJson.encode(named),Charsets.UTF_8)).apply(edit)
+            assertTrue(runCatching { ProjectJson.decode(doc.toString().toByteArray()) }.isFailure)
+        }
+        corruptPose { it.getJSONArray("savedPoses").getJSONObject(0).put("uri","unsupported") }
+        corruptPose { it.getJSONArray("savedPoses").getJSONObject(0).getJSONArray("rig").put(7,-1) }
+        corruptPose { val poses=it.getJSONArray("savedPoses"); poses.put(poses.getJSONObject(0)) }
+        corruptPose { it.getJSONArray("savedPoses").getJSONObject(0).put("name"," Untrimmed") }
         reject { it.put("glare","UNKNOWN") }
         reject { it.remove("customBackgroundRgb") }
         reject { it.put("customBackgroundRgb",0x123456) }

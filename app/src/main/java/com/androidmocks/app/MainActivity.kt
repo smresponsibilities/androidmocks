@@ -377,7 +377,7 @@ class MainActivity : ComponentActivity() {
                 }
             } else StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
-                PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose),
+                PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
@@ -527,6 +527,20 @@ class MainActivity : ComponentActivity() {
         dispatch(EditorAction.Edit(editor.scene.copy(focus = focus)))
     internal fun selectComposition(preset: StudioComposition) =
         dispatch(EditorAction.Edit(editor.scene.withStudioRig(preset.rig(editor.scene.device))))
+    private fun canEditPoses() = document != null && !projectLoading && !exportingOrImporting() &&
+        editor.activeGestureId == null && motionPreviewUs == null && !motionPlaying
+    internal fun saveNamedPose(name: String) {
+        val scene = editor.scene
+        if (!canEditPoses() || !scene.poses.canSave(name)) return
+        dispatch(EditorAction.Edit(scene.copy(poses = scene.poses.save(name,currentRig()))))
+    }
+    internal fun recallNamedPose(name: String) {
+        if (canEditPoses()) dispatch(EditorAction.Edit(editor.scene.recallPose(name)))
+    }
+    internal fun removeNamedPose(name: String) {
+        val scene = editor.scene
+        if (canEditPoses()) dispatch(EditorAction.Edit(scene.copy(poses = scene.poses.remove(name))))
+    }
     internal fun resetCamera() = dispatch(EditorAction.Edit(editor.scene.withStudioRig(editor.scene.device.homeRig())))
     internal fun undo() = dispatch(EditorAction.Undo)
     internal fun redo() = dispatch(EditorAction.Redo)
@@ -636,7 +650,8 @@ private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseF
     val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val fit:ScreenFit,
     val pickPhoto:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
-    val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit)
+    val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
+    val saveNamed:(String)->Unit,val recallNamed:(String)->Unit,val removeNamed:(String)->Unit)
 private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val chooseLighting:(StudioLighting)->Unit,
     val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,val chooseGlare:(StudioGlare)->Unit)
 private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
@@ -707,6 +722,9 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                                 OutlinedButton(onClick = { pose.chooseComposition(preset) }) { Text(stringResource(compositions[index])) }
                             }
                         }
+                        SavedPosePanel(state.scene.poses, !output.exportBusy && !device.importing &&
+                            motion.motionTime==null && !motion.motionPlaying && state.activeGestureId==null,
+                            pose.saveNamed,pose.recallNamed,pose.removeNamed)
                         TextButton(onClick=motion.addPose,enabled=!output.exportBusy && motion.motionTime==null && (state.scene.motion?.keyframes?.size ?: 0)<MotionTimeline.MAX_KEYFRAMES) { Text(stringResource(R.string.save_pose)) }
                         PoseRulers(state.scene.studioRig ?: state.scene.device.homeRig(),state.scene.device,pose.adjustPose)
                         Text(stringResource(R.string.studio_camera_help))

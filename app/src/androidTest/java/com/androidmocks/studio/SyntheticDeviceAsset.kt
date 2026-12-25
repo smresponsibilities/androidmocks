@@ -48,14 +48,14 @@ object SyntheticDeviceAsset {
             0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6,
             0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2,
             2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0,
-        ).forEach { payload.putShort(it.toShort()) }
+        ).forEach { buffer.putShort(it.toShort()) }
         floatArrayOf(
             -0.03f, -0.07f, 0.005f,
             0.03f, -0.07f, 0.005f,
             0.03f, 0.07f, 0.005f,
             -0.03f, 0.07f, 0.005f,
-        ).forEach { payload.putFloat(it) }
-        floatArrayOf(0f, 1f, 1f, 1f, 1f, 0f, 0f, 0f).forEach { payload.putFloat(it) }
+        ).forEach { buffer.putFloat(it) }
+        floatArrayOf(0f, 1f, 1f, 1f, 1f, 0f, 0f, 0f).forEach { buffer.putFloat(it) }
         intArrayOf(0, 1, 2, 0, 2, 3).forEach { buffer.putShort(it.toShort()) }
         return buffer.array()
     }

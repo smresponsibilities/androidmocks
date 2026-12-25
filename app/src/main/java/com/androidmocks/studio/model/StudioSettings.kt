@@ -30,6 +30,7 @@ data class StudioSettings(
     val lightElevationDegrees: Float = DEFAULT_LIGHT_ELEVATION_DEGREES,
     val focusDistanceMeters: Float = DEFAULT_FOCUS_DISTANCE_METERS,
     val blurAmount: Float = DEFAULT_BLUR_AMOUNT,
+    val blurRange: Float = DEFAULT_BLUR_RANGE,
 ) {
     fun withLightIntensity(value: Float) = copy(
         lightIntensity = value.coerceIn(MIN_LIGHT_INTENSITY, MAX_LIGHT_INTENSITY),
@@ -51,6 +52,14 @@ data class StudioSettings(
         blurAmount = value.coerceIn(MIN_BLUR_AMOUNT, MAX_BLUR_AMOUNT),
     )
 
+    /**
+     * In-focus range around the focal plane, in meters. Larger values keep more of the scene sharp
+     * before the depth blur ramps up; 1 keeps the historical ramp unchanged.
+     */
+    fun withBlurRange(value: Float) = copy(
+        blurRange = value.coerceIn(MIN_BLUR_RANGE, MAX_BLUR_RANGE),
+    )
+
     companion object {
         const val MIN_LIGHT_INTENSITY = 0f
         const val MAX_LIGHT_INTENSITY = 1.5f
@@ -62,11 +71,14 @@ data class StudioSettings(
         const val MAX_FOCUS_DISTANCE_METERS = 0.75f
         const val MIN_BLUR_AMOUNT = 0f
         const val MAX_BLUR_AMOUNT = 0.5f
+        const val MIN_BLUR_RANGE = 0.3f
+        const val MAX_BLUR_RANGE = 3f
         const val DEFAULT_LIGHT_INTENSITY = 0.9f
         const val DEFAULT_LIGHT_AZIMUTH_DEGREES = -20f
         const val DEFAULT_LIGHT_ELEVATION_DEGREES = 35f
         const val DEFAULT_FOCUS_DISTANCE_METERS = 0.38f
         const val DEFAULT_BLUR_AMOUNT = 0.3f
+        const val DEFAULT_BLUR_RANGE = 1f
 
         val DEFAULT = StudioSettings()
     }

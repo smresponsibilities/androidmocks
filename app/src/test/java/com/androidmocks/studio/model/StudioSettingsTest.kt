@@ -14,12 +14,14 @@ class StudioSettingsTest {
             .withLightElevation(0f)
             .withFocusDistanceMeters(1f)
             .withBlurAmount(-1f)
+            .withBlurRange(9f)
 
         assertEquals(StudioSettings.MAX_LIGHT_INTENSITY, settings.lightIntensity, 0f)
         assertEquals(StudioSettings.MAX_LIGHT_AZIMUTH_DEGREES, settings.lightAzimuthDegrees, 0f)
         assertEquals(StudioSettings.MIN_LIGHT_ELEVATION_DEGREES, settings.lightElevationDegrees, 0f)
         assertEquals(StudioSettings.MAX_FOCUS_DISTANCE_METERS, settings.focusDistanceMeters, 0f)
         assertEquals(StudioSettings.MIN_BLUR_AMOUNT, settings.blurAmount, 0f)
+        assertEquals(StudioSettings.MAX_BLUR_RANGE, settings.blurRange, 0f)
     }
 
     @Test

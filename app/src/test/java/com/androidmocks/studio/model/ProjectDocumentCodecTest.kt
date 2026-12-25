@@ -179,4 +179,19 @@ class ProjectDocumentCodecTest {
         assertEquals(document, ProjectDocumentCodec.decode(encoded))
         assertTrue(encoded.contains("\"deviceId\":\"user-tall-phone\""))
     }
+
+    @Test
+    fun roundTripsBlurRangeAndDefaultsForDocumentsWithoutIt() {
+        val ranged = ProjectDocument().copy(settings = StudioSettings.DEFAULT.withBlurRange(2f))
+
+        assertEquals(ranged, ProjectDocumentCodec.decode(ProjectDocumentCodec.encode(ranged)))
+
+        val legacy = ProjectDocumentCodec.encode(ProjectDocument())
+            .replace(",\"blurRange\":1.0", "")
+        assertEquals(
+            StudioSettings.DEFAULT_BLUR_RANGE,
+            ProjectDocumentCodec.decode(legacy).settings.blurRange,
+            0f,
+        )
+    }
 }

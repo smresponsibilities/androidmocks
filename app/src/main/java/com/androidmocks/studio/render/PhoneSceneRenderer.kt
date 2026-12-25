@@ -388,6 +388,7 @@ class PhoneSceneRenderer(
             studioSettings.focusDistanceMeters,
         )
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBlurAmount"), studioSettings.blurAmount)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBlurRange"), studioSettings.blurRange)
         GLES20.glUniform1f(focusPlaneLocation, 0f)
         GLES20.glUniform1f(screenLocation, 0f)
         bodyBuffers.forEachIndexed { index, buffer ->
@@ -475,6 +476,10 @@ class PhoneSceneRenderer(
         GLES20.glUniformMatrix4fv(transformLocation, 1, false, videoTransform, 0)
         GLES20.glUniform1f(focusDistanceLocation, studioSettings.focusDistanceMeters)
         GLES20.glUniform1f(blurAmountLocation, studioSettings.blurAmount)
+        GLES20.glUniform1f(
+            GLES20.glGetUniformLocation(videoProgram, "uBlurRange"),
+            studioSettings.blurRange,
+        )
         GLES20.glUniform4f(colorLocation, 1f, 1f, 1f, 1f)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexture)
@@ -681,6 +686,7 @@ class PhoneSceneRenderer(
             uniform vec4 uColor;
             uniform float uFocusDistance;
             uniform float uBlurAmount;
+            uniform float uBlurRange;
             varying vec3 vNormal;
             varying vec2 vUv;
             varying float vViewDepth;
@@ -692,7 +698,7 @@ class PhoneSceneRenderer(
                 if (outside > 0.0) discard;
                 vec2 uv = (uVideoTransform * vec4(vUv, 0.0, 1.0)).xy;
                 vec3 baseColor = texture2D(uVideo, uv).rgb;
-                float blurRadius = clamp(abs(vViewDepth - uFocusDistance) * uBlurAmount, 0.0, 0.045);
+                float blurRadius = clamp(abs(vViewDepth - uFocusDistance) / max(uBlurRange, 0.001) * uBlurAmount, 0.0, 0.045);
                 if (blurRadius > 0.0005) {
                     vec2 dx = vec2(blurRadius, 0.0);
                     vec2 dy = vec2(0.0, blurRadius);
@@ -720,6 +726,7 @@ class PhoneSceneRenderer(
             uniform float uScreen;
             uniform float uFocusDistance;
             uniform float uBlurAmount;
+            uniform float uBlurRange;
             uniform float uFocusPlane;
             varying vec3 vNormal;
             varying vec2 vUv;
@@ -737,7 +744,7 @@ class PhoneSceneRenderer(
                     }
                     vec3 baseColor = uColor.rgb;
                     if (uUseTexture > 0.5) {
-                        float blurRadius = clamp(abs(vViewDepth - uFocusDistance) * uBlurAmount, 0.0, 0.045);
+                        float blurRadius = clamp(abs(vViewDepth - uFocusDistance) / max(uBlurRange, 0.001) * uBlurAmount, 0.0, 0.045);
                         baseColor = texture2D(uTexture, vUv).rgb;
                         if (blurRadius > 0.0005) {
                             vec2 dx = vec2(blurRadius, 0.0);

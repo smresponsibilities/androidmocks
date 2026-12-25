@@ -8,7 +8,7 @@ Decode source orientation and color metadata; normalize first supported path to 
 
 ## UV and effects
 
-Screen uses a declared UV rectangle and fit mode (contain/cover, default contain), never stretch. Surface video transforms and decoder crop are applied once. Test labeled corners and one-pixel borders. Use camera focus distance in meters; map UI focus slider through scene depth, clamp near/far. DOF should blur foreground/background without destroying focal-plane text. Shadows and reflections are optional quality tiers.
+Screen uses a declared UV rectangle and fit mode (contain/cover, default contain), never stretch. Surface video transforms and decoder crop are applied once. Test labeled corners and one-pixel borders. Use camera focus distance in meters; map UI focus slider through scene depth, clamp near/far. DOF should blur foreground/background without destroying focal-plane text. The in-focus range around the focal plane is user-adjustable (blurRange, meters; the depth offset is divided by it before the amount ramp) and the video path shares the same ramp. Shadows and reflections are optional quality tiers.
 
 ## Acceptance
 

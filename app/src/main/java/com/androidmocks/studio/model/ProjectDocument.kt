@@ -49,4 +49,5 @@ private fun StudioSettings.isValidForProject(): Boolean =
         lightAzimuthDegrees.isFinite() && lightAzimuthDegrees in StudioSettings.MIN_LIGHT_AZIMUTH_DEGREES..StudioSettings.MAX_LIGHT_AZIMUTH_DEGREES &&
         lightElevationDegrees.isFinite() && lightElevationDegrees in StudioSettings.MIN_LIGHT_ELEVATION_DEGREES..StudioSettings.MAX_LIGHT_ELEVATION_DEGREES &&
         focusDistanceMeters.isFinite() && focusDistanceMeters in StudioSettings.MIN_FOCUS_DISTANCE_METERS..StudioSettings.MAX_FOCUS_DISTANCE_METERS &&
-        blurAmount.isFinite() && blurAmount in StudioSettings.MIN_BLUR_AMOUNT..StudioSettings.MAX_BLUR_AMOUNT
+        blurAmount.isFinite() && blurAmount in StudioSettings.MIN_BLUR_AMOUNT..StudioSettings.MAX_BLUR_AMOUNT &&
+        blurRange.isFinite() && blurRange in StudioSettings.MIN_BLUR_RANGE..StudioSettings.MAX_BLUR_RANGE

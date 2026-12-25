@@ -1148,6 +1148,11 @@ fun MockupStudioScreen(
                     onValueChange = { project = project.copy(settings = settings.withFocusDistanceMeters(it)) },
                 )
                 StudioSlider(
+                    label = "Focus range", valueText = "${formatMeters(settings.blurRange)} m", value = settings.blurRange,
+                    range = StudioSettings.MIN_BLUR_RANGE..StudioSettings.MAX_BLUR_RANGE,
+                    onValueChange = { project = project.copy(settings = settings.withBlurRange(it)) },
+                )
+                StudioSlider(
                     label = "Blur amount", valueText = "${(settings.blurAmount * 100).toInt()}%", value = settings.blurAmount,
                     range = StudioSettings.MIN_BLUR_AMOUNT..StudioSettings.MAX_BLUR_AMOUNT,
                     onValueChange = { project = project.copy(settings = settings.withBlurAmount(it)) },

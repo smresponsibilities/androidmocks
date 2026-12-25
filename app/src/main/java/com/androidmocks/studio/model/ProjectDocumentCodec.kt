@@ -154,7 +154,8 @@ object ProjectDocumentCodec {
         append("{\"background\":${quote(settings.background.name)},")
         append("\"lightIntensity\":${settings.lightIntensity},\"lightAzimuthDegrees\":${settings.lightAzimuthDegrees},")
         append("\"lightElevationDegrees\":${settings.lightElevationDegrees},")
-        append("\"focusDistanceMeters\":${settings.focusDistanceMeters},\"blurAmount\":${settings.blurAmount}}")
+        append("\"focusDistanceMeters\":${settings.focusDistanceMeters},\"blurAmount\":${settings.blurAmount},")
+        append("\"blurRange\":${settings.blurRange}}")
     }
 
     private fun readCamera(value: Map<String, Any?>): CameraState = CameraState(
@@ -183,6 +184,13 @@ object ProjectDocumentCodec {
             lightElevationDegrees = float("lightElevationDegrees", StudioSettings.DEFAULT_LIGHT_ELEVATION_DEGREES),
             focusDistanceMeters = float("focusDistanceMeters", StudioSettings.DEFAULT_FOCUS_DISTANCE_METERS),
             blurAmount = float("blurAmount", StudioSettings.DEFAULT_BLUR_AMOUNT),
+            // Additive field: documents written before blurRange existed keep decoding with the
+            // historical ramp unchanged.
+            blurRange = if ("blurRange" in value) {
+                value.requiredFloat("blurRange")
+            } else {
+                StudioSettings.DEFAULT_BLUR_RANGE
+            },
         )
     }
 

@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -55,13 +56,24 @@ class MockupStudioSmokeTest {
     fun projectSelectionSurvivesActivityRecreation() {
         composeRule.onNodeWithText("Phone").performClick()
         composeRule.onNodeWithText("Tall frame").performScrollTo().performClick()
-        composeRule.onNodeWithText("75 × 174 × 9 mm").performScrollTo().assertIsDisplayed()
+        // The caption carries a conditional prefix, so match on the dimension tail.
+        composeRule.onNodeWithText("75 × 174 × 9 mm", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
 
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Phone").performClick()
-        composeRule.onNodeWithText("75 × 174 × 9 mm").performScrollTo().assertIsDisplayed()
+        // Give the pause-time save a moment to land before the restored project is read.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("75 × 174 × 9 mm", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithText("75 × 174 × 9 mm", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -551,7 +552,7 @@ fun MockupStudioScreen(
                     .padding(horizontal = 20.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -571,7 +572,7 @@ fun MockupStudioScreen(
                     OutlinedButton(
                         onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         enabled = !importing,
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(14.dp),
                     ) {
                         if (importing) {
@@ -586,7 +587,7 @@ fun MockupStudioScreen(
                             exportPicker.launch("AndroidMocks-${frame.width}x${frame.height}.png")
                         },
                         enabled = !exporting && sceneView != null,
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(14.dp),
                     ) {
                         Text(if (exporting) "Rendering…" else "Export 1080p PNG")
@@ -699,7 +700,7 @@ fun MockupStudioScreen(
                 ) {
                     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -744,7 +745,7 @@ fun MockupStudioScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp)
-                        .height(44.dp)
+                        .heightIn(min = 44.dp)
                         .semantics { contentDescription = "Import device from a GLB file and its manifest" },
                 ) {
                     if (importingDevice) {
@@ -768,7 +769,7 @@ fun MockupStudioScreen(
                         enabled = !removingDevice && !importingDevice,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(40.dp)
+                            .heightIn(min = 40.dp)
                             .semantics { contentDescription = "Remove the selected imported device" },
                     ) {
                         if (removingDevice) {
@@ -852,7 +853,7 @@ fun MockupStudioScreen(
                 OutlinedButton(
                     onClick = { motionController.recenter(camera) },
                     enabled = motionEnabled,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text("Recenter motion") }
 
                 Spacer(Modifier.height(12.dp))
@@ -882,7 +883,7 @@ fun MockupStudioScreen(
                                 .onFailure { projectNotice = it.message ?: "Keyframe could not be saved." }
                         },
                         enabled = !isRecording,
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("Set keyframe") }
                     OutlinedButton(
                         onClick = {
@@ -892,7 +893,7 @@ fun MockupStudioScreen(
                             }
                         },
                         enabled = !isRecording && nearestKeyframeUs != null,
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("Delete keyframe") }
                 }
                 Button(
@@ -911,7 +912,7 @@ fun MockupStudioScreen(
                                 .onFailure { projectNotice = it.message ?: "Recording could not start." }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) { Text(if (isRecording) "Stop recording" else "Record motion") }
                 Spacer(Modifier.height(12.dp))
@@ -1017,7 +1018,7 @@ fun MockupStudioScreen(
                         enabled = !exportingProject,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .semantics { contentDescription = "Export the project as an archive" },
                     ) {
                         if (exportingProject) {
@@ -1033,7 +1034,7 @@ fun MockupStudioScreen(
                         enabled = !importingProject,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .semantics { contentDescription = "Import a project archive" },
                     ) {
                         if (importingProject) {
@@ -1349,7 +1350,7 @@ private fun ControlTab(
     }
     Box(
         modifier = modifier
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(background)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick),

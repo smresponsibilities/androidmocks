@@ -32,8 +32,21 @@ source timestamp. A bounded Android buffer decoder accepts only a frame with
 that exact presentation timestamp. It handles the frame crop, stride, and display
 rotation while producing an SDR preview without obtaining a Surface.
 The exact bitmap shown, not a second seek, becomes the project's ordinary screen
-image only after confirmation. No autoplay, video trim/export, or live recording
-texture is enabled by this workflow. The original recording is not a project
+image only after confirmation.
+
+### Inspect a trimmed range before choosing the still
+
+Set **In** on the first frame to include and **Out** on the first frame to
+exclude. Reset restores the original range. **Preview loop** decodes the 2–48
+selected presentation samples (at most 4 seconds) in one pass; each preview is
+bounded to a 384-pixel long edge and only exact indexed timestamps are accepted.
+Playback holds each frame for its original VFR interval, wraps at Out and may
+skip a display refresh without shifting the playback clock. **Inspect this
+frame** exits playback and independently loads the chosen full-quality still.
+Canceling or leaving the app invalidates the active loop; no partial or
+superseded decode becomes visible. Loop bounds, frames, and original video are
+not saved, and previewing alone never saves anything. No autoplay, video
+export, or live scene recording texture is enabled by this workflow. The original recording is not a project
 asset. Existing scene motion and still export are unchanged.
 
 The test fixture is five original synthetic color markers in a silent H.264

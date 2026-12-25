@@ -12,12 +12,28 @@ import com.androidmocks.model.RecordingSamples
 import java.io.IOException
 import java.io.InterruptedIOException
 
-/** Decode one requested sample without a Surface, renderer, or encoder. */
+/** Decode exact indexed samples without a Surface, renderer, or encoder. */
 internal object RecordingBufferDecoder {
     private const val PREVIEW_EDGE = 2048
     private const val MAX_PIXELS = 4_194_304L
 
-    fun preview(extractor: MediaExtractor,track: Int,targetUs: Long,current: ()->Boolean): Bitmap {
+    private const val LOOP_EDGE = 384
+
+    fun preview(extractor: MediaExtractor,track: Int,targetUs: Long,current: ()->Boolean): Bitmap =
+        decode(extractor,track,listOf(targetUs),PREVIEW_EDGE,current).single()
+
+    /** One decoder, no per-frame re-seek; maximum retained RGB pixels are
+     * 48 * 384 * 384. A partial/canceled loop is never returned. */
+    fun loop(extractor: MediaExtractor,track: Int,targets: List<Long>,current: ()->Boolean): List<Bitmap> {
+        require(targets.size in 2..RecordingSamples.MAX_LOOP_FRAMES)
+        return decode(extractor,track,targets,LOOP_EDGE,current)
+    }
+
+    private fun decode(extractor: MediaExtractor,track: Int,targets: List<Long>,edge: Int,
+        current: ()->Boolean): List<Bitmap> {
+        if (!current()) throw InterruptedIOException()
+        require(targets.zipWithNext().all { (a,b) -> a<b })
+        val targetUs = targets.first()
         val format = extractor.getTrackFormat(track)
         val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
         val rotation = value(format,MediaFormat.KEY_ROTATION)
@@ -26,6 +42,8 @@ internal object RecordingBufferDecoder {
         format.setInteger(MediaFormat.KEY_ROTATION,0)
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
         val codec = MediaCodec.createDecoderByType(mime)
+        val frames = mutableMapOf<Long,Bitmap>()
+        var complete = false
         try {
             extractor.selectTrack(track)
             // Decode from the original sync sample for short clips. Later samples use
@@ -39,12 +57,17 @@ internal object RecordingBufferDecoder {
             }
             codec.configure(format,null,null,0)
             codec.start()
-            return receive(codec,extractor,format,targetUs,rotation,current)
-        } finally { codec.release() }
+            receive(codec,extractor,format,targets.toSet(),rotation,edge,frames,current)
+            if (!current()) throw InterruptedIOException()
+            return targets.map(frames::getValue).also { complete = true }
+        } finally {
+            try { codec.release() }
+            finally { if (!complete) frames.values.forEach(Bitmap::recycle) }
+        }
     }
 
     private fun receive(codec: MediaCodec,extractor: MediaExtractor,inputFormat: MediaFormat,
-        targetUs: Long,rotation: Int,current: ()->Boolean): Bitmap {
+        targets: Set<Long>,rotation: Int,edge: Int,frames: MutableMap<Long,Bitmap>,current: ()->Boolean) {
         val limit = SystemClock.elapsedRealtime()+12_000
         val info = MediaCodec.BufferInfo()
         var queued = 0
@@ -74,21 +97,23 @@ internal object RecordingBufferDecoder {
             val slot = codec.dequeueOutputBuffer(info,5_000)
             if (slot<0) continue
             try {
-                if (info.size>0 && info.presentationTimeUs==targetUs &&
+                val time = info.presentationTimeUs
+                if (info.size>0 && time in targets && time !in frames &&
                     info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                     if (!current()) throw InterruptedIOException()
                     val image = codec.getOutputImage(slot) ?: throw IOException("Decoder did not provide a frame image")
-                    return image.use { pixels(it,codec.getOutputFormat(slot),inputFormat,rotation,current) }
+                    frames[time] = image.use { pixels(it,codec.getOutputFormat(slot),inputFormat,rotation,edge,current) }
+                    if (frames.size == targets.size) return
                 }
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             } finally { codec.releaseOutputBuffer(slot,false) }
         }
         if (!current()) throw InterruptedIOException()
-        throw IOException("No decoded frame with the selected source timestamp")
+        throw IOException("A decoded frame was missing for the selected source timestamps")
     }
 
     private fun pixels(image: Image,output: MediaFormat,source: MediaFormat,rotation: Int,
-        current: ()->Boolean): Bitmap {
+        edge: Int,current: ()->Boolean): Bitmap {
         val planes = image.planes
         val crop = image.cropRect
         if (image.format!=ImageFormat.YUV_420_888 || planes.size!=3 ||
@@ -110,7 +135,7 @@ internal object RecordingBufferDecoder {
         val sideways = rotation==90 || rotation==270
         val dw = if(sideways) crop.height() else crop.width()
         val dh = if(sideways) crop.width() else crop.height()
-        val scale = minOf(1.0,PREVIEW_EDGE.toDouble()/maxOf(dw,dh))
+        val scale = minOf(1.0,edge.toDouble()/maxOf(dw,dh))
         val outW = (dw*scale).toInt().coerceAtLeast(1)
         val outH = (dh*scale).toInt().coerceAtLeast(1)
         val argb = IntArray(outW*outH)

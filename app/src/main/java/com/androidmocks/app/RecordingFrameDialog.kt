@@ -14,10 +14,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.RecordingSamples
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.InterruptedIOException
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
@@ -36,6 +38,8 @@ internal class RecordingFrameController(
     private val context: Context,private val store: ProjectStore,
     private val apply: (String,ProjectStore.ImportedPhoto)->Unit,
 ) {
+    data class Playing(val range: RecordingSamples.Loop,val frames: List<Bitmap>)
+
     data class Ui(
         val samples: RecordingSamples? = null,
         val preview: Bitmap? = null,
@@ -43,17 +47,28 @@ internal class RecordingFrameController(
         val loading: Boolean = true,
         val saving: Boolean = false,
         val unavailable: Boolean = false,
+        val inIndex: Int = 0,
+        val outIndex: Int = 0,
+        val preparingLoop: Boolean = false,
+        val loopFailed: Boolean = false,
+        val playing: Playing? = null,
     )
 
     var ui by mutableStateOf<Ui?>(null); private set
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var generation = 0L
+    @Volatile private var loopGeneration = 0L
     private var ownsWorker = false // Main thread only.
     private var owner: String? = null
     private var source: RecordingFrameSource? = null // Idle/close and decode are serialized on the worker.
 
     fun open(projectId: String,uri: Uri) {
-        if (ui != null || uri.scheme != "content") return
+        if (uri.scheme != "content") return
+        openStream(projectId) { requireNotNull(context.contentResolver.openInputStream(uri)) }
+    }
+
+    internal fun openStream(projectId: String,read: ()->InputStream) {
+        if (ui != null) return
         if (!RecordingImportWorker.acquire()) {
             ui = Ui(loading=false,unavailable=true)
             return
@@ -64,9 +79,7 @@ internal class RecordingFrameController(
         ui = Ui()
         RecordingImportWorker.execute {
             val ready = runCatching {
-                val input = RecordingFrameSource.open(context.cacheDir,{ generation == expected }) {
-                    requireNotNull(context.contentResolver.openInputStream(uri))
-                }
+                val input = RecordingFrameSource.open(context.cacheDir,{ generation == expected },read)
                 source = input
                 input.samples to input.preview(0) { generation == expected }
             }.getOrNull()
@@ -77,7 +90,7 @@ internal class RecordingFrameController(
             main.post {
                 if (generation != expected) ready?.second?.recycle()
                 else ui = if (ready == null) Ui(loading=false,unavailable=true)
-                          else Ui(ready.first,ready.second,loading=false)
+                          else Ui(ready.first,ready.second,loading=false,outIndex=ready.first.count)
             }
         }
     }
@@ -85,7 +98,7 @@ internal class RecordingFrameController(
     fun select(index: Int) {
         val shown = ui ?: return
         val samples = shown.samples ?: return
-        if (shown.loading || index !in 0 until samples.count) return
+        if (shown.loading || shown.preparingLoop || shown.playing!=null || index !in 0 until samples.count) return
         if (index == shown.selected) {
             ui = shown.copy(unavailable=false)
             return
@@ -106,7 +119,7 @@ internal class RecordingFrameController(
         val shown = ui ?: return
         val bitmap = shown.preview ?: return
         val id = owner ?: return
-        if (shown.loading || shown.unavailable) return
+        if (shown.loading || shown.unavailable || shown.preparingLoop || shown.playing!=null) return
         val expected = generation
         ui = shown.copy(loading=true,saving=true)
         RecordingImportWorker.execute {
@@ -130,6 +143,54 @@ internal class RecordingFrameController(
         }
     }
 
+    fun setIn() = changeRange { it.copy(inIndex=it.selected) }
+    fun setOut() = changeRange { it.copy(outIndex=it.selected) }
+    fun resetTrim() = changeRange { it.copy(inIndex=0,outIndex=requireNotNull(it.samples).count) }
+
+    private fun changeRange(change: (Ui)->Ui) {
+        val shown = ui ?: return
+        val samples = shown.samples ?: return
+        if (shown.loading || shown.preparingLoop || shown.playing!=null || shown.unavailable) return
+        val changed = change(shown)
+        if (changed.inIndex in 0 until samples.count && changed.outIndex in (changed.inIndex+1)..samples.count)
+            ui = changed.copy(loopFailed=false)
+    }
+
+    fun playLoop() {
+        val shown = ui ?: return
+        val samples = shown.samples ?: return
+        if (shown.loading || shown.preparingLoop || shown.playing!=null) return
+        val range = samples.loop(shown.inIndex,shown.outIndex)
+        if (!range.canPreview) return
+        val expected = generation
+        val loopExpected = ++loopGeneration
+        fun current() = generation == expected && loopGeneration == loopExpected
+        ui = shown.copy(preparingLoop=true,loopFailed=false)
+        RecordingImportWorker.execute {
+            val frames = runCatching {
+                requireNotNull(source).previewLoop(shown.inIndex,shown.outIndex,::current)
+            }.getOrNull()
+            main.post {
+                if (!current()) frames?.forEach(Bitmap::recycle)
+                else ui = shown.copy(loopFailed=frames==null,playing=frames?.let { Playing(range,it) })
+            }
+        }
+    }
+
+    fun stopLoop() {
+        val shown = ui ?: return
+        if (!shown.preparingLoop && shown.playing==null) return
+        loopGeneration++
+        // Compose can still reference a previously displayed frame until the
+        // next draw; don't recycle published Bitmaps. Their owner is discarded.
+        ui = shown.copy(preparingLoop=false,playing=null)
+    }
+
+    fun inspect(index: Int) {
+        stopLoop()
+        select(index)
+    }
+
     fun dismiss() {
         if (ui == null) return
         generation++
@@ -144,44 +205,91 @@ internal class RecordingFrameController(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RecordingFrameDialog(controller: RecordingFrameController) {
     val state = controller.ui ?: return
     val samples = state.samples
+    val playing = state.playing
+    var offset by remember(playing) { mutableIntStateOf(0) }
+    LaunchedEffect(playing) {
+        if (playing==null) return@LaunchedEffect
+        val started = withFrameNanos { it }
+        while (true) withFrameNanos { now -> offset = playing.range.offsetAt((now-started)/1_000L) }
+    }
     AlertDialog(
         onDismissRequest={ if(!state.saving) controller.dismiss() },
         title={ Text(stringResource(R.string.recording_title)) },
         text={ Column(Modifier.heightIn(max=370.dp).verticalScroll(rememberScrollState()),
             verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.preview?.let { frame ->
+            if (state.loading || state.preparingLoop) LinearProgressIndicator(Modifier.fillMaxWidth())
+            val activeFrame = playing?.frames?.get(offset) ?: state.preview
+            activeFrame?.let { frame ->
                 Image(remember(frame){frame.asImageBitmap()},stringResource(R.string.recording_preview),
                     Modifier.fillMaxWidth().heightIn(min=115.dp,max=188.dp),contentScale=ContentScale.Fit)
             }
             if (samples != null) {
-                val time = samples.timeAt(state.selected)
-                Text(stringResource(R.string.recording_time,time/1_000_000.0,state.selected+1,samples.count))
-                var requested by remember(samples,state.selected) { mutableLongStateOf(time) }
-                Slider(value=requested.toFloat(),onValueChange={requested=it.toLong()},
-                    onValueChangeFinished={controller.select(samples.indexAt(requested))},
-                    valueRange=samples.firstUs.toFloat()..(samples.lastUs.toFloat()).coerceAtLeast(samples.firstUs.toFloat()+8f),
-                    enabled=!state.loading && samples.count>1)
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick={controller.select(state.selected-1)},
-                        enabled=!state.loading && state.selected>0,modifier=Modifier.weight(1f)) {
-                        Text(stringResource(R.string.motion_previous_frame))
+                val index = playing?.let { it.range.indices.first+offset } ?: state.selected
+                val time = samples.timeAt(index)
+                val editing = !state.loading && !state.preparingLoop && playing==null
+                Text(stringResource(R.string.recording_time,time/1_000_000.0,index+1,samples.count))
+                if (playing==null) {
+                    var requested by remember(samples,state.selected) { mutableLongStateOf(time) }
+                    Slider(value=requested.toFloat(),onValueChange={requested=it.toLong()},
+                        onValueChangeFinished={controller.select(samples.indexAt(requested))},
+                        valueRange=samples.firstUs.toFloat()..(samples.lastUs.toFloat()).coerceAtLeast(samples.firstUs.toFloat()+8f),
+                        enabled=editing && samples.count>1)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick={controller.select(state.selected-1)},
+                            enabled=editing && state.selected>0,modifier=Modifier.weight(1f)) {
+                            Text(stringResource(R.string.motion_previous_frame))
+                        }
+                        TextButton(onClick={controller.select(state.selected+1)},
+                            enabled=editing && state.selected+1<samples.count,modifier=Modifier.weight(1f)) {
+                            Text(stringResource(R.string.motion_next_frame))
+                        }
                     }
-                    TextButton(onClick={controller.select(state.selected+1)},
-                        enabled=!state.loading && state.selected+1<samples.count,modifier=Modifier.weight(1f)) {
-                        Text(stringResource(R.string.motion_next_frame))
+                }
+                if (samples.count>1) {
+                    val range = samples.loop(state.inIndex,state.outIndex)
+                    Text(pluralStringResource(R.plurals.recording_trim_summary,range.count,
+                        range.startUs/1_000_000.0,range.endUs/1_000_000.0,range.count),
+                        style=MaterialTheme.typography.labelLarge)
+                    if (editing) {
+                        FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick=controller::setIn,enabled=!state.unavailable &&
+                                state.selected!=state.inIndex && state.selected<state.outIndex) {
+                                Text(stringResource(R.string.recording_set_in))
+                            }
+                            TextButton(onClick=controller::setOut,enabled=!state.unavailable &&
+                                state.selected!=state.outIndex && state.selected>state.inIndex) {
+                                Text(stringResource(R.string.recording_set_out))
+                            }
+                            TextButton(onClick=controller::resetTrim,enabled=!state.unavailable && (state.inIndex!=0 || state.outIndex!=samples.count)) {
+                                Text(stringResource(R.string.recording_reset_trim))
+                            }
+                        }
+                        if (range.canPreview) {
+                            OutlinedButton(onClick=controller::playLoop) { Text(stringResource(R.string.recording_play_loop)) }
+                        } else {
+                            Text(stringResource(R.string.recording_loop_limits),style=MaterialTheme.typography.bodySmall)
+                        }
+                    } else if (state.preparingLoop || playing!=null) {
+                        TextButton(onClick=controller::stopLoop) {
+                            Text(stringResource(if (state.preparingLoop) R.string.recording_cancel_loop else R.string.recording_stop_loop))
+                        }
+                        if (playing!=null) TextButton(onClick={controller.inspect(index)}) {
+                            Text(stringResource(R.string.recording_inspect_frame))
+                        }
                     }
                 }
             }
+            if(state.loopFailed) Text(stringResource(R.string.recording_loop_failed),color=MaterialTheme.colorScheme.error)
             Text(stringResource(if(state.unavailable) R.string.recording_unavailable else R.string.recording_note),
                 color=if(state.unavailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         } },
         confirmButton={ TextButton(onClick=controller::useFrame,
-            enabled=state.preview!=null && !state.loading && !state.unavailable) {
+            enabled=state.preview!=null && !state.loading && !state.unavailable && !state.preparingLoop && playing==null) {
                 Text(stringResource(R.string.recording_use_frame))
         } },
         dismissButton={ TextButton(onClick=controller::dismiss,enabled=!state.saving) {

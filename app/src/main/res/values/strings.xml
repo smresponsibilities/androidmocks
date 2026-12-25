@@ -76,9 +76,22 @@
     <string name="still_error">Could not export image. Try again when the preview is ready.</string>
     <string name="recording_title">Frame from recording</string>
     <string name="recording_preview">Selected recording frame preview</string>
-    <string name="recording_time">Requested %1$.3f s · Sample %2$d of %3$d</string>
+    <string name="recording_time">%1$.3f s · Sample %2$d of %3$d</string>
     <string name="recording_use_frame">Use preview as screen image</string>
     <string name="recording_note">Only this still becomes the screen image. The recording and audio are not kept in the project.</string>
+    <plurals name="recording_trim_summary">
+        <item quantity="one">Loop: %1$.3f s to before %2$.3f s · %3$d sample</item>
+        <item quantity="other">Loop: %1$.3f s to before %2$.3f s · %3$d samples</item>
+    </plurals>
+    <string name="recording_set_in">Set in</string>
+    <string name="recording_set_out">Set out</string>
+    <string name="recording_reset_trim">Reset</string>
+    <string name="recording_loop_limits">Choose 2–48 samples within 4 seconds. The out frame is not played.</string>
+    <string name="recording_play_loop">Preview loop</string>
+    <string name="recording_cancel_loop">Cancel preview</string>
+    <string name="recording_stop_loop">Stop preview</string>
+    <string name="recording_inspect_frame">Inspect this frame</string>
+    <string name="recording_loop_failed">Could not preview this range. Try a shorter range or inspect one frame.</string>
     <string name="recording_unavailable">Could not use this frame. Choose another position or an SDR MP4 up to 60 seconds, 96 MiB and about 4 megapixels (H.264 or HEVC).</string>
     <string name="photo_import">Import photo</string>
     <string name="photo_replace">Replace photo</string>

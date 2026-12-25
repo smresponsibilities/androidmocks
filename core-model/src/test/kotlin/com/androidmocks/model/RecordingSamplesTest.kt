@@ -24,6 +24,34 @@ class RecordingSamplesTest {
         assertEquals(2,index.indexAt(600_000))
     }
 
+    @Test fun trimmedLoopHoldsIrregularFramesAndNeverPresentsTheOutFrame() {
+        val samples = RecordingSamples(listOf(440_000L,880_000L,520_000L,1_480_000L,1_160_000L),1_080_000L)
+        val loop = samples.loop(1,4)
+        assertEquals(80_000L,loop.startUs)
+        assertEquals(1_040_000L,loop.endUs)
+        assertEquals(960_000L,loop.durationUs)
+        assertEquals(3,loop.count)
+        assertTrue(loop.canPreview)
+        val cases = mapOf(-10L to 0,0L to 0,359_999L to 0,360_000L to 1,639_999L to 1,
+            640_000L to 2,959_999L to 2,960_000L to 0,1_320_000L to 1,1_600_000L to 2)
+        cases.forEach { (time,expected) -> assertEquals(expected,loop.offsetAt(time)) }
+        assertEquals(listOf(520_000L,880_000L,1_160_000L),loop.indices.map(samples::decoderTimeAt))
+    }
+
+    @Test fun naturalEndKeepsLastSampleAndRejectsInvalidOrUnboundedLoops() {
+        val samples = RecordingSamples(listOf(44_000L,95_000L),82_000L)
+        assertEquals(82_000L,samples.loop(0,2).endUs)
+        assertEquals(1,samples.loop(0,2).offsetAt(81_999L))
+        assertEquals(0,samples.loop(0,2).offsetAt(82_000L))
+        assertFalse(samples.loop(1,2).canPreview)
+        assertEquals(51_001L,RecordingSamples(listOf(44_000L,95_000L),49_000L).loop(0,2).endUs)
+        assertThrows(IllegalArgumentException::class.java) { samples.loop(1,1) }
+        assertThrows(IllegalArgumentException::class.java) { samples.loop(0,3) }
+        assertFalse(RecordingSamples(List(49){it*20_000L}).loop(0,49).canPreview)
+        assertFalse(RecordingSamples(listOf(0L,5_001_000L)).loop(0,2).canPreview)
+        assertTrue(RecordingSamples(listOf(0L,1_000_000L),4_000_000L).loop(0,2).canPreview)
+    }
+
     @Test fun sampleIndexRejectsExcessAndIllegalTimesWithoutRounding() {
         for(value in listOf(emptyList(),listOf(-1L),listOf(Long.MAX_VALUE),listOf(0L,60_000_001L),List(7201){0L})) {
             assertThrows(IllegalArgumentException::class.java) { RecordingSamples(value) }

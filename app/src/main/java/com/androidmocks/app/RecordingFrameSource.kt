@@ -14,14 +14,23 @@ import java.io.RandomAccessFile
 internal class RecordingFrameSource private constructor(
     private val file: RandomAccessFile,val samples: RecordingSamples,private val track: Int,
 ): AutoCloseable {
-    @Synchronized fun preview(index: Int,current: ()->Boolean={true}): Bitmap {
+    @Synchronized fun preview(index: Int,current: ()->Boolean={true}): Bitmap =
+        withExtractor { RecordingBufferDecoder.preview(it,track,samples.decoderTimeAt(index),current) }
+
+    @Synchronized fun previewLoop(start: Int,endExclusive: Int,current: ()->Boolean={true}): List<Bitmap> {
+        val loop = samples.loop(start,endExclusive)
+        require(loop.canPreview)
+        return withExtractor {
+            RecordingBufferDecoder.loop(it,track,loop.indices.map(samples::decoderTimeAt),current)
+        }
+    }
+
+    private fun <T> withExtractor(block: (MediaExtractor)->T): T {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(file.fd,0,file.length())
-            return RecordingBufferDecoder.preview(extractor,track,samples.decoderTimeAt(index),current)
-        } finally {
-            extractor.release()
-        }
+            return block(extractor)
+        } finally { extractor.release() }
     }
 
     @Synchronized override fun close() = file.close()
@@ -99,7 +108,7 @@ internal class RecordingFrameSource private constructor(
                     if (!extractor.advance()) break
                 }
                 if (!current()) throw InterruptedIOException()
-                return track to RecordingSamples(times)
+                return track to RecordingSamples(times,format.getLong(MediaFormat.KEY_DURATION))
             } finally {
                 extractor.release()
             }

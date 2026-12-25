@@ -1124,19 +1124,31 @@ fun MockupStudioScreen(
 
                 Spacer(Modifier.height(16.dp))
                 SectionTitle("BACKGROUND")
-                BackgroundPreset.values().toList().chunked(2).forEach { presets ->
+                (listOf<BackgroundPreset?>(null) + BackgroundPreset.values().toList()).chunked(2).forEach { choices ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        presets.forEach { preset ->
-                            BackgroundSwatch(
-                                preset = preset,
-                                selected = settings.background == preset,
-                                onClick = { project = project.copy(settings = settings.copy(background = preset)) },
-                                modifier = Modifier.weight(1f),
-                            )
+                        choices.forEach { choice ->
+                            if (choice == null) {
+                                TransparentBackdropSwatch(
+                                    selected = transparentPng,
+                                    onClick = { transparentPng = !transparentPng },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                BackgroundSwatch(
+                                    preset = choice,
+                                    selected = !transparentPng && settings.background == choice,
+                                    onClick = {
+                                        transparentPng = false
+                                        project = project.copy(settings = settings.copy(background = choice))
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
+                        if (choices.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
 
@@ -1809,6 +1821,61 @@ private fun ExportFrameTile(
             text = frame.dimensionsLabel,
             fontSize = 9.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun TransparentBackdropSwatch(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val outline = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    }
+    Column(
+        modifier = modifier
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 4.dp)
+            .semantics { contentDescription = "Transparent background" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(shape)
+                .background(Color(0xFF171A21))
+                .border(width = if (selected) 2.dp else 1.dp, color = outline, shape = shape),
+        ) {
+            val cells = 6
+            val cell = size.width / cells
+            for (row in 0 until cells) {
+                for (column in 0 until cells) {
+                    if ((row + column) % 2 == 0) {
+                        drawRect(
+                            color = Color(0xFF333844),
+                            topLeft = Offset(column * cell, row * cell),
+                            size = Size(cell, size.height / cells),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = "Transparent",
+            fontSize = 11.sp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+            },
+            modifier = Modifier.padding(top = 4.dp),
             maxLines = 1,
         )
     }

@@ -47,9 +47,30 @@ class RecordingSamplesTest {
         assertEquals(51_001L,RecordingSamples(listOf(44_000L,95_000L),49_000L).loop(0,2).endUs)
         assertThrows(IllegalArgumentException::class.java) { samples.loop(1,1) }
         assertThrows(IllegalArgumentException::class.java) { samples.loop(0,3) }
-        assertFalse(RecordingSamples(List(49){it*20_000L}).loop(0,49).canPreview)
+        assertFalse(RecordingSamples(List(241){it*12_500L}).loop(0,241).canPreview)
         assertFalse(RecordingSamples(listOf(0L,5_001_000L)).loop(0,2).canPreview)
         assertTrue(RecordingSamples(listOf(0L,1_000_000L),4_000_000L).loop(0,2).canPreview)
+    }
+
+    @Test fun previewCachesFourSecondsAtSixtyFpsUnderTheOldMemoryCeiling() {
+        val times = List(240) { it*1_000_000L/60 }
+        val loop = RecordingSamples(times,4_000_000L).loop(0,times.size)
+        assertTrue(loop.canPreview)
+        assertEquals(239,loop.offsetAt(3_999_999))
+        assertEquals(0,loop.offsetAt(4_000_000))
+        for (count in 2..240) {
+            for ((w,h) in listOf(4096 to 4096,1080 to 1920,1920 to 1080,1 to 4096,4096 to 1,144 to 256)) {
+                val size = RecordingPreviewBudget.size(w,h,count)
+                assertTrue(size.width in 1..minOf(w,384))
+                assertTrue(size.height in 1..minOf(h,384))
+                assertTrue(4L*size.width*size.height*count <= RecordingPreviewBudget.MAX_BYTES)
+                assertEquals(size.width,RecordingPreviewBudget.size(h,w,count).height)
+                assertEquals(size.height,RecordingPreviewBudget.size(h,w,count).width)
+            }
+        }
+        assertEquals(CanvasSize(384,384),RecordingPreviewBudget.size(1024,1024,48))
+        assertEquals(CanvasSize(171,171),RecordingPreviewBudget.size(1024,1024,240))
+        assertEquals(CanvasSize(128,128),RecordingPreviewBudget.size(128,128,240))
     }
 
     @Test fun sampleIndexRejectsExcessAndIllegalTimesWithoutRounding() {

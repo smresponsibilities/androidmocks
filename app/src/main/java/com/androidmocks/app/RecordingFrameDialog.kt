@@ -223,6 +223,7 @@ internal fun RecordingFrameDialog(controller: RecordingFrameController) {
         text={ Column(Modifier.heightIn(max=370.dp).verticalScroll(rememberScrollState()),
             verticalArrangement=Arrangement.spacedBy(6.dp)) {
             if (state.loading || state.preparingLoop) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.preparingLoop) Text(stringResource(R.string.recording_preparing_loop),style=MaterialTheme.typography.bodySmall)
             val activeFrame = playing?.frames?.get(offset) ?: state.preview
             activeFrame?.let { frame ->
                 Image(remember(frame){frame.asImageBitmap()},stringResource(R.string.recording_preview),

@@ -9,6 +9,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
 import com.androidmocks.model.RecordingSamples
+import com.androidmocks.model.RecordingPreviewBudget
 import java.io.IOException
 import java.io.InterruptedIOException
 
@@ -17,19 +18,17 @@ internal object RecordingBufferDecoder {
     private const val PREVIEW_EDGE = 2048
     private const val MAX_PIXELS = 4_194_304L
 
-    private const val LOOP_EDGE = 384
-
     fun preview(extractor: MediaExtractor,track: Int,targetUs: Long,current: ()->Boolean): Bitmap =
-        decode(extractor,track,listOf(targetUs),PREVIEW_EDGE,current).single()
+        decode(extractor,track,listOf(targetUs),current).single()
 
-    /** One decoder, no per-frame re-seek; maximum retained RGB pixels are
-     * 48 * 384 * 384. A partial/canceled loop is never returned. */
+    /** One decoder and an adaptive frame size under one fixed RGBA memory
+     * budget. A partial/canceled loop is never returned. */
     fun loop(extractor: MediaExtractor,track: Int,targets: List<Long>,current: ()->Boolean): List<Bitmap> {
         require(targets.size in 2..RecordingSamples.MAX_LOOP_FRAMES)
-        return decode(extractor,track,targets,LOOP_EDGE,current)
+        return decode(extractor,track,targets,current)
     }
 
-    private fun decode(extractor: MediaExtractor,track: Int,targets: List<Long>,edge: Int,
+    private fun decode(extractor: MediaExtractor,track: Int,targets: List<Long>,
         current: ()->Boolean): List<Bitmap> {
         if (!current()) throw InterruptedIOException()
         require(targets.zipWithNext().all { (a,b) -> a<b })
@@ -57,7 +56,7 @@ internal object RecordingBufferDecoder {
             }
             codec.configure(format,null,null,0)
             codec.start()
-            receive(codec,extractor,format,targets.toSet(),rotation,edge,frames,current)
+            receive(codec,extractor,format,targets.toSet(),rotation,frames,current)
             if (!current()) throw InterruptedIOException()
             return targets.map(frames::getValue).also { complete = true }
         } finally {
@@ -67,15 +66,23 @@ internal object RecordingBufferDecoder {
     }
 
     private fun receive(codec: MediaCodec,extractor: MediaExtractor,inputFormat: MediaFormat,
-        targets: Set<Long>,rotation: Int,edge: Int,frames: MutableMap<Long,Bitmap>,current: ()->Boolean) {
-        val limit = SystemClock.elapsedRealtime()+12_000
+        targets: Set<Long>,rotation: Int,frames: MutableMap<Long,Bitmap>,current: ()->Boolean) {
+        // Preserve the still/small-loop budget. Dense loops need more decode
+        // work even with a fixed retained-pixel budget. Cap wall time and
+        // abort if the codec stops making observable progress.
+        val start = SystemClock.elapsedRealtime()
+        val limit = start+(12_000L+(targets.size-48).coerceAtLeast(0)*100L).coerceAtMost(30_000L)
+        var progress = start
         val info = MediaCodec.BufferInfo()
         var queued = 0
         var inputEnded = false
-        while (current() && SystemClock.elapsedRealtime()<limit) {
+        var outputEnded = false
+        while (current() && SystemClock.elapsedRealtime()<limit &&
+            SystemClock.elapsedRealtime()-progress<4_000L) {
             if (!inputEnded) {
                 val slot = codec.dequeueInputBuffer(5_000)
                 if (slot>=0) {
+                    progress = SystemClock.elapsedRealtime()
                     val time = extractor.sampleTime
                     if (time<0) {
                         codec.queueInputBuffer(slot,0,0,0,MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -96,24 +103,30 @@ internal object RecordingBufferDecoder {
             }
             val slot = codec.dequeueOutputBuffer(info,5_000)
             if (slot<0) continue
+            progress = SystemClock.elapsedRealtime()
             try {
                 val time = info.presentationTimeUs
                 if (info.size>0 && time in targets && time !in frames &&
                     info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                     if (!current()) throw InterruptedIOException()
                     val image = codec.getOutputImage(slot) ?: throw IOException("Decoder did not provide a frame image")
-                    frames[time] = image.use { pixels(it,codec.getOutputFormat(slot),inputFormat,rotation,edge,current) }
+                    frames[time] = image.use { pixels(it,codec.getOutputFormat(slot),inputFormat,rotation,targets.size,current) }
                     if (frames.size == targets.size) return
                 }
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                    outputEnded = true
+                    break
+                }
             } finally { codec.releaseOutputBuffer(slot,false) }
         }
         if (!current()) throw InterruptedIOException()
-        throw IOException("A decoded frame was missing for the selected source timestamps")
+        val reason = if (outputEnded) "incomplete output" else
+            if (SystemClock.elapsedRealtime()>=limit) "time budget" else "codec stalled"
+        throw IOException("Recording preview $reason (${frames.size}/${targets.size} frames, $queued inputs)")
     }
 
     private fun pixels(image: Image,output: MediaFormat,source: MediaFormat,rotation: Int,
-        edge: Int,current: ()->Boolean): Bitmap {
+        count: Int,current: ()->Boolean): Bitmap {
         val planes = image.planes
         val crop = image.cropRect
         if (image.format!=ImageFormat.YUV_420_888 || planes.size!=3 ||
@@ -135,9 +148,10 @@ internal object RecordingBufferDecoder {
         val sideways = rotation==90 || rotation==270
         val dw = if(sideways) crop.height() else crop.width()
         val dh = if(sideways) crop.width() else crop.height()
-        val scale = minOf(1.0,edge.toDouble()/maxOf(dw,dh))
-        val outW = (dw*scale).toInt().coerceAtLeast(1)
-        val outH = (dh*scale).toInt().coerceAtLeast(1)
+        val size = if (count>1) RecordingPreviewBudget.size(dw,dh,count) else null
+        val stillScale = minOf(1.0,PREVIEW_EDGE.toDouble()/maxOf(dw,dh))
+        val outW = size?.width ?: (dw*stillScale).toInt().coerceAtLeast(1)
+        val outH = size?.height ?: (dh*stillScale).toInt().coerceAtLeast(1)
         val argb = IntArray(outW*outH)
         for (y in 0 until outH) {
             if (!current()) throw InterruptedIOException()

@@ -37,11 +37,15 @@ image only after confirmation.
 ### Inspect a trimmed range before choosing the still
 
 Set **In** on the first frame to include and **Out** on the first frame to
-exclude. Reset restores the original range. **Preview loop** decodes the 2–48
+exclude. Reset restores the original range. **Preview loop** decodes the 2–240
 selected presentation samples (at most 4 seconds) in one pass; each preview is
-bounded to a 384-pixel long edge and only exact indexed timestamps are accepted.
-Playback holds each frame for its original VFR interval, wraps at Out and may
-skip a display refresh without shifting the playback clock. **Inspect this
+bounded to a 384-pixel long edge and the cache adapts resolution so even a full
+four seconds at 60fps fits within the same 27 MiB RGBA pixel budget. Only exact
+indexed timestamps are accepted. Dense ranges have a bounded, cancellable
+30-second wall limit; an idle codec that cannot make progress fails early.
+Playback holds each frame until the next presentation timestamp (or the
+valid container end for the last frame), wraps at Out and may skip a display
+refresh without shifting the playback clock. **Inspect this
 frame** exits playback and independently loads the chosen full-quality still.
 Canceling or leaving the app invalidates the active loop; no partial or
 superseded decode becomes visible. Loop bounds, frames, and original video are
@@ -49,6 +53,9 @@ not saved, and previewing alone never saves anything. No autoplay, video
 export, or live scene recording texture is enabled by this workflow. The original recording is not a project
 asset. Existing scene motion and still export are unchanged.
 
-The test fixture is five original synthetic color markers in a silent H.264
-MP4; `scripts/generate_recording_fixture.py` verifies exact variable timestamps,
-B-frames and decoded markers independently with FFmpeg.
+The original silent H.264 fixture has five color markers; the extended fixtures
+cover a rotated, multi-GOP VFR clip and a full four seconds at 60fps. The
+`generate_recording_fixture.py` and `generate_recording_extended_fixtures.py`
+scripts independently verify exact timestamps, B-frames, rotation and marker
+positions with FFmpeg. All three fixtures are instrumentation-only, never
+included in the app package.

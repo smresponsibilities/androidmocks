@@ -86,8 +86,9 @@
     <string name="recording_set_in">Set in</string>
     <string name="recording_set_out">Set out</string>
     <string name="recording_reset_trim">Reset</string>
-    <string name="recording_loop_limits">Choose 2–48 samples within 4 seconds. The out frame is not played.</string>
+    <string name="recording_loop_limits">Choose 2–240 samples within 4 seconds. The out frame is not played.</string>
     <string name="recording_play_loop">Preview loop</string>
+    <string name="recording_preparing_loop">Preparing preview. Longer ranges may take a few seconds.</string>
     <string name="recording_cancel_loop">Cancel preview</string>
     <string name="recording_stop_loop">Stop preview</string>
     <string name="recording_inspect_frame">Inspect this frame</string>

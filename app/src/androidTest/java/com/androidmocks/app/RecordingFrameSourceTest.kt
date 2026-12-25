@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.androidmocks.model.RecordingPreviewBudget
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
@@ -130,10 +131,65 @@ class RecordingFrameSourceTest {
         }
     }
 
-    private fun mask(bitmap: Bitmap): Int {
-        val pixel = bitmap.getPixel(bitmap.width/2,bitmap.height/2)
-        return (if(Color.red(pixel)>180) 4 else 0) or (if(Color.green(pixel)>180) 2 else 0) or
+    private fun mask(bitmap: Bitmap): Int = colorMask(bitmap.getPixel(bitmap.width/2,bitmap.height/2))
+
+    private fun colorMask(pixel: Int): Int =
+        (if(Color.red(pixel)>180) 4 else 0) or (if(Color.green(pixel)>180) 2 else 0) or
             (if(Color.blue(pixel)>180) 1 else 0)
+
+    @Test fun seekLaterGopAndApplyTheContainerRotationExactlyOnce() {
+        val cache = sandbox()
+        try {
+            RecordingFrameSource.open(cache,{true}) {
+                instrumentation.context.assets.open("recording-late-rotated.mp4")
+            }.use { source ->
+                val samples = source.samples
+                assertEquals(listOf(0L,120_000L,400_000L,2_760_000L,5_200_000L,5_280_000L,
+                    5_640_000L,5_920_000L,6_240_000L),List(samples.count,samples::timeAt))
+                assertTrue(samples.decoderTimeAt(5)>5_000_000L)
+                val frames = source.previewLoop(5,8)
+                try {
+                    for((i,frame) in frames.withIndex()) {
+                        assertEquals(240,frame.width)
+                        assertEquals(160,frame.height)
+                        assertEquals("Rotated marker at relative PTS ${samples.timeAt(5+i)}",listOf(3,7,0)[i],
+                            colorMask(frame.getPixel(40,120)))
+                    }
+                } finally { frames.forEach(Bitmap::recycle) }
+                assertTrue(cache.listFiles()!!.isEmpty())
+            }
+        } finally { cache.deleteRecursively() }
+    }
+
+    @Test fun fourSecondSixtyFpsLoopRetainsEveryFrameUnderTheFixedBudget() {
+        val cache = sandbox()
+        try {
+            RecordingFrameSource.open(cache,{true}) {
+                instrumentation.context.assets.open("recording-sixty-fps.mp4")
+            }.use { source ->
+                val range = source.samples.loop(0,240)
+                assertEquals(240,source.samples.count)
+                for(index in range.indices) {
+                    val expected = (index*1_000_000L+30)/60
+                    assertTrue(kotlin.math.abs(source.samples.timeAt(index)-expected)<=1)
+                }
+                val start = android.os.SystemClock.elapsedRealtime()
+                val frames = source.previewLoop(0,240)
+                try {
+                    val size = RecordingPreviewBudget.size(144,256,240)
+                    assertEquals(240,frames.size)
+                    assertTrue(frames.all { it.width==size.width && it.height==size.height })
+                    val allocated = frames.sumOf { it.allocationByteCount.toLong() }
+                    assertTrue(allocated<=RecordingPreviewBudget.MAX_BYTES)
+                    assertTrue(frames.filterIndexed { i,_-> i%30==0 }.map { frame->
+                        listOf(frame.getPixel(frame.width/3,frame.height/3),frame.getPixel(frame.width/2,frame.height/2),
+                            frame.getPixel(frame.width*2/3,frame.height*2/3))
+                    }.distinct().size>2)
+                    android.util.Log.i("RecordingFrameTest","denseFrames=${frames.size} bytes=$allocated elapsedMs=${android.os.SystemClock.elapsedRealtime()-start}")
+                } finally { frames.forEach(Bitmap::recycle) }
+            }
+            assertTrue(cache.listFiles()!!.isEmpty())
+        } finally { cache.deleteRecursively() }
     }
 
     @Test fun malformedAndCancelledReadLeaveNoNamedOriginal() {

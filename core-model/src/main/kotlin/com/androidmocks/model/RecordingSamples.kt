@@ -49,7 +49,7 @@ class RecordingSamples(timestamps: List<Long>, declaredDurationUs: Long? = null)
 
     companion object {
         const val MAX_LOOP_US = 4_000_000L
-        const val MAX_LOOP_FRAMES = 48
+        const val MAX_LOOP_FRAMES = 240
         const val MAX_US = 60_000_000L
         const val MAX_DECODER_US = 65_000_000L
         const val MAX_SAMPLES = 7_200

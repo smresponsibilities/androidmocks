@@ -42,6 +42,7 @@ class MockupStudioSmokeTest {
         composeRule.onNodeWithText("Compact slab").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Soft corner").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Tall frame").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Import device (GLB + manifest)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Pose").performClick()
         composeRule.onNodeWithText("Hero").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Tabletop").performScrollTo().assertIsDisplayed()

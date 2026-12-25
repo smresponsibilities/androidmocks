@@ -72,8 +72,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.androidmocks.studio.data.LocalDeviceStore
 import com.androidmocks.studio.data.LocalProjectStore
+import com.androidmocks.studio.device.DeviceDefinition
 import com.androidmocks.studio.device.DeviceLibrary
+import com.androidmocks.studio.device.ImportedDeviceCatalog
 import com.androidmocks.studio.media.ScreenshotLoader
 import com.androidmocks.studio.media.UvFixture
 import com.androidmocks.studio.model.BackgroundPreset
@@ -119,6 +122,13 @@ fun MockupStudioScreen(
     val projectStore = remember(context) {
         LocalProjectStore(File(context.filesDir, "projects/current"))
     }
+    val deviceStore = remember(context) {
+        LocalDeviceStore(File(context.filesDir, "devices"))
+    }
+    var importedDevices by remember { mutableStateOf<List<DeviceDefinition>>(emptyList()) }
+    var importingDevice by remember { mutableStateOf(false) }
+    var pendingDeviceGlbUri by remember { mutableStateOf<Uri?>(null) }
+    val deviceCatalog = remember(importedDevices) { ImportedDeviceCatalog(importedDevices) }
     val initialFixture = remember { UvFixture.create() }
     var screenshot by remember { mutableStateOf(initialFixture) }
     var project by remember { mutableStateOf(ProjectDocument()) }
@@ -139,8 +149,8 @@ fun MockupStudioScreen(
 
     val camera = project.camera
     val settings = project.settings
-    val device = remember(project.deviceId) {
-        DeviceLibrary.find(project.deviceId) ?: DeviceLibrary.defaultDevice()
+    val device = remember(project.deviceId, deviceCatalog) {
+        deviceCatalog.find(project.deviceId) ?: DeviceLibrary.defaultDevice()
     }
     val timeline = project.timeline
     val playheadUs = project.playheadUs
@@ -268,6 +278,43 @@ fun MockupStudioScreen(
         if (uri != null) importScreenshot(uri)
     }
 
+    fun importDevice(manifestUri: Uri, glbUri: Uri) {
+        scope.launch {
+            importingDevice = true
+            try {
+                val definition = withContext(Dispatchers.IO) {
+                    val manifestInput = context.contentResolver.openInputStream(manifestUri)
+                        ?: error("Could not open the selected device manifest.")
+                    val manifestJson = deviceStore.readManifest(manifestInput)
+                    val glbInput = context.contentResolver.openInputStream(glbUri)
+                        ?: error("Could not open the selected GLB file.")
+                    deviceStore.persist(manifestJson, glbInput)
+                }
+                importedDevices = deviceCatalog.register(definition).imported
+                project = project.copy(deviceId = definition.id)
+                projectNotice = "Device \"${definition.displayName}\" imported and saved in this device's private storage."
+                snackbarHostState.showSnackbar("Device imported: ${definition.displayName}")
+            } catch (error: Exception) {
+                snackbarHostState.showSnackbar(error.message ?: "Couldn't import that device asset.")
+            } finally {
+                importingDevice = false
+            }
+        }
+    }
+
+    val deviceManifestPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val glbUri = pendingDeviceGlbUri
+        pendingDeviceGlbUri = null
+        if (uri != null && glbUri != null) importDevice(uri, glbUri)
+    }
+
+    val deviceGlbPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            pendingDeviceGlbUri = uri
+            deviceManifestPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }
+    }
+
     LaunchedEffect(sharedImageUri, projectLoaded) {
         val uri = sharedImageUri
         if (projectLoaded && uri != null) {
@@ -319,6 +366,9 @@ fun MockupStudioScreen(
 
     LaunchedEffect(projectStore) {
         val restored = withContext(Dispatchers.IO) { projectStore.load() }
+        importedDevices = withContext(Dispatchers.IO) {
+            runCatching { deviceStore.loadAll() }.getOrDefault(emptyList())
+        }
         project = restored.document
         projectReadOnly = restored.readOnly
         projectNotice = restored.statusMessage
@@ -584,7 +634,7 @@ fun MockupStudioScreen(
                             when (panel) {
                                 StudioPanel.PHONE -> {
                 SectionTitle("DEVICE")
-                DeviceLibrary.builtIns().toList().chunked(2).forEach { options ->
+                deviceCatalog.all().toList().chunked(2).forEach { options ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -600,8 +650,24 @@ fun MockupStudioScreen(
                         if (options.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
+                OutlinedButton(
+                    onClick = {
+                        deviceGlbPicker.launch(arrayOf("model/gltf-binary", "application/octet-stream"))
+                    },
+                    enabled = !importingDevice,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp),
+                ) {
+                    if (importingDevice) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (importingDevice) "Validating device…" else "Import device (GLB + manifest)")
+                }
                 Text(
-                    "Original unbranded geometry · ${(device.dimensions.widthMeters * 1000).toInt()} × ${(device.dimensions.heightMeters * 1000).toInt()} × ${(device.dimensions.depthMeters * 1000).toInt()} mm",
+                    (if (device.imported) "Imported device · " else "Original unbranded geometry · ") +
+                        "${(device.dimensions.widthMeters * 1000).toInt()} × " +
+                        "${(device.dimensions.heightMeters * 1000).toInt()} × " +
+                        "${(device.dimensions.depthMeters * 1000).toInt()} mm",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                     modifier = Modifier.padding(top = 6.dp),

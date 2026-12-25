@@ -11,7 +11,7 @@ object DeviceLibrary {
     const val MAX_IMPORTED_DEVICES = 8
     const val MAX_IMPORTED_GEOMETRY_BYTES = 32L * 1024L * 1024L
 
-    private const val SCENE_UNITS_PER_METER = 10f
+    const val SCENE_UNITS_PER_METER = 10f
     private const val SCREEN_PROTRUSION_METERS = 0.0003f
 
     private val builtIns = listOf(

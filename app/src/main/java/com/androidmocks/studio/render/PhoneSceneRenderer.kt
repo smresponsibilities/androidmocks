@@ -331,7 +331,7 @@ class PhoneSceneRenderer(
             if (transparentBackground) 0f else 1f,
         )
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        if (!transparentBackground && background.isGradient) {
+        if (!transparentBackground && (background.isGradient || background.isScene)) {
             drawBackgroundGradient(background)
         }
         GLES20.glUseProgram(program)

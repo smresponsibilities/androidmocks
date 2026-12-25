@@ -192,11 +192,13 @@ class ImageQualityTest {
         view.setStudioSettings(StudioSettings.DEFAULT.copy(background = BackgroundPreset.CYCLORAMA))
         val opaque = render(view, 180, 320)
         try {
-            val center = opaque.getPixel(opaque.width / 2, opaque.height * 3 / 4)
+            // Sample the backdrop clear of the device: left of the body near the vignette center,
+            // and the bottom-left corner where the falloff is strongest.
+            val nearCenter = opaque.getPixel(opaque.width * 25 / 100, opaque.height * 45 / 100)
             val corner = opaque.getPixel(2, opaque.height - 3)
-            assertEquals(255, Color.alpha(center))
+            assertEquals(255, Color.alpha(nearCenter))
             assertEquals(255, Color.alpha(corner))
-            val centerLuma = (Color.red(center) + Color.green(center) + Color.blue(center)).toFloat()
+            val centerLuma = (Color.red(nearCenter) + Color.green(nearCenter) + Color.blue(nearCenter)).toFloat()
             val cornerLuma = (Color.red(corner) + Color.green(corner) + Color.blue(corner)).toFloat()
             assertTrue(
                 "Scene backdrop is not brighter toward the center: center=$centerLuma corner=$cornerLuma",

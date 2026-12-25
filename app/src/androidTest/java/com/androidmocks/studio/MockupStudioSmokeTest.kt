@@ -49,6 +49,19 @@ class MockupStudioSmokeTest {
     }
 
     @Test
+    fun projectSelectionSurvivesActivityRecreation() {
+        composeRule.onNodeWithText("Phone").performClick()
+        composeRule.onNodeWithText("Tall frame").performScrollTo().performClick()
+        composeRule.onNodeWithText("75 × 174 × 9 mm").performScrollTo().assertIsDisplayed()
+
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Phone").performClick()
+        composeRule.onNodeWithText("75 × 174 × 9 mm").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun exportFramesAreAvailableForSocialOutput() {
         composeRule.onNodeWithText("Export").performClick()
         composeRule.onNodeWithText("EXPORT FRAME").performScrollTo().assertIsDisplayed()

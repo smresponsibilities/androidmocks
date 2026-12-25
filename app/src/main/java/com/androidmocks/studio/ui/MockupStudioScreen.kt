@@ -741,7 +741,11 @@ fun MockupStudioScreen(
                         deviceGlbPicker.launch(arrayOf("model/gltf-binary", "application/octet-stream"))
                     },
                     enabled = !importingDevice,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .height(44.dp)
+                        .semantics { contentDescription = "Import device from a GLB file and its manifest" },
                 ) {
                     if (importingDevice) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -762,7 +766,10 @@ fun MockupStudioScreen(
                     TextButton(
                         onClick = { devicePendingRemoval = device },
                         enabled = !removingDevice && !importingDevice,
-                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .semantics { contentDescription = "Remove the selected imported device" },
                     ) {
                         if (removingDevice) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -1008,7 +1015,10 @@ fun MockupStudioScreen(
                             projectExportPicker.launch("AndroidMocks-project.androidmocks")
                         },
                         enabled = !exportingProject,
-                        modifier = Modifier.weight(1f).height(44.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .semantics { contentDescription = "Export the project as an archive" },
                     ) {
                         if (exportingProject) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -1021,7 +1031,10 @@ fun MockupStudioScreen(
                             projectImportPicker.launch(arrayOf("application/zip", "application/octet-stream"))
                         },
                         enabled = !importingProject,
-                        modifier = Modifier.weight(1f).height(44.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .semantics { contentDescription = "Import a project archive" },
                     ) {
                         if (importingProject) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)

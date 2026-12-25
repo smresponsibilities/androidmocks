@@ -509,6 +509,10 @@ class PhoneSceneRenderer(
             background.bottomGreen,
             background.bottomBlue,
         )
+        GLES20.glUniform1i(
+            GLES20.glGetUniformLocation(backgroundProgram, "uStyle"),
+            if (background.isScene) 1 else 0,
+        )
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(positionLocation)
         GLES20.glDepthMask(true)
@@ -643,9 +647,11 @@ class PhoneSceneRenderer(
         const val BACKGROUND_VERTEX_SHADER = """
             attribute vec2 aPosition;
             varying float vFactor;
+            varying vec2 vUv;
             void main() {
                 gl_Position = vec4(aPosition, 0.0, 1.0);
                 vFactor = aPosition.y * 0.5 + 0.5;
+                vUv = aPosition * 0.5 + 0.5;
             }
         """
 
@@ -653,9 +659,15 @@ class PhoneSceneRenderer(
             precision mediump float;
             uniform vec3 uTopColor;
             uniform vec3 uBottomColor;
+            uniform int uStyle;
             varying float vFactor;
+            varying vec2 vUv;
             void main() {
-                gl_FragColor = vec4(mix(uBottomColor, uTopColor, vFactor), 1.0);
+                vec3 vertical = mix(uBottomColor, uTopColor, vFactor);
+                vec2 offset = (vUv - vec2(0.5, 0.55)) * vec2(1.0, 0.78);
+                float radius = clamp(length(offset) * 2.1, 0.0, 1.0);
+                vec3 scene = mix(uTopColor, uBottomColor, radius);
+                gl_FragColor = vec4(mix(vertical, scene, float(uStyle)), 1.0);
             }
         """
 

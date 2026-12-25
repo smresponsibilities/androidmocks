@@ -1607,12 +1607,23 @@ private fun BackgroundSwatch(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(14.dp)
-    val brush = Brush.verticalGradient(
-        colors = listOf(
-            Color(preset.red, preset.green, preset.blue, 1f),
-            Color(preset.bottomRed, preset.bottomGreen, preset.bottomBlue, 1f),
-        ),
-    )
+    val brush = if (preset.isScene) {
+        Brush.radialGradient(
+            colors = listOf(
+                Color(preset.red, preset.green, preset.blue, 1f),
+                Color(preset.bottomRed, preset.bottomGreen, preset.bottomBlue, 1f),
+            ),
+            center = Offset(0.5f, 0.55f),
+            radius = 520f,
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(preset.red, preset.green, preset.blue, 1f),
+                Color(preset.bottomRed, preset.bottomGreen, preset.bottomBlue, 1f),
+            ),
+        )
+    }
     Column(
         modifier = modifier
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)

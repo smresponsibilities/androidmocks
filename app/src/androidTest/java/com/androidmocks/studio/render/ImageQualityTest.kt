@@ -186,6 +186,28 @@ class ImageQualityTest {
     }
 
     @Test
+    fun sceneBackdropRendersABrightCenterOverDarkEdges() {
+        val view = sceneView()
+        view.setCamera(CameraState.DEFAULT.withYaw(0f).withPitch(0f))
+        view.setStudioSettings(StudioSettings.DEFAULT.copy(background = BackgroundPreset.CYCLORAMA))
+        val opaque = render(view, 180, 320)
+        try {
+            val center = opaque.getPixel(opaque.width / 2, opaque.height * 3 / 4)
+            val corner = opaque.getPixel(2, opaque.height - 3)
+            assertEquals(255, Color.alpha(center))
+            assertEquals(255, Color.alpha(corner))
+            val centerLuma = (Color.red(center) + Color.green(center) + Color.blue(center)).toFloat()
+            val cornerLuma = (Color.red(corner) + Color.green(corner) + Color.blue(corner)).toFloat()
+            assertTrue(
+                "Scene backdrop is not brighter toward the center: center=$centerLuma corner=$cornerLuma",
+                centerLuma > cornerLuma + 90f,
+            )
+        } finally {
+            opaque.recycle()
+        }
+    }
+
+    @Test
     fun movingFocusAwayFromTheDeviceSoftensTheScreenFixture() {
         val view = sceneView()
         val checkerboard = createCheckerboard()

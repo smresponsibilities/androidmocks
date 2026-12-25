@@ -1,8 +1,20 @@
 package com.androidmocks.studio.model
 
 /** Output RGB values are normalized to 0..1 and interpreted as display-space colors. */
+enum class BackgroundStyle {
+    /** One flat color; top equals bottom. */
+    SOLID,
+
+    /** Two-stop vertical gradient from top to bottom. */
+    VERTICAL,
+
+    /** Synthetic studio scene: bright center falling off to the edges (radial vignette). */
+    SCENE,
+}
+
 enum class BackgroundPreset(
     val label: String,
+    val style: BackgroundStyle,
     val red: Float,
     val green: Float,
     val blue: Float,
@@ -10,16 +22,21 @@ enum class BackgroundPreset(
     val bottomGreen: Float,
     val bottomBlue: Float,
 ) {
-    GRAPHITE("Graphite", 0.035f, 0.045f, 0.065f, 0.035f, 0.045f, 0.065f),
-    BLUE_STUDIO("Blue", 0.055f, 0.11f, 0.19f, 0.055f, 0.11f, 0.19f),
-    WARM_STUDIO("Warm", 0.24f, 0.19f, 0.16f, 0.24f, 0.19f, 0.16f),
-    SOFT_WHITE("Soft white", 0.82f, 0.83f, 0.85f, 0.82f, 0.83f, 0.85f),
-    MIDNIGHT("Midnight", 0.12f, 0.18f, 0.34f, 0.02f, 0.035f, 0.08f),
-    AURORA("Aurora", 0.07f, 0.27f, 0.24f, 0.035f, 0.065f, 0.14f),
+    GRAPHITE("Graphite", BackgroundStyle.SOLID, 0.035f, 0.045f, 0.065f, 0.035f, 0.045f, 0.065f),
+    BLUE_STUDIO("Blue", BackgroundStyle.SOLID, 0.055f, 0.11f, 0.19f, 0.055f, 0.11f, 0.19f),
+    WARM_STUDIO("Warm", BackgroundStyle.SOLID, 0.24f, 0.19f, 0.16f, 0.24f, 0.19f, 0.16f),
+    SOFT_WHITE("Soft white", BackgroundStyle.SOLID, 0.82f, 0.83f, 0.85f, 0.82f, 0.83f, 0.85f),
+    MIDNIGHT("Midnight", BackgroundStyle.VERTICAL, 0.12f, 0.18f, 0.34f, 0.02f, 0.035f, 0.08f),
+    AURORA("Aurora", BackgroundStyle.VERTICAL, 0.07f, 0.27f, 0.24f, 0.035f, 0.065f, 0.14f),
+    SPOTLIGHT("Spotlight", BackgroundStyle.SCENE, 0.34f, 0.31f, 0.27f, 0.05f, 0.05f, 0.06f),
+    CYCLORAMA("Cyclorama", BackgroundStyle.SCENE, 0.55f, 0.56f, 0.58f, 0.10f, 0.11f, 0.13f),
     ;
 
     val isGradient: Boolean
-        get() = red != bottomRed || green != bottomGreen || blue != bottomBlue
+        get() = style == BackgroundStyle.VERTICAL
+
+    val isScene: Boolean
+        get() = style == BackgroundStyle.SCENE
 }
 
 /** Pure renderer settings; angles are degrees, focus distance is meters, blur amount is UV/meter. */

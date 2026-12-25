@@ -14,7 +14,7 @@ Compare browser-based mockup editors, static frame generators and desktop Blende
 
 ## Listing addendum 2026-12-26
 
-The public listing now also advertises device color variants, lens blur with adjustable focus distance, range, strength and direction, automatic screen-recording-dot cleanup, bundled studio-scene backdrops, PNG/JPEG up to 3x, 2K and 60 fps pro exports, and an MCP/CLI agent integration for the Mac build. In independent terms, AndroidMocks implements adjustable focus distance, strength (blur amount) and range; blur direction, recording-dot cleanup, bundled scene backdrops and agent integrations remain out of scope for the offline Android prototype and are not parity claims. The physical-device and codec claims stay gated by the roadmap.
+The public listing now also advertises device color variants, lens blur with adjustable focus distance, range, strength and direction, automatic screen-recording-dot cleanup, bundled studio-scene backdrops, PNG/JPEG up to 3x, 2K and 60 fps pro exports, and an MCP/CLI agent integration for the Mac build. In independent terms, AndroidMocks implements adjustable focus distance, strength (blur amount) and range, and synthetic studio-scene vignette backdrops; blur direction, recording-dot cleanup and agent integrations remain out of scope for the offline Android prototype and are not parity claims. The physical-device and codec claims stay gated by the roadmap.
 
 ## Clean-room method
 

@@ -31,12 +31,14 @@ class StudioSettingsTest {
     }
 
     @Test
-    fun backgroundPaletteIncludesBoundedSolidAndTwoStopGradientPresets() {
+    fun backgroundPaletteIncludesBoundedSolidGradientAndScenePresets() {
         val presets = BackgroundPreset.values().toList()
         assertEquals(presets.size, presets.map { it.label }.toSet().size)
-        assertEquals(4, presets.count { !it.isGradient })
+        assertEquals(4, presets.count { !it.isGradient && !it.isScene })
         val gradients = presets.filter { it.isGradient }
         assertEquals(listOf(BackgroundPreset.MIDNIGHT, BackgroundPreset.AURORA), gradients)
+        val scenes = presets.filter { it.isScene }
+        assertEquals(listOf(BackgroundPreset.SPOTLIGHT, BackgroundPreset.CYCLORAMA), scenes)
         presets.forEach { preset ->
             listOf(
                 preset.red,
@@ -51,6 +53,12 @@ class StudioSettingsTest {
         }
         gradients.forEach { preset ->
             assertTrue(preset.red != preset.bottomRed || preset.green != preset.bottomGreen || preset.blue != preset.bottomBlue)
+        }
+        // Studio scenes read as a lit backdrop: the center must be clearly brighter than the edge.
+        scenes.forEach { preset ->
+            val center = preset.red + preset.green + preset.blue
+            val edge = preset.bottomRed + preset.bottomGreen + preset.bottomBlue
+            assertTrue("$preset is not brighter at the center", center > edge + 0.15f)
         }
     }
 }

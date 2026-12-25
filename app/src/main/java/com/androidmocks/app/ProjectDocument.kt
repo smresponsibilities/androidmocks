@@ -14,6 +14,11 @@ internal data class ProjectMedia(val sha256: String, val mimeType: String,
     }
 }
 
+/** Transient picker destination and expected original. Never contains a source URI. */
+internal data class OriginalPhotoRequest(val projectId: String,val media: ProjectMedia) {
+    fun appliesTo(document: ProjectDocument?): Boolean = document!=null && document.projectId==projectId && document.screenMedia==media
+}
+
 /** Studio v1 project contract. Render and export jobs use immutable snapshots. */
 internal data class ProjectDocument(val projectId: String, val revision: Long,
     val scene: Scene, val screenMedia: ProjectMedia?, val screenFit: String,

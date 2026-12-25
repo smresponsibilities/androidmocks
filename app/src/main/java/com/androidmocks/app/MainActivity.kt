@@ -2,6 +2,7 @@ package com.androidmocks.app
 
 import android.os.Bundle
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -93,6 +94,9 @@ class MainActivity : ComponentActivity() {
     private var photoPalette by mutableStateOf<List<Int>>(emptyList())
     private var importing by mutableStateOf(false)
     private var photoError by mutableStateOf(false)
+    private var originalPhotoRequest by mutableStateOf<OriginalPhotoRequest?>(null)
+    private var restoringOriginal by mutableStateOf(false)
+    private var originalRestoreMessage by mutableStateOf<Int?>(null)
     private var screenFit by mutableStateOf(ScreenFit.CONTAIN)
     private var stillExport by mutableStateOf(StillExportRecipe())
     private var recordingTarget: String? = null
@@ -116,7 +120,7 @@ class MainActivity : ComponentActivity() {
         catch (_: RuntimeException) { recordingTarget = null; photoError = true }
     }
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && document != null && !projectLoading && recording.ui == null) {
+        if (uri != null && document != null && !projectLoading && !exportingOrImporting()) {
             val generation = ++photoGeneration
             importing = true
             photoError = false
@@ -230,7 +234,8 @@ class MainActivity : ComponentActivity() {
                 hasPhoto = value.screenMedia != null
                 photoPalette = result.palette
                 missingMedia = result.missingMedia
-                photoError = result.missingMedia
+                photoError = false // Missing media has its own recovery status and actions.
+                originalRestoreMessage = null
                 projectRecovered = result.recovered
                 projectSaveFailed = false
                 status = R.string.fixture_waiting
@@ -261,7 +266,7 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    private fun exportingOrImporting() = exportBusy || importing || recording.ui != null
+    private fun exportingOrImporting() = exportBusy || importing || originalPhotoRequest!=null || recording.ui != null
     private fun deleteProject(id: String) {
         if (id == document?.projectId || exportingOrImporting() || projectLoading || projectsLoading) return
         projectDelete = null
@@ -367,6 +372,66 @@ class MainActivity : ComponentActivity() {
     private val saveJpegDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.JPEG.mimeType)) { uri ->
         onStillDocument(StillFormat.JPEG,uri)
     }
+    // Register after the existing picker/export contracts so their keys stay in order.
+    private val originalPhotoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val request = originalPhotoRequest
+        originalPhotoRequest = null
+        if (request!=null && uri!=null && missingMedia && request.appliesTo(document) &&
+            !projectLoading && !exportingOrImporting()) restoreOriginalSelection(request,uri)
+    }
+
+    private fun pickOriginalPhoto() {
+        if (!missingMedia || projectLoading || exportingOrImporting() || recordingTarget!=null) return
+        val current=document ?: return
+        val media=current.screenMedia ?: return
+        originalPhotoRequest=OriginalPhotoRequest(current.projectId,media)
+        originalRestoreMessage=null
+        pauseMotion()
+        try { originalPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        catch (_: RuntimeException) { originalPhotoRequest=null; originalRestoreMessage=R.string.photo_relink_error }
+    }
+
+    private fun restoreOriginalSelection(request: OriginalPhotoRequest,uri: Uri) {
+        if (uri.scheme!="content") { originalRestoreMessage=R.string.photo_relink_error; return }
+        restoringOriginal=true
+        importing=true
+        photoError=false
+        originalRestoreMessage=R.string.photo_relink_running
+        val generation=++photoGeneration
+        val future=projectStore.restoreOriginalPhoto(request,uri)
+        photoWorker.execute {
+            val completed=runCatching { future.get() }
+            runOnUiThread {
+                val result=completed.getOrNull()
+                if (isDestroyed || generation!=photoGeneration || !request.appliesTo(document)) {
+                    result?.let(projectStore::release)
+                    return@runOnUiThread
+                }
+                restoringOriginal=false
+                importing=false
+                if (result==null) {
+                    val failure=completed.exceptionOrNull()
+                    val cause=(failure as? ExecutionException)?.cause ?: failure
+                    originalRestoreMessage=if(cause is ProjectStorage.OriginalMediaMismatch)
+                        R.string.photo_relink_mismatch else R.string.photo_relink_error
+                } else try {
+                    val view=viewport()
+                    view.showPhoto(result.takeBitmap(),screenFit)
+                    photoPalette=result.palette
+                    hasPhoto=true
+                    missingMedia=false
+                    originalRestoreMessage=R.string.photo_relink_success
+                    // The same verified blob serves the existing manifest. Do not create
+                    // an undo entry, change its revision, or rewrite a recovered primary.
+                } catch (_: RuntimeException) {
+                    originalRestoreMessage=R.string.photo_relink_preview_retry
+                } finally {
+                    projectStore.release(result)
+                }
+            }
+        }
+    }
+
     private fun onStillDocument(format: StillFormat, uri: android.net.Uri?) {
         val holder = exportHolder
         if (holder.session.stage != StillExportSession.Stage.PICKER || holder.session.format != format) {
@@ -460,13 +525,19 @@ class MainActivity : ComponentActivity() {
         if(!accepted) holder.finish(token,R.string.still_error)
     }
 
-    private fun pickPhoto() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    private fun pickPhoto() {
+        if (projectLoading || exportingOrImporting()) return
+        originalRestoreMessage=null
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     internal fun changeFit(mode: ScreenFit) {
         screenFit = mode
         studioViewport?.changeScreenFit(mode)
         saveEditor()
     }
     private fun clearPhoto() {
+        if (originalPhotoRequest!=null || restoringOriginal) return
+        originalRestoreMessage=null
         photoGeneration++
         importing = false
         photoError = false
@@ -518,7 +589,8 @@ class MainActivity : ComponentActivity() {
                 }
             } else key(projectId) { StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,
-                    ::pickPhoto,::pickRecording,::clearPhoto,::changeFit),
+                    ::pickPhoto,::pickRecording,::clearPhoto,::changeFit,::pickOriginalPhoto,
+                    originalPhotoRequest!=null || restoringOriginal,originalRestoreMessage),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,
                     ::selectGlare,canEditScenePreset(),::selectLookPreset),
@@ -842,7 +914,8 @@ private enum class ProjectCreation(val label: Int) {
 // UI state and actions are grouped by inspector domain rather than passed as a flat screen signature.
 private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseFinish:(StudioFinish)->Unit,
     val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val fit:ScreenFit,
-    val pickPhoto:()->Unit,val pickRecording:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit)
+    val pickPhoto:()->Unit,val pickRecording:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit,
+    val pickOriginal:()->Unit,val originalBusy:Boolean,val originalMessage:Int?)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
     val saveNamed:(String)->Unit,val recallNamed:(String)->Unit,val removeNamed:(String)->Unit)
@@ -888,25 +961,32 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                                     modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
                                     Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
                                 }
-                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,modifier=Modifier.heightIn(min=48.dp)) {
+                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=!device.originalBusy,modifier=Modifier.heightIn(min=48.dp)) {
                                     Text(stringResource(R.string.photo_clear))
                                 }
                             } else Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                 Button(onClick=device.pickPhoto,enabled=!device.importing) {
                                     Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
                                 }
-                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto) { Text(stringResource(R.string.photo_clear)) }
+                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=!device.originalBusy) { Text(stringResource(R.string.photo_clear)) }
                             }
                         }
                         if(largeText) photoActions()
                         DeviceCards(state.scene.device,labels,device.chooseDevice)
                         FinishSwatches(state.scene.finish,device.chooseFinish)
                         if(!largeText) photoActions()
+                        if (project.missingMedia) {
+                            OutlinedButton(onClick=device.pickOriginal,
+                                enabled=!device.importing && !device.originalBusy && !output.exportBusy,
+                                modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.photo_relink_action)) }
+                            Text(stringResource(R.string.photo_relink_help),style=MaterialTheme.typography.bodySmall)
+                        }
+                        device.originalMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
                         OutlinedButton(onClick=device.pickRecording,enabled=!device.importing && !output.exportBusy,
                             modifier=Modifier.heightIn(min=48.dp)) {
                             Text(stringResource(R.string.recording_title))
                         }
-                        if (device.importing) Text(stringResource(R.string.photo_loading))
+                        if (device.importing && !device.originalBusy) Text(stringResource(R.string.photo_loading))
                         if (device.photoError) Text(stringResource(R.string.photo_error))
                         if (device.hasPhoto) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = device.fit == ScreenFit.CONTAIN, onClick = { device.changeFit(ScreenFit.CONTAIN) },

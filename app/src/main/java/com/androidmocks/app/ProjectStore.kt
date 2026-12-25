@@ -175,6 +175,35 @@ internal class ProjectStore(
         }
     })
 
+    fun restoreOriginalPhoto(request: OriginalPhotoRequest,uri: Uri): Future<ImportedPhoto> {
+        require(uri.scheme=="content")
+        return restoreOriginalPhotoStream(request) { requireNotNull(openImage(uri)) }
+    }
+
+    /** Restore just the private blob. Pending layout saves and both manifest revisions are untouched. */
+    internal fun restoreOriginalPhotoStream(request: OriginalPhotoRequest,source: ()->InputStream): Future<ImportedPhoto> = io.submit(Callable {
+        val saved = storage.load(request.projectId) as? ProjectStorage.Loaded.Found
+        if (!request.appliesTo(saved?.value)) throw IOException("Original image no longer belongs to this project")
+        val expected=request.media
+        var preview: Bitmap? = null
+        var staged: ProjectStorage.Imported? = null
+        try {
+            staged=source().use { input ->
+                storage.restoreOriginal(input,expected.sha256,expected.byteSize) { file ->
+                    require(mimeType(file)==expected.mimeType) { "Original image type does not match" }
+                    val image=PhotoImport.decode(file)
+                    preview=image
+                    require(image.width==expected.width && image.height==expected.height) { "Original image size does not match" }
+                }
+            }
+            ImportedPhoto(expected,requireNotNull(preview),staged)
+        } catch (failure: Exception) {
+            preview?.recycle()
+            staged?.close()
+            throw failure
+        }
+    })
+
     /** Verify hash and metadata before reconstructing preview. No stale provider URI required. */
     fun decodePhoto(media: ProjectMedia): Future<Bitmap> = io.submit(Callable { decodeVerified(media) })
 

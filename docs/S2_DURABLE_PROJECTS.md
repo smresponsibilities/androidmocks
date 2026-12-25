@@ -55,3 +55,25 @@ serialized lane. No format, app permissions or media behavior changes.
 The host regression runs the actual project-open and save-queue code against
 real temporary files with a test document codec. It does not certify the native
 Studio UI or emulate the Android JSON runtime.
+
+## Restore the original screen image (B13-T02)
+
+If a project opens without its screen image, use **Device → Restore original
+image** and choose the same source file. Android's [scoped photo picker](https://developer.android.com/training/data-storage/shared/photo-picker)
+provides only that file. The Activity binds the choice to the current project
+and its expected image; a result with no matching pending request is ignored.
+If Studio is recreated while choosing, reopen the action to try again. To
+change the artwork intentionally, use **Replace photo** instead.
+
+A restore must match the saved byte count and SHA-256 before decoding. The
+image format and bounded decoded dimensions must also match before the private
+blob is published. A missing blob can be recreated; an existing corrupt regular
+file can be atomically replaced by its verified original. Non-regular objects,
+substitutes, decode errors and changed temporary files are refused without a new
+blob. The current and backup manifests, crop, scene, undo history and selection
+are not rewritten by the restore. No provider path or URI grant is persisted.
+
+Filesystem tests cover restored and absent bytes, rejected substitutes and
+non-regular paths, unchanged shared project manifests, and staging cleanup. The
+Android decode test uses an original tiny synthetic fixture; building it does
+not establish that the picker or device-rendered preview ran.

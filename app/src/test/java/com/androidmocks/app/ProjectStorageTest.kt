@@ -97,6 +97,78 @@ class ProjectStorageTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun relinkAnOriginalAfterPrivateBlobDamage() {
+        val root=Files.createTempDirectory("media-relink-repair").toFile()
+        val original="original-project-source".toByteArray()
+        try {
+            val store=ProjectStorage(root,Codec)
+            val hash=store.ingest(original.inputStream(),50){}.use { it.hash }
+            val edited=Doc("study",2,setOf(hash),"camera and crop")
+            store.createNew(edited.copy(revision=1))
+            store.save(edited)
+            store.createNew(Doc("variant",1,setOf(hash),"separate scene"))
+            store.rememberSelection("study")
+            val files=listOf("projects/study/project.json","projects/study/project.json.bak","projects/variant/project.json","active-project")
+            val unchanged=files.associateWith { File(root,it).readBytes() }
+            requireNotNull(store.resolve(hash)).writeText("damaged")
+            check(store.resolve(hash)==null)
+            store.restoreOriginal(original.inputStream(),hash,original.size.toLong()) { stage ->
+                check(stage.readBytes().contentEquals(original))
+                check(store.resolve(hash)==null) // Nothing published until inspection succeeds.
+            }.use { relinked ->
+                check(relinked.hash==hash && relinked.bytes==original.size.toLong())
+                check(requireNotNull(store.resolve(hash)).readBytes().contentEquals(original))
+            }
+            check(unchanged.all { (path,content)->content.contentEquals(File(root,path).readBytes()) })
+            check(store.load("study")==ProjectStorage.Loaded.Found(edited,false))
+            check(File(root,"media/.staging").listFiles()!!.isEmpty())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun wrongOrFailedRelinkNeverDecodesMismatchedBytesOrPublishesASecondBlob() {
+        val root=Files.createTempDirectory("media-relink-reject").toFile()
+        val original="stored".toByteArray()
+        try {
+            val store=ProjectStorage(root,Codec)
+            val hash=store.ingest(original.inputStream(),20){}.use { it.hash }
+            store.createNew(Doc("project",1,setOf(hash)))
+            val blob=requireNotNull(store.resolve(hash)).apply { writeText("damaged") }
+            for (wrong in listOf("", "short", "differ", "long content")) {
+                var inspected=false
+                val result=runCatching { store.restoreOriginal(wrong.byteInputStream(),hash,original.size.toLong()) { inspected=true } }
+                check(!inspected && result.exceptionOrNull() is ProjectStorage.OriginalMediaMismatch)
+            }
+            check(runCatching { store.restoreOriginal(original.inputStream(),hash,original.size.toLong()) { error("decode rejected") } }.isFailure)
+            check(runCatching { store.restoreOriginal(original.inputStream(),hash,original.size.toLong()) { it.writeText("forged") } }.isFailure)
+            check(blob.readText()=="damaged")
+            check(File(root,"media").listFiles()!!.filter { it.isFile } == listOf(blob))
+            check(File(root,"media/.staging").listFiles()!!.isEmpty())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun restoreAnAbsentBlobButNeverReplaceANonRegularPathOrRewriteValidBytes() {
+        val root=Files.createTempDirectory("media-relink-absent").toFile()
+        val original="no replacements".toByteArray()
+        try {
+            val store=ProjectStorage(root,Codec)
+            val hash=store.ingest(original.inputStream(),20){}.use { it.hash }
+            store.createNew(Doc("project",1,setOf(hash)))
+            val blob=requireNotNull(store.resolve(hash))
+            check(blob.delete() && blob.mkdir())
+            val child=File(blob,"leave.txt").apply { writeText("keep") }
+            check(runCatching { store.restoreOriginal(original.inputStream(),hash,original.size.toLong()){} }.isFailure)
+            check(child.readText()=="keep")
+            check(child.delete() && blob.delete())
+            store.restoreOriginal(original.inputStream(),hash,original.size.toLong()){}.close()
+            check(requireNotNull(store.resolve(hash)).readBytes().contentEquals(original))
+            check(blob.setLastModified(20_000))
+            val mtime=blob.lastModified()
+            store.restoreOriginal(original.inputStream(),hash,original.size.toLong()){}.close()
+            check(blob.lastModified()==mtime)
+            check(File(root,"media/.staging").listFiles()!!.isEmpty())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun atomicRecoveryMediaAndEnumeration(){
     var n=0
     fun checkThat(value:Boolean){check(value);n++}

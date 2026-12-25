@@ -22,6 +22,7 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         fun media(value: T): Set<String>
     }
     class FutureSchema(val version: Int): IOException("Unsupported project schema: $version")
+    class OriginalMediaMismatch: IOException("Image does not match the stored original")
     sealed interface Loaded<out T> {
         data class Found<T>(val value: T, val recovered: Boolean): Loaded<T>
         data object Missing: Loaded<Nothing>
@@ -179,7 +180,16 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         atomicWrite(primary,encoded)
     }
     /** Validates the staged bytes before promotion. Returned pin protects uncommitted media from GC. */
-    @Synchronized fun ingest(input: InputStream,limit: Long,inspect: (File)->Unit): Imported {
+    @Synchronized fun ingest(input: InputStream,limit: Long,inspect: (File)->Unit): Imported =
+        storeMedia(input,limit,null,inspect)
+
+    /** Only verified bytes for an already referenced original can replace a corrupt blob. */
+    @Synchronized fun restoreOriginal(input: InputStream,hash: String,bytes: Long,inspect: (File)->Unit): Imported {
+        require(hashPattern.matches(hash))
+        return storeMedia(input,bytes,hash,inspect)
+    }
+
+    private fun storeMedia(input: InputStream,limit: Long,expectedHash: String?,inspect: (File)->Unit): Imported {
         require(limit in 1..500L*1024*1024)
         val tmp=File.createTempFile("ingest-",".tmp",staging)
         try {
@@ -193,18 +203,28 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
                     if(n<0) break
                     if(n==0) throw IOException("Empty stream read")
                     total+=n
-                    if(total>limit) throw IOException("Media exceeds byte limit")
+                    if (total>limit) {
+                        if (expectedHash!=null) throw OriginalMediaMismatch()
+                        throw IOException("Media exceeds byte limit")
+                    }
                     md.update(buf,0,n); out.write(buf,0,n)
                 }
-                if(total==0L) throw IOException("Empty media")
+                if (total==0L && expectedHash==null) throw IOException("Empty media")
                 out.fd.sync()
             }
+            val h=digest(md.digest())
+            if (expectedHash!=null && (h!=expectedHash || total!=limit)) throw OriginalMediaMismatch()
+            // Reject wrong candidates before decoding and leave no unreferenced blob.
             inspect(tmp)
             if(Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
-            val h=digest(md.digest()); val dest=blob(h)
+            val dest=blob(h)
             if(tmp.length()!=total || hash(tmp)!=h) throw IOException("Staged media changed during inspection")
             if(present(dest)) {
-                if(!regular(dest) || dest.length()!=total || hash(dest)!=h) throw IOException("Existing media hash mismatch")
+                if (!regular(dest)) throw IOException("Existing media is not a regular file")
+                if (dest.length()!=total || hash(dest)!=h) {
+                    if (expectedHash==null) throw IOException("Existing media hash mismatch")
+                    Files.move(tmp.toPath(),dest.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
+                }
             } else Files.move(tmp.toPath(),dest.toPath(),ATOMIC_MOVE)
             return Imported(h,total,lease(setOf(h)))
         } finally { tmp.delete() }

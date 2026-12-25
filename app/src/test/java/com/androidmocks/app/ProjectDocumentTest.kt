@@ -5,6 +5,17 @@ import org.junit.Test
 import com.androidmocks.model.*
 
 class ProjectDocumentTest {
+    @Test fun originalImageRequestIsValidForOnlyThatProjectAndMedia() {
+        val old=ProjectMedia("a".repeat(64),"image/png",720,1536,500)
+        val current=ProjectDocument.empty("original").edit(screenMedia=old)
+        val selected=OriginalPhotoRequest(current.projectId,old)
+        check(selected.appliesTo(current.edit(screenFit="COVER"))) // camera/layout edits are unrelated
+        check(!selected.appliesTo(current.edit(screenMedia=null)))
+        check(!selected.appliesTo(current.edit(screenMedia=old.copy(width=721))))
+        check(!selected.appliesTo(current.fork("other",true)))
+        check(!selected.appliesTo(null))
+    }
+
     @Test fun validatedSnapshotsAndRevisions() {
     var n=0
     fun ok(v:Boolean) { check(v); n++ }

@@ -27,23 +27,29 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.MotionEase
 import com.androidmocks.model.MotionKeyframe
+import com.androidmocks.model.MotionPreviewWindow
 import com.androidmocks.model.MotionSeconds
 import com.androidmocks.model.MotionStoryboard
 import com.androidmocks.model.MotionTimeline
 import com.androidmocks.model.StudioMotionPreset
 import com.androidmocks.model.TimelineLayout
 
+internal data class MotionReviewOptions(val selectedOnly: Boolean,val repeat: Boolean,
+    val chooseScope:(Boolean)->Unit,val chooseRepeat:(Boolean)->Unit)
+
 @Composable
 internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boolean, index: Int,
     error: Boolean, enabled: Boolean, add: () -> Unit, select: (Int) -> Unit, replace: () -> Unit,
     remove: () -> Unit, update: (Long,Long,MotionEase) -> Unit, preset: (StudioMotionPreset) -> Unit,
     scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit,
-    organize:(MotionStoryboard.Command)->Unit,organizeReady:Boolean) {
+    organize:(MotionStoryboard.Command)->Unit,organizeReady:Boolean,review:MotionReviewOptions) {
     val keys = timeline?.keyframes.orEmpty()
     val selected = keys.getOrNull(index)
     val duration = timeline?.durationUs ?: 0L
+    val selectedRange = remember(timeline,index) { timeline?.let { MotionPreviewWindow.selected(it,index) } }
+    val scopedRange = selectedRange.takeIf { review.selectedOnly }
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        Button(onClick=toggle,enabled=enabled && duration>0) {
+        Button(onClick=toggle,enabled=enabled && (playing || duration>0 && (!review.selectedOnly || scopedRange!=null))) {
             Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
         }
         TextButton(onClick=exit,enabled=enabled && time!=null) { Text(stringResource(R.string.motion_edit)) }
@@ -53,8 +59,9 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     }
     if (timeline!=null) {
         Text(stringResource(R.string.motion_time,(time ?: 0L)/1_000_000.0,duration/1_000_000.0))
+        if (duration>0) MotionReviewControls(review,scopedRange,selectedRange!=null,index,enabled && organizeReady && !playing)
         val native=LocalView.current
-        TimelineTrack(timeline,time ?: 0L,index,enabled,select,move)
+        TimelineTrack(timeline,time ?: 0L,index,enabled,select,move,scopedRange)
         var lastSnap by remember(timeline) { mutableLongStateOf(-1L) }
         Slider(value=(time ?: 0L).toFloat().coerceIn(0f,duration.toFloat()),
             onValueChange={
@@ -131,6 +138,24 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     Text(stringResource(R.string.motion_help),style=MaterialTheme.typography.bodySmall)
 }
 
+@Composable private fun MotionReviewControls(review:MotionReviewOptions,window:MotionPreviewWindow?,
+    hasSelectedRange:Boolean,index:Int,enabled:Boolean) {
+    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected=!review.selectedOnly,onClick={review.chooseScope(false)},enabled=enabled,
+            modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.motion_review_all))})
+        FilterChip(selected=review.selectedOnly,onClick={review.chooseScope(true)},enabled=enabled && hasSelectedRange,
+            modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.motion_review_selected))})
+        FilterChip(selected=review.repeat,onClick={review.chooseRepeat(!review.repeat)},enabled=enabled,
+            modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.motion_review_repeat))})
+    }
+    if (review.selectedOnly) {
+        val text = if (window==null) stringResource(R.string.motion_review_no_duration)
+        else stringResource(R.string.motion_review_limits,stringResource(R.string.motion_pose,index+1),
+            MotionSeconds.format(window.startUs),MotionSeconds.format(window.endUs))
+        Text(text,style=MaterialTheme.typography.bodySmall)
+    }
+}
+
 @Composable private fun PoseStoryboard(timeline: MotionTimeline,index: Int,enabled: Boolean,
     act: (MotionStoryboard.Command)->Unit) {
     var open by remember { mutableStateOf(false) }
@@ -196,7 +221,8 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
 }
 
 /** Proportional track, separate accessible pose buttons remain below for overlapping keys. */
-@Composable private fun TimelineTrack(timeline:MotionTimeline,time:Long,selected:Int,enabled:Boolean,select:(Int)->Unit,move:(Int,Long)->Unit) {
+@Composable private fun TimelineTrack(timeline:MotionTimeline,time:Long,selected:Int,enabled:Boolean,select:(Int)->Unit,move:(Int,Long)->Unit,
+    review:MotionPreviewWindow?) {
     val keys=timeline.keyframes;val starts=TimelineLayout.starts(timeline);val duration=timeline.durationUs.coerceAtLeast(1L)
     BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp).background(StudioSurround,RoundedCornerShape(8.dp))) {
         val usable=(maxWidth-48.dp).coerceAtLeast(1.dp)
@@ -204,6 +230,11 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         Canvas(Modifier.fillMaxSize()) {
             val margin=24.dp.toPx();val span=(size.width-margin*2).coerceAtLeast(1f)
             fun x(t:Long)=margin+span*(t.toDouble()/duration).toFloat()
+            review?.let { window ->
+                val start=x(window.startUs)
+                drawRect(StudioAccent.copy(alpha=.20f),Offset(start,size.height/2-12.dp.toPx()),
+                    Size(x(window.endUs)-start,24.dp.toPx()))
+            }
             drawRect(StudioStroke,Offset(margin,size.height/2-2.dp.toPx()),Size(span,4.dp.toPx()))
             keys.forEachIndexed { i,key ->
                 val start=x(starts[i]);val end=x((starts[i]+key.holdUs).coerceAtMost(duration))

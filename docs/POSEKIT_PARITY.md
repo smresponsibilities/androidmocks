@@ -120,3 +120,21 @@ are unchanged. Changes are only offered in edit mode, not during playback,
 scrubbing or export. The text buttons wrap at narrow widths and complement
 rather than replace the proportional timing track. Native motion-to-MP4 is
 still disabled; interpreting the timeline in the model is not encoder proof.
+
+## Motion review — isolate and repeat a selected move (B10)
+
+**Selected move** previews only the selected camera pose’s hold and outgoing
+transition; the highlighted time window and exact positions stay visible on
+the normal timeline. An instantaneous cut with no hold is not playable as a
+standalone window. **Whole motion** returns to the full sequence. **Repeat
+preview** wraps on the exclusive end rather than showing the end pose every
+loop. An ordinary one-shot still finishes at the exact destination, including
+right-continuous cuts. After a pause, Play resumes an in-range cursor or
+restarts at the selected window’s first instant. The full project remains
+scrubbable.
+
+These controls are session-only. The clock still uses [Android’s frame time](https://developer.android.com/reference/android/view/Choreographer.FrameCallback);
+preview does not write poses, change existing still export, or alter the
+sequence’s export timestamps. Changing inspector tabs, opening the Library, or leaving the app pauses the
+preview. Opening another project does not carry over preview scopes or start
+playback. Native MP4 remains disabled.

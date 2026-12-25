@@ -27,6 +27,11 @@
     <string name="motion_pause">Pause</string>
     <string name="motion_edit">Return to edit</string>
     <string name="motion_time">%1$.2f / %2$.2f s</string>
+    <string name="motion_review_all">Whole motion</string>
+    <string name="motion_review_selected">Selected move</string>
+    <string name="motion_review_repeat">Repeat preview</string>
+    <string name="motion_review_no_duration">This pose has no hold or move to preview. Choose a different pose or the whole motion.</string>
+    <string name="motion_review_limits">%1$s · Preview: %2$s to %3$s s</string>
     <string name="motion_first_frame">First frame</string>
     <string name="motion_previous_frame">Previous frame</string>
     <string name="motion_next_frame">Next frame</string>

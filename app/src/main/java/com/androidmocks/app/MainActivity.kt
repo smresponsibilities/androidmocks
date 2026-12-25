@@ -46,17 +46,21 @@ class MainActivity : ComponentActivity() {
     private var motionIndex by mutableIntStateOf(0)
     private var motionError by mutableStateOf(false)
     private var motionStartNs = 0L
-    private var motionStartUs = 0L
+    private var motionReviewSegment by mutableStateOf(false)
+    private var motionReviewRepeat by mutableStateOf(false)
+    private var motionPlayback: MotionPlayback? = null
     private val motionClock = Choreographer.getInstance()
     private val motionFrame = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
-            val timeline = editor.scene.motion
-            if (!started || !motionPlaying || timeline == null) { pauseMotion(); return }
+            val playback = motionPlayback
+            if (!started || !motionPlaying || playback == null || playback.timeline !== editor.scene.motion) {
+                pauseMotion(); return
+            }
             if (motionStartNs == 0L) motionStartNs = frameTimeNanos
             val elapsed = ((frameTimeNanos-motionStartNs)/1_000L).coerceAtLeast(0L)
-            val time = (motionStartUs+elapsed).coerceAtMost(timeline.durationUs)
-            showMotionTime(time)
-            if (time == timeline.durationUs) pauseMotion()
+            val frame = playback.window.frame(playback.startUs,elapsed,playback.repeat)
+            showMotionTime(frame.timeUs)
+            if (frame.finished) pauseMotion()
             else motionClock.postFrameCallback(this)
         }
     }
@@ -219,6 +223,8 @@ class MainActivity : ComponentActivity() {
                 editor = EditorState.create(value.scene)
                 motionIndex = value.motionIndex
                 motionPreviewUs = null
+                motionReviewSegment = false
+                motionReviewRepeat = false
                 screenFit = ScreenFit.valueOf(value.screenFit)
                 stillExport = value.stillExport
                 hasPhoto = value.screenMedia != null
@@ -236,6 +242,7 @@ class MainActivity : ComponentActivity() {
 
     private fun listProjects() {
         if (projectLoading || exportingOrImporting() || projectsLoading) return
+        pauseMotion()
         projectsOpen = true
         projectsLoading = true
         projectActionFailed = false
@@ -517,7 +524,8 @@ class MainActivity : ComponentActivity() {
                     ::selectGlare,canEditScenePreset(),::selectLookPreset),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
-                    ::editMotionStoryboard),
+                    ::editMotionStoryboard,MotionReviewOptions(motionReviewSegment,motionReviewRepeat,
+                        ::chooseMotionReviewSegment,::chooseMotionReviewRepeat),::pauseMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,::changeStillExport,::exportStill),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
@@ -642,16 +650,32 @@ class MainActivity : ComponentActivity() {
     internal fun toggleMotion() {
         if (motionPlaying) { pauseMotion(); return }
         val motion = editor.scene.motion ?: return
-        if (!started || exportBusy || editor.activeGestureId != null || motion.durationUs == 0L) return
-        motionStartUs = (motionPreviewUs ?: 0L).let { if (it >= motion.durationUs) 0L else it }
+        if (!started || exportBusy || projectLoading || editor.activeGestureId != null) return
+        val window = (if (motionReviewSegment) MotionPreviewWindow.selected(motion,motionIndex)
+            else MotionPreviewWindow.entire(motion)) ?: return
+        val start = window.startPlaybackFrom(motionPreviewUs)
+        motionPlayback = MotionPlayback(motion,window,start,motionReviewRepeat)
         motionStartNs = 0L // anchor to the first Choreographer callback
         motionPlaying = true
-        showMotionTime(motionStartUs)
+        showMotionTime(start)
         motionClock.postFrameCallback(motionFrame)
+    }
+
+    private fun chooseMotionReviewSegment(selected: Boolean) {
+        if (motionPlaying || exportBusy || projectLoading || editor.activeGestureId != null) return
+        val motion=editor.scene.motion ?: return
+        if (selected && MotionPreviewWindow.selected(motion,motionIndex)==null) return
+        motionReviewSegment=selected
+    }
+
+    private fun chooseMotionReviewRepeat(repeat: Boolean) {
+        if (motionPlaying || exportBusy || projectLoading || editor.activeGestureId != null) return
+        motionReviewRepeat=repeat
     }
 
     private fun pauseMotion() {
         motionClock.removeFrameCallback(motionFrame)
+        motionPlayback = null
         motionPlaying = false
     }
 
@@ -727,7 +751,7 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onRetainCustomNonConfigurationInstance(): Any = exportHolder
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
-    override fun onPause() { resumed=false; super.onPause() }
+    override fun onPause() { resumed=false; pauseMotion(); super.onPause() }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
     override fun onStop() { recording.stopLoop(); pauseMotion(); touch.cancel(); saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
@@ -825,15 +849,18 @@ private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val
 private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val chooseLighting:(StudioLighting)->Unit,
     val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,
     val chooseGlare:(StudioGlare)->Unit,val canApplyPreset:Boolean,val choosePreset:(StudioLookPreset)->Unit)
+private data class MotionPlayback(val timeline: MotionTimeline,val window: MotionPreviewWindow,val startUs: Long,val repeat: Boolean)
 private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
     val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit,val insertPose:()->Unit,
-    val organize:(MotionStoryboard.Command)->Unit)
+    val organize:(MotionStoryboard.Command)->Unit,val review:MotionReviewOptions,val pausePreview:()->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
     val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
+
+private const val MOTION_INSPECTOR_TAB=4
 
 @Composable
 private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewport,device:DeviceTools,
@@ -845,7 +872,10 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     val aspect = recipe.aspect
     val longEdge = recipe.longEdge
     var showExport by rememberSaveable { mutableStateOf(false) }
-    StudioChrome(tab, { tab=it }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
+    StudioChrome(tab, { next ->
+        if (tab==MOTION_INSPECTOR_TAB && next!=tab) motion.pausePreview()
+        tab=next
+    }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,{showExport=true},viewport,longEdge,
         project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave) {
             when (tab) {
@@ -947,7 +977,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
                         !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
                         motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose,motion.insertPose,motion.organize,
-                        state.activeGestureId==null)
+                        state.activeGestureId==null,motion.review)
             }
     }
     if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,

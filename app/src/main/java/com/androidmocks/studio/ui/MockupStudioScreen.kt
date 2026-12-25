@@ -869,6 +869,43 @@ fun MockupStudioScreen(
                         ) {
                             when (panel) {
                                 StudioPanel.PHONE -> {
+                SectionTitle("TEMPLATES")
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val template = project.copy(
+                                deviceId = "built-in-tall-frame",
+                                camera = CameraPosePreset.HERO.applyTo(project.camera),
+                                exportFrame = ExportFrame.PORTRAIT_9_16,
+                                settings = project.settings.copy(background = BackgroundPreset.MIDNIGHT),
+                            )
+                            project = template
+                            motionController.setManualCamera(template.camera)
+                            projectNotice = "Template applied: product demo pose, 9:16 frame, Midnight backdrop."
+                        },
+                        enabled = !isRecording,
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    ) { Text("Product demo") }
+                    OutlinedButton(
+                        onClick = {
+                            val template = project.copy(
+                                deviceId = DeviceLibrary.DEFAULT_DEVICE_ID,
+                                camera = CameraPosePreset.TABLETOP.applyTo(project.camera),
+                                exportFrame = ExportFrame.PORTRAIT_4_5,
+                                settings = project.settings.copy(background = BackgroundPreset.SOFT_WHITE),
+                            )
+                            project = template
+                            motionController.setManualCamera(template.camera)
+                            projectNotice = "Template applied: tabletop pose, 4:5 frame, Soft White backdrop."
+                        },
+                        enabled = !isRecording,
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    ) { Text("Tabletop") }
+                }
+
                 SectionTitle("DEVICE")
                 deviceCatalog.all().toList().chunked(2).forEach { options ->
                     Row(

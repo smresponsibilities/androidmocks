@@ -39,6 +39,8 @@ class MockupStudioSmokeTest {
     @Test
     fun deviceLibraryAndAnglePresetsAreAvailable() {
         composeRule.onNodeWithText("Phone").performClick()
+        composeRule.onNodeWithText("TEMPLATES").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Product demo").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("DEVICE").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Compact slab").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Soft corner").performScrollTo().assertIsDisplayed()

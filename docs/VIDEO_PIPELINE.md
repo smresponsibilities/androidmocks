@@ -6,6 +6,8 @@ Media3 Transformer supports trimming/transcoding and effects over Android codecs
 
 Read dimensions, duration, rotation, color metadata and track availability before allocation. Preserve variable frame rate (VFR) timestamps. Trim start inclusive/end exclusive; seek to prior sync sample and decode forward. Resolve frameAt(t) to the most recent decoded sample not later than t (document gap policy). Respect crop and SurfaceTexture transform; never use a random current frame for export. Preview may drop frames; export may not silently do so. Handle EOS, seek flush, codec reconfiguration and cancellation. Copy imported media only when needed for durable project ownership, with user-visible storage cost.
 
+Current groundwork: `VideoTrimTimeline` is the pure integer-microsecond trim model (bounded 0.1–60 s range, deterministic monotonic frame presentation times at 1–60 fps, JVM tested) and `VideoClipLoader` walks at most 10,000 sync samples of the first video track through pure `VideoClipAnalysis` (duration, CFR/VFR classification, strictly increasing timestamps; JVM tested). The loader itself is not yet exercised in CI because no synthetic MP4 fixture is generated in instrumentation; trim UI, preview texture and the codec export job remain open and stay gated by the M0 timestamp spike on hardware.
+
 ## Synchronization
 
 Use integer microseconds for source time, rational frame rate and explicit decoder acknowledgements; reject stale frames after seek using generation IDs. Bound decoder queues, wait for expected texture updates with timeout, and cleanly fail on deadlock. Audio muted by default for M4; later optional AAC track with trimmed alignment. HDR tone mapping is opt-in/explicit until validated.

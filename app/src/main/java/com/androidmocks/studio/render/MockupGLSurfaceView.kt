@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.Surface
 import com.androidmocks.studio.device.DeviceDefinition
 import com.androidmocks.studio.device.DeviceLibrary
 import com.androidmocks.studio.model.CameraState
@@ -40,6 +41,7 @@ class MockupGLSurfaceView(
         preserveEGLContextOnPause = true
         setRenderer(sceneRenderer)
         renderMode = RENDERMODE_WHEN_DIRTY
+        sceneRenderer.videoFrameCallback = { requestRender() }
     }
 
     fun setOnCameraGestureListener(listener: (dx: Float, dy: Float, scale: Float) -> Unit) {
@@ -117,6 +119,22 @@ class MockupGLSurfaceView(
             sceneRenderer.setDevice(device)
             requestRender()
         }
+    }
+
+    /**
+     * Starts video preview on the device screen. The callback delivers a Surface on the main
+     * thread; the caller owns the player and must stop it via [stopVideo].
+     */
+    fun startVideo(onSurfaceReady: (Surface) -> Unit) {
+        queueEvent { sceneRenderer.startVideoInternal(onSurfaceReady) }
+    }
+
+    fun stopVideo() {
+        queueEvent { sceneRenderer.stopVideoInternal() }
+    }
+
+    fun setOnVideoDetached(listener: (() -> Unit)?) {
+        sceneRenderer.onVideoDetached = listener
     }
 
     fun renderPng(

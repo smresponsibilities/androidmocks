@@ -1,12 +1,15 @@
 package com.androidmocks.studio.render
 
 import android.graphics.Bitmap
+import android.graphics.SurfaceTexture
+import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
+import android.view.Surface
 import com.androidmocks.studio.device.DeviceDefinition
 import com.androidmocks.studio.device.DeviceLibrary
 import com.androidmocks.studio.model.BackgroundPreset
@@ -46,6 +49,21 @@ class PhoneSceneRenderer(
     private var bodyTexture = 0
     private var bodyTextureStale = bodyTextureBytes != null
     private var screenData = initialDevice.screenMesh
+
+    // Video preview: an external OES texture fed by SurfaceTexture. Created, updated and destroyed
+    // only on the GL renderer thread; the player owning the Surface lives in the UI layer and is
+    // notified through onVideoDetached when the GL surface takes the resources away.
+    @Volatile
+    private var videoActive = false
+    private var videoTexture = 0
+    private var videoSurfaceTexture: SurfaceTexture? = null
+    @Volatile
+    private var videoFrameReady = false
+    private var videoHasFrame = false
+    private val videoTransform = FloatArray(16)
+    private var videoProgram = 0
+    var videoFrameCallback: (() -> Unit)? = null
+    var onVideoDetached: (() -> Unit)? = null
     private val focusPlaneData = buildFocusPlaneMesh()
     private val backgroundData = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
     private var screenBuffer = floatBuffer(screenData)
@@ -54,6 +72,7 @@ class PhoneSceneRenderer(
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+        videoProgram = createProgram(VERTEX_SHADER, VIDEO_FRAGMENT_SHADER)
         backgroundProgram = createProgram(BACKGROUND_VERTEX_SHADER, BACKGROUND_FRAGMENT_SHADER)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -61,6 +80,7 @@ class PhoneSceneRenderer(
         createScreenshotTexture()
         bodyTexture = 0
         if (bodyTextureBitmap != null || bodyTextureStale) uploadBodyTexture()
+        releaseVideoResources(notifyUi = true)
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -70,7 +90,7 @@ class PhoneSceneRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        drawScene(surfaceWidth, surfaceHeight, transparentBackground = false, showFocusPlane = true)
+        drawScene(surfaceWidth, surfaceHeight, transparentBackground = false, showFocusPlane = true, allowVideoFrame = true)
     }
 
     fun setCamera(value: CameraState) {
@@ -165,7 +185,7 @@ class PhoneSceneRenderer(
                 "The device could not create an export render target."
             }
 
-            drawScene(width, height, transparentBackground, showFocusPlane)
+            drawScene(width, height, transparentBackground, showFocusPlane, allowVideoFrame = false)
             val rgba = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
             GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, rgba)
             val pixels = IntArray(width * height)
@@ -229,6 +249,59 @@ class PhoneSceneRenderer(
         return true
     }
 
+    /**
+     * Creates the external OES video texture and its SurfaceTexture on the GL renderer thread and
+     * hands the caller a Surface for the player through the main thread. Call via
+     * [MockupGLSurfaceView.startVideo], which queues this onto the GL thread.
+     */
+    fun startVideoInternal(onSurfaceReady: (Surface) -> Unit) {
+        if (videoSurfaceTexture == null) {
+            val texture = IntArray(1)
+            GLES20.glGenTextures(1, texture, 0)
+            videoTexture = texture[0]
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexture)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
+            val surfaceTexture = SurfaceTexture(videoTexture)
+            surfaceTexture.setOnFrameAvailableListener(
+                {
+                    videoFrameReady = true
+                    videoFrameCallback?.invoke()
+                },
+                mainHandler,
+            )
+            videoSurfaceTexture = surfaceTexture
+        }
+        videoActive = true
+        videoHasFrame = false
+        val surfaceTexture = videoSurfaceTexture ?: return
+        mainHandler.post { onSurfaceReady(Surface(surfaceTexture)) }
+    }
+
+    /** Stops video preview and frees the GL-side resources; call via [MockupGLSurfaceView.stopVideo]. */
+    fun stopVideoInternal() {
+        releaseVideoResources(notifyUi = false)
+    }
+
+    private fun releaseVideoResources(notifyUi: Boolean) {
+        val wasActive = videoActive
+        videoActive = false
+        videoFrameReady = false
+        videoHasFrame = false
+        videoSurfaceTexture?.release()
+        videoSurfaceTexture = null
+        if (videoTexture != 0) {
+            GLES20.glDeleteTextures(1, intArrayOf(videoTexture), 0)
+            videoTexture = 0
+        }
+        if (notifyUi && wasActive) {
+            mainHandler.post { onVideoDetached?.invoke() }
+        }
+    }
+
     private fun createScreenshotTexture() {
         val texture = IntArray(1)
         GLES20.glGenTextures(1, texture, 0)
@@ -247,6 +320,7 @@ class PhoneSceneRenderer(
         height: Int,
         transparentBackground: Boolean,
         showFocusPlane: Boolean,
+        allowVideoFrame: Boolean,
     ) {
         GLES20.glViewport(0, 0, width, height)
         val background = studioSettings.background
@@ -331,14 +405,19 @@ class PhoneSceneRenderer(
             drawMesh(buffer, bodyVertexCounts[index])
         }
 
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, screenshotTexture)
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uTexture"), 0)
-        GLES20.glUniform1f(useTextureLocation, 1f)
-        GLES20.glUniform1f(screenLocation, 1f)
-        GLES20.glUniform4f(colorLocation, 1f, 1f, 1f, 1f)
-        drawMesh(screenBuffer, screenData.size / FLOATS_PER_VERTEX)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        val videoDrawable = allowVideoFrame && videoActive && videoSurfaceTexture != null
+        if (videoDrawable) {
+            drawScreenWithVideoFrame(mvp, viewModel, model)
+        } else {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, screenshotTexture)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uTexture"), 0)
+            GLES20.glUniform1f(useTextureLocation, 1f)
+            GLES20.glUniform1f(screenLocation, 1f)
+            GLES20.glUniform4f(colorLocation, 1f, 1f, 1f, 1f)
+            drawMesh(screenBuffer, screenData.size / FLOATS_PER_VERTEX)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        }
 
         if (showFocusPlane) {
             drawFocusPlane(
@@ -352,6 +431,57 @@ class PhoneSceneRenderer(
                 focusPlaneLocation,
             )
         }
+    }
+
+    /**
+     * Draws the screen with the latest decoded video frame on the GL renderer thread. Consumes at
+     * most one pending frame per draw; repeated draws keep showing the last frame.
+     */
+    private fun drawScreenWithVideoFrame(mvp: FloatArray, viewModel: FloatArray, model: FloatArray) {
+        val surfaceTexture = videoSurfaceTexture ?: return
+        if (videoFrameReady) {
+            surfaceTexture.updateTexImage()
+            surfaceTexture.getTransformMatrix(videoTransform)
+            videoFrameReady = false
+            videoHasFrame = true
+        }
+        if (!videoHasFrame) {
+            // No frame decoded yet; keep the screenshot visible instead of a black screen.
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, screenshotTexture)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uTexture"), 0)
+            GLES20.glUniform1f(
+                GLES20.glGetUniformLocation(program, "uUseTexture"),
+                1f,
+            )
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uScreen"), 1f)
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(program, "uColor"), 1f, 1f, 1f, 1f)
+            drawMesh(screenBuffer, screenData.size / FLOATS_PER_VERTEX)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            return
+        }
+
+        GLES20.glUseProgram(videoProgram)
+        val mvpLocation = GLES20.glGetUniformLocation(videoProgram, "uMvp")
+        val modelLocation = GLES20.glGetUniformLocation(videoProgram, "uModel")
+        val viewModelLocation = GLES20.glGetUniformLocation(videoProgram, "uViewModel")
+        val transformLocation = GLES20.glGetUniformLocation(videoProgram, "uVideoTransform")
+        val focusDistanceLocation = GLES20.glGetUniformLocation(videoProgram, "uFocusDistance")
+        val blurAmountLocation = GLES20.glGetUniformLocation(videoProgram, "uBlurAmount")
+        val colorLocation = GLES20.glGetUniformLocation(videoProgram, "uColor")
+        GLES20.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+        GLES20.glUniformMatrix4fv(modelLocation, 1, false, model, 0)
+        GLES20.glUniformMatrix4fv(viewModelLocation, 1, false, viewModel, 0)
+        GLES20.glUniformMatrix4fv(transformLocation, 1, false, videoTransform, 0)
+        GLES20.glUniform1f(focusDistanceLocation, studioSettings.focusDistanceMeters)
+        GLES20.glUniform1f(blurAmountLocation, studioSettings.blurAmount)
+        GLES20.glUniform4f(colorLocation, 1f, 1f, 1f, 1f)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexture)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uVideo"), 0)
+        drawMesh(screenBuffer, screenData.size / FLOATS_PER_VERTEX)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
+        GLES20.glUseProgram(program)
     }
 
     private fun drawBackgroundGradient(background: BackgroundPreset) {
@@ -540,6 +670,43 @@ class PhoneSceneRenderer(
                 vNormal = mat3(uModel) * aNormal;
                 vUv = aUv;
                 vViewDepth = -(uViewModel * position).z;
+            }
+        """
+
+        const val VIDEO_FRAGMENT_SHADER = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            uniform samplerExternalOES uVideo;
+            uniform mat4 uVideoTransform;
+            uniform vec4 uColor;
+            uniform float uFocusDistance;
+            uniform float uBlurAmount;
+            varying vec3 vNormal;
+            varying vec2 vUv;
+            varying float vViewDepth;
+            void main() {
+                vec2 p = abs(vUv * 2.0 - 1.0);
+                float cornerRadius = 0.12;
+                vec2 q = p - vec2(1.0 - cornerRadius);
+                float outside = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cornerRadius;
+                if (outside > 0.0) discard;
+                vec2 uv = (uVideoTransform * vec4(vUv, 0.0, 1.0)).xy;
+                vec3 baseColor = texture2D(uVideo, uv).rgb;
+                float blurRadius = clamp(abs(vViewDepth - uFocusDistance) * uBlurAmount, 0.0, 0.045);
+                if (blurRadius > 0.0005) {
+                    vec2 dx = vec2(blurRadius, 0.0);
+                    vec2 dy = vec2(0.0, blurRadius);
+                    baseColor = (baseColor * 4.0
+                        + texture2D(uVideo, uv + dx).rgb
+                        + texture2D(uVideo, uv - dx).rgb
+                        + texture2D(uVideo, uv + dy).rgb
+                        + texture2D(uVideo, uv - dy).rgb
+                        + texture2D(uVideo, uv + dx + dy).rgb
+                        + texture2D(uVideo, uv + dx - dy).rgb
+                        + texture2D(uVideo, uv - dx + dy).rgb
+                        + texture2D(uVideo, uv - dx - dy).rgb) / 12.0;
+                }
+                gl_FragColor = vec4(baseColor, uColor.a);
             }
         """
 

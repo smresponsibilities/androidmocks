@@ -222,12 +222,26 @@ fun MockupStudioScreen(
         return updated
     }
 
+    var videoPlayer by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+    var videoOnScreen by remember { mutableStateOf(false) }
+
+    fun stopOnScreenVideo() {
+        videoOnScreen = false
+        videoPlayer?.run {
+            runCatching { stop() }
+            release()
+        }
+        videoPlayer = null
+        sceneView?.stopVideo()
+    }
+
     DisposableEffect(motionController, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> motionController.setLifecycleResumed(true, project.camera)
                 Lifecycle.Event.ON_PAUSE -> {
                     motionController.setLifecycleResumed(false, project.camera)
+                    stopOnScreenVideo()
                     val documentToSave = if (isRecording) {
                         finishRecording("Recording paused when the app left the foreground.")
                     } else {
@@ -460,6 +474,53 @@ fun MockupStudioScreen(
                 snackbarHostState.showSnackbar(error.message ?: "Couldn't import that recording.")
             } finally {
                 importingRecording = false
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { videoPlayer?.release() }
+            videoPlayer = null
+            sceneView?.stopVideo()
+        }
+    }
+
+    fun toggleOnScreenVideo(enabled: Boolean) {
+        if (!enabled) {
+            stopOnScreenVideo()
+            return
+        }
+        val trim = project.videoTrim
+        val hash = project.videoSha256
+        val path = if (hash != null) projectStore.videoPath(hash) else null
+        if (trim == null || path == null || !path.isFile) {
+            snackbarHostState.showSnackbar("Reimport the recording to preview it on the screen.")
+            return
+        }
+        stopOnScreenVideo()
+        val player = android.media.MediaPlayer()
+        videoPlayer = player
+        videoOnScreen = true
+        player.setVolume(0f, 0f)
+        player.setOnErrorListener { _, _, _ ->
+            stopOnScreenVideo()
+            true
+        }
+        sceneView?.setOnVideoDetached {
+            if (videoPlayer === player) stopOnScreenVideo()
+        }
+        sceneView?.startVideo { surface ->
+            runCatching {
+                player.setDataSource(path.absolutePath)
+                player.setSurface(surface)
+                player.isLooping = true
+                player.prepare()
+                player.seekTo((trim.startUs / 1_000L).toInt())
+                player.start()
+            }.onFailure {
+                stopOnScreenVideo()
+                scope.launch { snackbarHostState.showSnackbar("Video preview failed: ${it.message ?: "unknown error"}") }
             }
         }
     }
@@ -1059,6 +1120,25 @@ fun MockupStudioScreen(
                     Text(if (importingRecording) "Analyzing…" else "Import recording")
                 }
                 if (videoTrim != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Play on device screen", color = MaterialTheme.colorScheme.onBackground)
+                            Text(
+                                "Muted preview from the trim start; stills export keeps the screenshot",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            )
+                        }
+                        Switch(
+                            checked = videoOnScreen,
+                            onCheckedChange = { enabled -> toggleOnScreenVideo(enabled) },
+                            modifier = Modifier.semantics { contentDescription = "Play the recording on the device screen" },
+                        )
+                    }
                     StudioSlider(
                         label = "Trim start",
                         valueText = formatTime(videoTrim.startUs),

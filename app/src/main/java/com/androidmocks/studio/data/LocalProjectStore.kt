@@ -128,6 +128,13 @@ internal class LocalProjectStore(private val directory: File) {
         return hash
     }
 
+    /** App-private path of one stored recording; callers must check that the file exists. */
+    @Synchronized
+    fun videoPath(hash: String): File {
+        require(hash.matches(Regex("[0-9a-f]{64}"))) { "Project recording hash is invalid." }
+        return videoFile(hash)
+    }
+
     /** Reads the raw inputs for a portable archive; media must be present when the project references it. */
     @Synchronized
     fun archiveInputs(): ProjectArchiveCodec.Inputs {

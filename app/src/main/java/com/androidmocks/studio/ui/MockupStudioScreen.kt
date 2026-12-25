@@ -34,7 +34,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -877,10 +876,10 @@ fun MockupStudioScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         options.forEach { option ->
-                            FilterChip(
+                            DeviceTile(
+                                device = option,
                                 selected = option.id == project.deviceId,
                                 onClick = { project = project.copy(deviceId = option.id) },
-                                label = { Text(option.displayName) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -1127,10 +1126,10 @@ fun MockupStudioScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         frames.forEach { frame ->
-                            FilterChip(
+                            ExportFrameTile(
+                                frame = frame,
                                 selected = project.exportFrame == frame,
                                 onClick = { project = project.copy(exportFrame = frame) },
-                                label = { Text(frame.label) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -1603,6 +1602,160 @@ private fun BackgroundSwatch(
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
             },
             modifier = Modifier.padding(top = 4.dp),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun DeviceTile(
+    device: com.androidmocks.studio.device.DeviceDefinition,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val tileBackground = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    }
+    val outline = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    }
+    val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (selected) 0.72f else 0.45f)
+    val screenColor = MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.92f else 0.62f)
+    Column(
+        modifier = modifier
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 4.dp)
+            .semantics { contentDescription = "Device ${device.displayName}" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .clip(shape)
+                .background(tileBackground)
+                .border(width = if (selected) 2.dp else 1.dp, color = outline, shape = shape),
+        ) {
+            val aspect = device.dimensions.widthMeters / device.dimensions.heightMeters
+            val phoneHeight = size.height * 0.74f
+            val phoneWidth = phoneHeight * aspect
+            val topLeft = Offset(center.x - phoneWidth / 2f, center.y - phoneHeight / 2f)
+            drawRoundRect(
+                color = bodyColor,
+                topLeft = topLeft,
+                size = Size(phoneWidth, phoneHeight),
+                cornerRadius = CornerRadius(phoneWidth * 0.16f),
+            )
+            val inset = phoneWidth * 0.06f
+            val screenWidth = phoneWidth - inset * 2f
+            val screenHeight = (screenWidth / device.screenAspect)
+                .coerceAtMost(phoneHeight * 0.9f)
+            drawRoundRect(
+                color = screenColor,
+                topLeft = Offset(topLeft.x + inset, topLeft.y + phoneHeight * 0.05f),
+                size = Size(screenWidth, screenHeight),
+                cornerRadius = CornerRadius(screenWidth * 0.08f),
+            )
+            if (device.imported) {
+                drawCircle(
+                    color = bodyColor,
+                    radius = phoneWidth * 0.05f,
+                    center = Offset(topLeft.x + phoneWidth * 0.16f, topLeft.y + phoneHeight * 0.02f),
+                )
+            }
+        }
+        Text(
+            text = device.displayName,
+            fontSize = 11.sp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+            },
+            modifier = Modifier.padding(top = 4.dp),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ExportFrameTile(
+    frame: ExportFrame,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val tileBackground = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    }
+    val outline = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    }
+    val frameColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (selected) 0.72f else 0.45f)
+    val screenColor = MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.92f else 0.62f)
+    Column(
+        modifier = modifier
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 4.dp)
+            .semantics { contentDescription = "Export frame ${frame.label}" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .clip(shape)
+                .background(tileBackground)
+                .border(width = if (selected) 2.dp else 1.dp, color = outline, shape = shape),
+        ) {
+            val aspect = frame.aspectRatio.coerceIn(0.45f, 2.1f)
+            var frameHeight = size.height * 0.72f
+            var frameWidth = frameHeight * aspect
+            if (frameWidth > size.width * 0.78f) {
+                frameWidth = size.width * 0.78f
+                frameHeight = frameWidth / aspect
+            }
+            val topLeft = Offset(center.x - frameWidth / 2f, center.y - frameHeight / 2f)
+            drawRoundRect(
+                color = frameColor,
+                topLeft = topLeft,
+                size = Size(frameWidth, frameHeight),
+                cornerRadius = CornerRadius(frameWidth * 0.08f),
+            )
+            val inset = minOf(frameWidth, frameHeight) * 0.10f
+            drawRoundRect(
+                color = screenColor,
+                topLeft = Offset(topLeft.x + inset, topLeft.y + inset),
+                size = Size(frameWidth - inset * 2f, frameHeight - inset * 2f),
+                cornerRadius = CornerRadius(inset * 0.8f),
+            )
+        }
+        Text(
+            text = frame.label,
+            fontSize = 11.sp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+            },
+            modifier = Modifier.padding(top = 4.dp),
+            maxLines = 1,
+        )
+        Text(
+            text = frame.dimensionsLabel,
+            fontSize = 9.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
             maxLines = 1,
         )
     }

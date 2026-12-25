@@ -1,6 +1,6 @@
 package com.androidmocks.studio.media
 
-import android.content.ContentResolver
+import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -16,10 +16,10 @@ import com.androidmocks.studio.model.VideoClipFacts
 object VideoClipLoader {
     const val MAX_SOURCE_DURATION_US = 120_000_000L
 
-    fun load(contentResolver: ContentResolver, uri: Uri): VideoClipFacts {
+    fun load(context: Context, uri: Uri): VideoClipFacts {
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(contentResolver, uri, null)
+            extractor.setDataSource(context, uri, null)
             val trackIndex = selectVideoTrack(extractor)
             extractor.selectTrack(trackIndex)
             val format = extractor.getTrackFormat(trackIndex)

@@ -446,7 +446,7 @@ fun MockupStudioScreen(
             try {
                 val (facts, hash) = withContext(Dispatchers.IO) {
                     val bytes = readBoundedVideoBytes(context, uri)
-                    val loaded = VideoClipLoader.load(context.contentResolver, uri)
+                    val loaded = VideoClipLoader.load(context, uri)
                     loaded to projectStore.persistVideo(bytes)
                 }
                 project = project.copy(

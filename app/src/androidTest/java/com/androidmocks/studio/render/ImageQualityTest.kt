@@ -232,6 +232,57 @@ class ImageQualityTest {
         }
     }
 
+    @Test
+    fun importedTexturedDeviceRendersItsBaseColorTexture() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store = com.androidmocks.studio.data.LocalDeviceStore(java.io.File(context.filesDir, "devices"))
+        val glb = com.androidmocks.studio.SyntheticDeviceAsset.glb()
+        val imported = store.persist(
+            com.androidmocks.studio.SyntheticDeviceAsset.manifestJson(glb),
+            java.io.ByteArrayInputStream(glb),
+        )
+        try {
+            composeRule.activityRule.scenario.recreate()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Phone").performClick()
+            composeRule.onNodeWithText("Generic device").performScrollTo().performClick()
+            composeRule.waitForIdle()
+
+            val view = sceneView()
+            val bitmap = render(view, 270, 480, transparentBackground = true)
+            try {
+                // The synthetic texture is a constant (0x33, 0x66, 0x99) and the textured body
+                // bypasses lighting, so its pixels must land on that color.
+                var texturedPixels = 0
+                var opaquePixels = 0
+                val pixels = IntArray(bitmap.width * bitmap.height)
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                for (pixel in pixels) {
+                    if (Color.alpha(pixel) > 200) {
+                        opaquePixels++
+                        if (abs(Color.red(pixel) - 0x33) <= 3 &&
+                            abs(Color.green(pixel) - 0x66) <= 3 &&
+                            abs(Color.blue(pixel) - 0x99) <= 3
+                        ) {
+                            texturedPixels++
+                        }
+                    }
+                }
+                assertTrue(
+                    "Textured body pixels missing: textured=$texturedPixels opaque=$opaquePixels",
+                    texturedPixels > 300 && texturedPixels > opaquePixels * 0.2,
+                )
+            } finally {
+                bitmap.recycle()
+            }
+            // Restore the default built-in device so later tests keep their geometry assumptions.
+            composeRule.onNodeWithText("Soft corner").performScrollTo().performClick()
+            composeRule.waitForIdle()
+        } finally {
+            store.delete(imported.id)
+        }
+    }
+
     private fun assertQuadrantOrdering(bitmap: android.graphics.Bitmap, label: String) {
         val expected = intArrayOf(0xFFDB6A52.toInt(), 0xFF326D9A.toInt(), 0xFF347A68.toInt(), 0xFF7352A0.toInt())
         val counts = LongArray(expected.size)

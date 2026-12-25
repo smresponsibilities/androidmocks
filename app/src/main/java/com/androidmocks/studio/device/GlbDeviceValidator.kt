@@ -30,6 +30,7 @@ data class GlbValidationReport(
     val dimensions: DeviceDimensions,
     val screenAspect: Float,
     val deviceDefinition: DeviceDefinition,
+    val bodyTextureBytes: ByteArray?,
 )
 
 /**
@@ -250,6 +251,7 @@ object GlbDeviceValidator {
             actualDimensions,
             actualScreenAspect,
             actualHash,
+            resolveBodyTextureBytes(root, bytes, container.binOffset, bufferViews, meshes[bodyMeshIndex]),
         )
 
         return GlbValidationReport(
@@ -261,6 +263,7 @@ object GlbDeviceValidator {
             dimensions = actualDimensions,
             screenAspect = actualScreenAspect,
             deviceDefinition = converted,
+            bodyTextureBytes = converted.bodyTexture,
         )
     }
 
@@ -567,11 +570,57 @@ object GlbDeviceValidator {
     }
 
     /**
+     * Resolves the bounded body base-color texture from embedded image data. The screen always
+     * shows the imported screenshot instead, so screen materials are ignored. Only one distinct
+     * texture image across all body primitives is supported for now.
+     */
+    private fun resolveBodyTextureBytes(
+        root: Map<String, Any?>,
+        bytes: ByteArray,
+        binOffset: Int,
+        views: List<BufferView>,
+        rawBodyMesh: Any?,
+    ): ByteArray? {
+        val materials = root.optionalArray("materials") ?: return null
+        val textures = root.optionalArray("textures") ?: emptyList()
+        val images = root.optionalArray("images") ?: emptyList()
+        var selectedImageIndex: Int? = null
+        rawBodyMesh.asObject("body mesh").requiredArray("primitives").forEach { rawPrimitive ->
+            val primitive = rawPrimitive.asObject("body primitive")
+            val materialIndex = primitive.optionalInt("material") ?: return@forEach
+            require(materialIndex in materials.indices) {
+                "GLB body primitive references a missing material."
+            }
+            val pbr = materials[materialIndex].asObject("material $materialIndex")
+                .optionalObject("pbrMetallicRoughness") ?: return@forEach
+            val textureIndex = pbr.optionalObject("baseColorTexture")?.requiredInt("index") ?: return@forEach
+            require(textureIndex in textures.indices) {
+                "GLB material texture references a missing texture."
+            }
+            val imageIndex = textures[textureIndex].asObject("texture $textureIndex").requiredInt("source")
+            require(imageIndex in images.indices) {
+                "GLB texture $textureIndex references a missing image."
+            }
+            if (selectedImageIndex == null) {
+                selectedImageIndex = imageIndex
+            } else {
+                require(imageIndex == selectedImageIndex) {
+                    "Only one distinct body base-color texture is supported per device."
+                }
+            }
+        }
+        val imageIndex = selectedImageIndex ?: return null
+        val view = views[images[imageIndex].asObject("image $imageIndex").requiredInt("bufferView")]
+        return bytes.copyOfRange(binOffset + view.offset, binOffset + view.offset + view.length)
+    }
+
+    /**
      * Converts the validated body and screen meshes into renderer vertex data. Coordinates are
      * scaled to scene units ([DeviceLibrary.SCENE_UNITS_PER_METER] per meter); vertices use the
-     * renderer's 8-float layout (x, y, z, nx, ny, nz, u, v). Meshes missing NORMAL attributes get
-     * flat face normals; UVs are passed through unchanged because glTF and the screen plane share
-     * a top-left UV origin.
+     * renderer's 8-float layout (x, y, z, nx, ny, nz, u, v). Body meshes become one entry per
+     * primitive with a parallel "has UVs" flag so the renderer can texture only textured meshes;
+     * meshes missing NORMAL attributes get flat face normals and UVs pass through unchanged,
+     * because glTF and the screen plane share a top-left UV origin.
      */
     private fun convertDevice(
         bytes: ByteArray,
@@ -585,16 +634,33 @@ object GlbDeviceValidator {
         actualDimensions: DeviceDimensions,
         actualScreenAspect: Float,
         actualHash: String,
-    ): DeviceDefinition = DeviceDefinition(
-        id = manifest.id,
-        displayName = manifest.displayName,
-        dimensions = actualDimensions,
-        screenAspect = actualScreenAspect,
-        bodyMeshes = listOf(convertMesh(bytes, binOffset, meshes[bodyMeshIndex], accessors, views)),
-        screenMesh = convertMesh(bytes, binOffset, meshes[screenMeshIndex], accessors, views),
-        imported = true,
-        sha256 = actualHash,
-    )
+        bodyTextureBytes: ByteArray?,
+    ): DeviceDefinition {
+        val bodyMeshes = convertMesh(bytes, binOffset, meshes[bodyMeshIndex], accessors, views)
+        val screenMeshes = convertMesh(bytes, binOffset, meshes[screenMeshIndex], accessors, views)
+        return DeviceDefinition(
+            id = manifest.id,
+            displayName = manifest.displayName,
+            dimensions = actualDimensions,
+            screenAspect = actualScreenAspect,
+            bodyMeshes = bodyMeshes.map { it.data },
+            bodyMeshHasUvs = bodyMeshes.map { it.hasUvs },
+            screenMesh = mergeMeshes(screenMeshes.map { it.data }),
+            imported = true,
+            sha256 = actualHash,
+            bodyTextureBytes = bodyTextureBytes,
+        )
+    }
+
+    private fun mergeMeshes(meshes: List<FloatArray>): FloatArray {
+        val output = FloatArray(meshes.sumOf { it.size })
+        var offset = 0
+        meshes.forEach { mesh ->
+            mesh.copyInto(output, offset)
+            offset += mesh.size
+        }
+        return output
+    }
 
     private fun convertMesh(
         bytes: ByteArray,
@@ -602,13 +668,14 @@ object GlbDeviceValidator {
         rawMesh: Any?,
         accessors: List<Accessor>,
         views: List<BufferView>,
-    ): FloatArray {
+    ): List<ConvertedPrimitive> {
         val primitives = rawMesh.asObject("device mesh").requiredArray("primitives")
-        val sources = primitives.map { primitive -> primitiveSources(binOffset, views, primitive, accessors) }
-        val output = FloatArray(sources.sumOf { it.elementCount * FLOATS_PER_OUTPUT_VERTEX })
-        var cursor = 0
-        sources.forEach { source -> cursor = appendPrimitive(bytes, source, output, cursor) }
-        return output
+        return primitives.map { primitive ->
+            val sources = primitiveSources(binOffset, views, primitive, accessors)
+            val output = FloatArray(sources.elementCount * FLOATS_PER_OUTPUT_VERTEX)
+            appendPrimitive(bytes, sources, output, 0)
+            ConvertedPrimitive(output, hasUvs = sources.uvStart >= 0)
+        }
     }
 
     private fun primitiveSources(
@@ -704,6 +771,8 @@ object GlbDeviceValidator {
     }
 
     private const val FLOATS_PER_OUTPUT_VERTEX = 8
+
+    private class ConvertedPrimitive(val data: FloatArray, val hasUvs: Boolean)
 
     private class PrimitiveSources(
         val positionStart: Int,
@@ -897,6 +966,11 @@ object GlbDeviceValidator {
     private fun Map<String, Any?>.optionalArray(name: String): List<Any?>? {
         if (name !in this) return null
         return this[name] as? List<Any?> ?: throw IllegalArgumentException("GLB field '$name' must be an array.")
+    }
+
+    private fun Map<String, Any?>.optionalObject(name: String): Map<String, Any?>? {
+        if (name !in this) return null
+        return this[name].asObject(name)
     }
 
     private fun Map<String, Any?>.requiredString(name: String): String =

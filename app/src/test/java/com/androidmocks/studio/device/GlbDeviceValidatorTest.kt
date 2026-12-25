@@ -92,6 +92,25 @@ class GlbDeviceValidatorTest {
     }
 
     @Test
+    fun resolvesOneBoundedBodyTextureAndFlagsUvMeshes() {
+        val bytes = SyntheticDeviceGlb.texturedGlb()
+        val report = GlbDeviceValidator.validate(bytes, manifestFor(bytes))
+
+        assertTrue(report.bodyTextureBytes!!.contentEquals(SyntheticDeviceGlb.tinyPng()))
+        assertEquals(listOf(true), report.deviceDefinition.bodyMeshHasUvs)
+        assertEquals(1, report.deviceDefinition.bodyMeshes.size)
+    }
+
+    @Test
+    fun rejectsMoreThanOneDistinctBodyTexture() {
+        val bytes = SyntheticDeviceGlb.texturedGlb(imageCount = 2)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            GlbDeviceValidator.validate(bytes, manifestFor(bytes))
+        }
+    }
+
+    @Test
     fun rejectsScreenMeshWithoutUvAttribute() {
         val json = defaultJson.replace(
             "\"attributes\":{\"POSITION\":2,\"TEXCOORD_0\":3}",

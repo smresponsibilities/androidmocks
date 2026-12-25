@@ -38,11 +38,16 @@ class PhoneSceneRenderer(
     private var surfaceWidth = 1
     private var surfaceHeight = 1
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var bodyData = combineMeshes(initialDevice.bodyMeshes)
+    private var bodyBuffers = List(initialDevice.bodyMeshes.size) { floatBuffer(initialDevice.bodyMeshes[it]) }
+    private var bodyVertexCounts = initialDevice.bodyMeshes.map { it.size / FLOATS_PER_VERTEX }
+    private var bodyMeshHasUvs = initialDevice.bodyMeshHasUvs
+    private var bodyTextureBytes = initialDevice.bodyTexture
+    private var bodyTextureBitmap: Bitmap? = null
+    private var bodyTexture = 0
+    private var bodyTextureStale = bodyTextureBytes != null
     private var screenData = initialDevice.screenMesh
     private val focusPlaneData = buildFocusPlaneMesh()
     private val backgroundData = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
-    private var bodyBuffer = floatBuffer(bodyData)
     private var screenBuffer = floatBuffer(screenData)
     private val focusPlaneBuffer = floatBuffer(focusPlaneData)
     private val backgroundBuffer = floatBuffer(backgroundData)
@@ -54,6 +59,8 @@ class PhoneSceneRenderer(
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glClearColor(0.035f, 0.045f, 0.065f, 1f)
         createScreenshotTexture()
+        bodyTexture = 0
+        if (bodyTextureBitmap != null || bodyTextureStale) uploadBodyTexture()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -74,12 +81,18 @@ class PhoneSceneRenderer(
         studioSettings = value
     }
 
+    /** Called from the Compose main thread; only plain state changes here, GL work stays on the renderer thread. */
     fun setDevice(value: DeviceDefinition) {
         if (device.id == value.id) return
         device = value
-        bodyData = combineMeshes(value.bodyMeshes)
+        bodyBuffers = value.bodyMeshes.map { floatBuffer(it) }
+        bodyVertexCounts = value.bodyMeshes.map { it.size / FLOATS_PER_VERTEX }
+        bodyMeshHasUvs = value.bodyMeshHasUvs
+        if (!value.bodyTexture.contentEquals(bodyTextureBytes)) {
+            bodyTextureBytes = value.bodyTexture
+            bodyTextureStale = true
+        }
         screenData = value.screenMesh
-        bodyBuffer = floatBuffer(bodyData)
         screenBuffer = floatBuffer(screenData)
     }
 
@@ -185,6 +198,37 @@ class PhoneSceneRenderer(
         }
     }
 
+    /**
+     * Uploads or refreshes the imported body texture on the GL renderer thread. Decoding happens
+     * here too: the bytes were size- and dimension-bounded by the GLB preflight, so the one-time
+     * decode stays bounded. Returns whether a texture is bound.
+     */
+    private fun uploadBodyTexture(): Boolean {
+        if (bodyTextureStale) {
+            if (bodyTexture != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(bodyTexture), 0)
+                bodyTexture = 0
+            }
+            bodyTextureBitmap?.recycle()
+            bodyTextureBitmap = bodyTextureBytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+            bodyTextureStale = false
+        }
+        if (bodyTextureBitmap == null) return false
+        if (bodyTexture == 0) {
+            val texture = IntArray(1)
+            GLES20.glGenTextures(1, texture, 0)
+            bodyTexture = texture[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bodyTexture)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bodyTextureBitmap, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        }
+        return true
+    }
+
     private fun createScreenshotTexture() {
         val texture = IntArray(1)
         GLES20.glGenTextures(1, texture, 0)
@@ -271,10 +315,21 @@ class PhoneSceneRenderer(
         )
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBlurAmount"), studioSettings.blurAmount)
         GLES20.glUniform1f(focusPlaneLocation, 0f)
-        GLES20.glUniform4f(colorLocation, 0.10f, 0.15f, 0.22f, 1f)
-        GLES20.glUniform1f(useTextureLocation, 0f)
         GLES20.glUniform1f(screenLocation, 0f)
-        drawMesh(bodyBuffer, bodyData.size / FLOATS_PER_VERTEX)
+        bodyBuffers.forEachIndexed { index, buffer ->
+            val textured = index < bodyMeshHasUvs.size && bodyMeshHasUvs[index] && uploadBodyTexture()
+            if (textured) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bodyTexture)
+                GLES20.glUniform1f(useTextureLocation, 1f)
+                GLES20.glUniform4f(colorLocation, 1f, 1f, 1f, 1f)
+            } else {
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+                GLES20.glUniform1f(useTextureLocation, 0f)
+                GLES20.glUniform4f(colorLocation, 0.10f, 0.15f, 0.22f, 1f)
+            }
+            drawMesh(buffer, bodyVertexCounts[index])
+        }
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, screenshotTexture)
@@ -419,16 +474,6 @@ class PhoneSceneRenderer(
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
         .apply { put(values); position(0) }
-
-    private fun combineMeshes(meshes: List<FloatArray>): FloatArray {
-        val result = FloatArray(meshes.sumOf { it.size })
-        var offset = 0
-        meshes.forEach { mesh ->
-            mesh.copyInto(result, offset)
-            offset += mesh.size
-        }
-        return result
-    }
 
     private fun buildFocusPlaneMesh(): FloatArray {
         val halfWidth = 0.05f

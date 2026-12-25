@@ -94,4 +94,101 @@ object SyntheticDeviceGlb {
          "sha256":"${sha256(bytes)}","dimensionsMeters":{"width":0.08,"height":0.16,"depth":0.01},
          "screenAspect":${0.06f / 0.14f}}
     """
+
+    /** A real 1×1 RGBA PNG, small enough to embed several times in fixtures. */
+    fun tinyPng(): ByteArray {
+        val signature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        fun chunk(type: String, data: ByteArray): ByteArray {
+            val typeBytes = type.toByteArray(StandardCharsets.US_ASCII)
+            val output = java.io.ByteArrayOutputStream()
+            output.write(
+                byteArrayOf(
+                    ((data.size ushr 24) and 0xFF).toByte(),
+                    ((data.size ushr 16) and 0xFF).toByte(),
+                    ((data.size ushr 8) and 0xFF).toByte(),
+                    (data.size and 0xFF).toByte(),
+                ),
+            )
+            output.write(typeBytes)
+            output.write(data)
+            val crc = java.util.zip.CRC32().apply { update(typeBytes); update(data) }
+            val value = crc.value.toInt()
+            output.write(
+                byteArrayOf(
+                    (value ushr 24).toByte(),
+                    (value ushr 16).toByte(),
+                    (value ushr 8).toByte(),
+                    value.toByte(),
+                ),
+            )
+            return output.toByteArray()
+        }
+        val ihdr = byteArrayOf(0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0)
+        val scanline = byteArrayOf(0, 0x33.toByte(), 0x66, 0x99.toByte(), 0xFF.toByte())
+        val compressed = java.io.ByteArrayOutputStream().also { output ->
+            java.util.zip.DeflaterOutputStream(output).use { stream -> stream.write(scanline) }
+        }.toByteArray()
+        return signature + chunk("IHDR", ihdr) + chunk("IDAT", compressed) + chunk("IEND", ByteArray(0))
+    }
+
+    /** One body primitive with UVs and one embedded base-color texture. */
+    fun texturedGlb(imageCount: Int = 1): ByteArray {
+        require(imageCount in 1..2)
+        val png = tinyPng()
+        val base = binaryPayload()
+        val bodyUvs = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f, 0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+        val uvBytes = ByteBuffer.allocate(bodyUvs.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            .apply { bodyUvs.forEach { putFloat(it) } }.array()
+        val binary = base + uvBytes + png + (if (imageCount == 2) png else ByteArray(0))
+        val uvViewOffset = base.size
+        val firstImageOffset = uvViewOffset + uvBytes.size
+        return glb(texturedJson(imageCount, binary.size, uvViewOffset, firstImageOffset, png.size), binary)
+    }
+
+    private fun texturedJson(
+        imageCount: Int,
+        bufferLength: Int,
+        uvViewOffset: Int,
+        firstImageOffset: Int,
+        pngLength: Int,
+    ): String {
+        val baseViews = """
+            {"buffer":0,"byteOffset":0,"byteLength":96},
+            {"buffer":0,"byteOffset":96,"byteLength":72},
+            {"buffer":0,"byteOffset":168,"byteLength":48},
+            {"buffer":0,"byteOffset":216,"byteLength":32},
+            {"buffer":0,"byteOffset":248,"byteLength":12}
+        """
+        val imageViews = (0 until imageCount).joinToString(",") { index ->
+            "{\"buffer\":0,\"byteOffset\":${firstImageOffset + index * pngLength},\"byteLength\":$pngLength}"
+        }
+        val secondPrimitive = if (imageCount == 2) {
+            ",{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":5},\"indices\":1,\"material\":1}"
+        } else {
+            ""
+        }
+        return """
+            {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
+             "nodes":[{"name":"body","mesh":0},{"name":"screen","mesh":1}],
+             "meshes":[
+               {"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":5},"indices":1,"material":0}$secondPrimitive]},
+               {"primitives":[{"attributes":{"POSITION":2,"TEXCOORD_0":3},"indices":4}]}
+             ],
+             "materials":[${(0 until imageCount).joinToString(",") { "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":$it}}}" }}],
+             "textures":[${(0 until imageCount).joinToString(",") { "{\"source\":$it}" }}],
+             "images":[${(0 until imageCount).joinToString(",") { "{\"bufferView\":${6 + it},\"mimeType\":\"image/png\"}" }}],
+             "buffers":[{"byteLength":$bufferLength}],
+             "bufferViews":[$baseViews,
+               {"buffer":0,"byteOffset":$uvViewOffset,"byteLength":64},
+               $imageViews],
+             "accessors":[
+               {"bufferView":0,"componentType":5126,"count":8,"type":"VEC3"},
+               {"bufferView":1,"componentType":5123,"count":36,"type":"SCALAR"},
+               {"bufferView":2,"componentType":5126,"count":4,"type":"VEC3"},
+               {"bufferView":3,"componentType":5126,"count":4,"type":"VEC2"},
+               {"bufferView":4,"componentType":5123,"count":6,"type":"SCALAR"},
+               {"bufferView":5,"componentType":5126,"count":8,"type":"VEC2"}
+             ]}
+        """
+    }
 }

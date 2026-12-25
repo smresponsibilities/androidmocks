@@ -68,6 +68,8 @@ internal class FixtureViewport(
     internal var modelReplacementCount = 0
         private set
     var screenStatusListener: ((Boolean) -> Unit)? = null
+    var stillScreenListener: ((StillScreenPreparation)->Unit)? = null
+    var stillSurfaceListener: ((StudioSurfaceSize?)->Unit)? = null
 
     /** Transfers bitmap ownership; all CPU reads and recycling share one FIFO worker. */
     fun showPhoto(value: Bitmap?, mode: ScreenFit) {
@@ -94,6 +96,7 @@ internal class FixtureViewport(
         val device = studioScene?.device
         val mode = fit
         screenPreparationPending = source != null
+        stillScreenListener?.invoke(if (source==null) StillScreenPreparation.READY else StillScreenPreparation.PREPARING)
         if (source == null || device == null) {
             if (source == null) {
                 try { session?.clearScreen(); requestRender() }
@@ -109,6 +112,7 @@ internal class FixtureViewport(
                 if (disposed || screenGeneration.get() != generation) return@post
                 screenPreparationPending = false
                 screenPreparationFailed = result == null
+                stillScreenListener?.invoke(if(result==null) StillScreenPreparation.FAILED else StillScreenPreparation.READY)
                 if (result != null) {
                     preparedScreen = result
                     try { session?.setScreen(result); requestRender() }
@@ -336,8 +340,10 @@ internal class FixtureViewport(
         try {
             if (width > 0 && height > 0) {
                 session?.resize(width, height)
+                stillSurfaceListener?.invoke(StudioSurfaceSize(width,height))
                 requestRender()
             } else {
+                stillSurfaceListener?.invoke(null)
                 stopFrames()
             }
         } catch (e: RuntimeException) {
@@ -352,6 +358,7 @@ internal class FixtureViewport(
         ready = false
         w = 0
         h = 0
+        stillSurfaceListener?.invoke(null)
         session?.detach()
         statusListener?.invoke(R.string.fixture_waiting)
     }
@@ -420,6 +427,8 @@ internal class FixtureViewport(
         statusListener = null
         studioTouch = null
         screenStatusListener = null
+        stillScreenListener = null
+        stillSurfaceListener = null
         screenGeneration.incrementAndGet()
         screenHandler.removeCallbacksAndMessages(null)
         preparedScreen = null
@@ -440,6 +449,7 @@ internal class FixtureViewport(
             cleanup.addSuppressed(error)
             throw cleanup
         }
+        stillSurfaceListener?.invoke(null)
         statusListener?.invoke(R.string.fixture_error)
     }
 

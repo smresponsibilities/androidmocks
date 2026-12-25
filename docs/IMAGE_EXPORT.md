@@ -31,3 +31,19 @@ to make space. Save remains available when the sharing cache is full.
 Unit coverage checks the staging boundary, quota, expiry and retained hand-off.
 The Android provider test independently checks both formats, the chooser's URI
 and flags, read-only enforcement and out-of-scope paths without a GPU.
+
+## Still export preflight
+
+The export sheet uses the same preflight as the save action. Instead of
+silently doing nothing, it explains a missing image, unfinished image
+preparation, active camera movement, or unavailable preview. **Go to Device**
+opens the relevant recovery controls for unavailable screen art. Opening the
+sheet pauses motion at the visible frame. Render and
+publish gates remain separate: enabled does not claim a frame was read, and
+native readback still checks the live surface and screen preparation.
+
+Match Preview displays dimensions from the renderer's current surface pixels,
+not the screen aspect or Compose layout. Fixed frames show their exact recipe
+dimensions. The current surface is cleared when it disappears; no stale size
+is guessed. This changes neither the offscreen projection nor the native
+renderer/export format.

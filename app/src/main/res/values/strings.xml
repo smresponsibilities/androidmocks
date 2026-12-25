@@ -88,6 +88,15 @@
     <string name="still_gallery">Gallery</string>
     <string name="still_working">Preparing image…</string>
     <string name="still_saved">Image saved</string>
+    <string name="still_project_unavailable">Wait for the project to open before exporting.</string>
+    <string name="still_missing_original">Restore, replace, or clear the missing screen image before exporting.</string>
+    <string name="still_media_active">Wait for the screen image to finish preparing.</string>
+    <string name="still_camera_active">Finish moving the camera before exporting.</string>
+    <string name="still_screen_failed">The screen image could not be prepared for export.</string>
+    <string name="still_wait_preview">Wait for a 3D preview before exporting.</string>
+    <string name="still_gallery_unavailable">This Android version saves to Files instead of Gallery.</string>
+    <string name="still_unknown_preview_size">Match Preview measures the current surface when it is ready.</string>
+    <string name="still_go_to_device">Go to Device</string>
     <string name="still_error">Could not export image. Try again when the preview is ready.</string>
     <string name="recording_title">Frame from recording</string>
     <string name="recording_preview">Selected recording frame preview</string>

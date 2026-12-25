@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
     private var originalRestoreMessage by mutableStateOf<Int?>(null)
     private var screenFit by mutableStateOf(ScreenFit.CONTAIN)
     private var stillExport by mutableStateOf(StillExportRecipe())
+    private var stillSurface by mutableStateOf<StudioSurfaceSize?>(null)
+    private var stillScreenPreparation by mutableStateOf(StillScreenPreparation.READY)
     private var recordingTarget: String? = null
     private val recording by lazy {
         RecordingFrameController(applicationContext,projectStore) { id,photo ->
@@ -221,6 +223,8 @@ class MainActivity : ComponentActivity() {
                 projectsOpen = false
                 val value = result.document
                 studioViewport?.dispose(); studioViewport = null
+                stillSurface=null
+                stillScreenPreparation=StillScreenPreparation.READY
                 pendingPreview?.recycle(); pendingPreview = null
                 projectId = value.projectId
                 document = value
@@ -481,10 +485,21 @@ class MainActivity : ComponentActivity() {
         }
         catch (_: RuntimeException) { holder.finish(holder.session.generation,R.string.still_error) }
     }
+    private fun stillExportBlock(): StillExportBlock? = StillExportPreflight.block(
+        projectReady=document!=null && !projectLoading,missingMedia=missingMedia,
+        mediaActive=importing || originalPhotoRequest!=null || recording.ui!=null,
+        cameraActive=editor.activeGestureId!=null,busy=exportBusy,previewReady=status==R.string.fixture_ready,
+        previewFailed=status==R.string.fixture_error,surface=stillSurface,screen=stillScreenPreparation)
+
     private fun exportStill(transparent: Boolean, destination: StillDestination,
                             aspect: StillAspect, longEdge: Int, format: StillFormat) {
-        if (document == null || missingMedia || projectLoading || exportingOrImporting() ||
-            (destination == StillDestination.GALLERY && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return
+        val why=stillExportBlock() ?: StillExportBlock.NO_GALLERY.takeIf {
+            destination==StillDestination.GALLERY && Build.VERSION.SDK_INT<Build.VERSION_CODES.Q
+        }
+        if (why!=null) {
+            if (why==StillExportBlock.NO_GALLERY) { exportHolder.message=why.label; exportHolder.changed() }
+            return
+        }
         pauseMotion()
         val holder = exportHolder
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
@@ -598,7 +613,7 @@ class MainActivity : ComponentActivity() {
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
                     ::editMotionStoryboard,MotionReviewOptions(motionReviewSegment,motionReviewRepeat,
                         ::chooseMotionReviewSegment,::chooseMotionReviewRepeat),::pauseMotion),
-                OutputTools(exportBusy,exportMessage,stillExport,::changeStillExport,::exportStill),
+                OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,::changeStillExport,::exportStill),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
 
@@ -607,6 +622,8 @@ class MainActivity : ComponentActivity() {
         studioTouch = { event -> touch.handle(event) }
         showStudioScene(displayScene())
         screenStatusListener = { ok -> photoError = !ok }
+        stillScreenListener = { stillScreenPreparation=it }
+        stillSurfaceListener = { stillSurface=it }
         changeScreenFit(screenFit)
         pendingPreview?.let { showPhoto(it,screenFit); pendingPreview = null }
         setActive(started)
@@ -929,7 +946,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit,val insertPose:()->Unit,
     val organize:(MotionStoryboard.Command)->Unit,val review:MotionReviewOptions,val pausePreview:()->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
-    val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
+    val block:StillExportBlock?,val surface:StudioSurfaceSize?,val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
@@ -949,7 +966,8 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
         if (tab==MOTION_INSPECTOR_TAB && next!=tab) motion.pausePreview()
         tab=next
     }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
-        project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,{showExport=true},viewport,longEdge,
+        project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,
+        {motion.pausePreview(); showExport=true},viewport,longEdge,
         project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave) {
             when (tab) {
                     0 -> {
@@ -1060,11 +1078,13 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         state.activeGestureId==null,motion.review)
             }
     }
-    if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,status,motion.motionTime,state.scene.focus,output.exportMessage,
+    if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,output.block,
+        StillExportPreflight.dimensions(aspect,longEdge,output.surface),motion.motionTime,state.scene.focus,output.exportMessage,
         {output.changeRecipe(recipe.copy(aspect=it))},{output.changeRecipe(recipe.copy(longEdge=it))},
         {output.changeRecipe(recipe.copy(transparent=format.allowsTransparency(it)))},
         {output.changeRecipe(recipe.chooseFormat(it))},
         {showExport=false},
+        {showExport=false; tab=0},
         {destination -> output.exportStill(transparent,destination,aspect,longEdge,format)})
 }
 

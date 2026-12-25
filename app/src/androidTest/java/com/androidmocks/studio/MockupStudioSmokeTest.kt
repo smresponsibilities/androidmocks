@@ -33,6 +33,7 @@ class MockupStudioSmokeTest {
         composeRule.onNodeWithText("Import screenshot").assertIsDisplayed()
         composeRule.onNodeWithText("Export 1080p PNG").assertIsDisplayed()
         composeRule.onNodeWithText("SYNTHETIC UV FIXTURE · A / B / C / D").assertIsDisplayed()
+        composeRule.onNodeWithText("Untitled project").assertIsDisplayed()
     }
 
     @Test

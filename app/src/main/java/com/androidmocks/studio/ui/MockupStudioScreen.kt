@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -158,6 +160,8 @@ fun MockupStudioScreen(
     var importingProject by remember { mutableStateOf(false) }
     var importingRecording by remember { mutableStateOf(false) }
     var pendingProjectImport by remember { mutableStateOf<Uri?>(null) }
+    var renamingProject by remember { mutableStateOf(false) }
+    var renameDraft by remember { mutableStateOf("") }
     var activePanel by remember { mutableStateOf<StudioPanel?>(null) }
     val panelScroll = rememberScrollState()
 
@@ -678,9 +682,22 @@ fun MockupStudioScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .clickable {
+                                renameDraft = project.title
+                                renamingProject = true
+                            }
+                            .semantics { contentDescription = "Rename project ${project.title}" },
+                    ) {
                         Text("AndroidMocks", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
                         Text("OFFLINE MOCKUP STUDIO", fontSize = 9.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            project.title,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                            maxLines = 1,
+                        )
                     }
                     // historyStamp is read so the enabled flags recompose when the stacks change.
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1275,6 +1292,31 @@ fun MockupStudioScreen(
                         }
                     }
                 }
+            }
+            if (renamingProject) {
+                AlertDialog(
+                    onDismissRequest = { renamingProject = false },
+                    title = { Text("Rename project") },
+                    text = {
+                        OutlinedTextField(
+                            value = renameDraft,
+                            onValueChange = { renameDraft = it },
+                            singleLine = true,
+                            label = { Text("Project name") },
+                            modifier = Modifier.semantics { contentDescription = "Project name" },
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val cleaned = renameDraft.trim().take(120)
+                            if (cleaned.isNotEmpty()) project = project.copy(title = cleaned)
+                            renamingProject = false
+                        }) { Text("Rename") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { renamingProject = false }) { Text("Cancel") }
+                    },
+                )
             }
             pendingProjectImport?.let { importUri ->
                 AlertDialog(

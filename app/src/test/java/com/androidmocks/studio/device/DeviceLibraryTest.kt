@@ -70,6 +70,20 @@ class DeviceLibraryTest {
     }
 
     @Test
+    fun builtInDevicesCarryACameraModuleBehindTheBody() {
+        DeviceLibrary.builtIns().forEach { device ->
+            assertTrue(device.bodyMeshes.size >= 2)
+            val halfDepth = device.dimensions.depthMeters * DeviceLibrary.SCENE_UNITS_PER_METER / 2f
+            val protruding = device.bodyMeshes.any { mesh ->
+                (0 until mesh.size / FLOATS_PER_VERTEX).any { vertex ->
+                    mesh[vertex * FLOATS_PER_VERTEX + 2] < -halfDepth - 1e-4f
+                }
+            }
+            assertTrue("No camera module protrudes behind the body", protruding)
+        }
+    }
+
+    @Test
     fun lookupReturnsBuiltInsAndRejectsUnknownIds() {
         val tall = DeviceLibrary.find("built-in-tall-frame")
         assertNotNull(tall)

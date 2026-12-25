@@ -89,6 +89,7 @@ import com.androidmocks.studio.model.CameraPosePreset
 import com.androidmocks.studio.model.CameraState
 import com.androidmocks.studio.model.CameraTimeline
 import com.androidmocks.studio.model.ExportFrame
+import com.androidmocks.studio.model.EditHistory
 import com.androidmocks.studio.model.ProjectArchiveCodec
 import com.androidmocks.studio.model.ProjectDocument
 import com.androidmocks.studio.model.StudioSettings
@@ -168,10 +169,6 @@ fun MockupStudioScreen(
     val timeline = project.timeline
     val playheadUs = project.playheadUs
     val motionEnabled = project.motionEnabled
-    val nearestKeyframeUs = timeline.keyframes
-        .minByOrNull { kotlin.math.abs(it.timeUs - playheadUs) }
-        ?.timeUs
-        ?.takeIf { kotlin.math.abs(it - playheadUs) <= RECORD_INTERVAL_US / 2L }
 
     val motionController = remember(context) {
         RotationVectorMotionController(
@@ -180,6 +177,30 @@ fun MockupStudioScreen(
             onStatusChanged = { motionStatus = it },
         )
     }
+
+    // Undo/redo over committed project snapshots. Committed means "debounced state settled into a
+    // save"; drag gestures coalesce through the same debounce before a history entry is recorded.
+    val projectHistory = remember { EditHistory<ProjectDocument>() }
+    var lastCommittedProject by remember { mutableStateOf<ProjectDocument?>(null) }
+    var historyStamp by remember { mutableStateOf(0) }
+
+    fun undoProjectEdit() {
+        val restored = projectHistory.undo(project) ?: return
+        project = restored
+        motionController.setManualCamera(restored.camera)
+        historyStamp++
+    }
+
+    fun redoProjectEdit() {
+        val restored = projectHistory.redo(project) ?: return
+        project = restored
+        motionController.setManualCamera(restored.camera)
+        historyStamp++
+    }
+    val nearestKeyframeUs = timeline.keyframes
+        .minByOrNull { kotlin.math.abs(it.timeUs - playheadUs) }
+        ?.timeUs
+        ?.takeIf { kotlin.math.abs(it - playheadUs) <= RECORD_INTERVAL_US / 2L }
 
     fun handlePreviewGesture(dx: Float, dy: Float, scale: Float) {
         val current = project.camera
@@ -383,6 +404,9 @@ fun MockupStudioScreen(
         } else {
             mediaAvailable = false
         }
+        lastCommittedProject = restored.document
+        projectHistory.clear()
+        historyStamp++
         projectLoaded = true
     }
 
@@ -565,6 +589,12 @@ fun MockupStudioScreen(
             snapshotFlow { project }.collect {
                 delay(600L)
                 val latest = project
+                val committed = lastCommittedProject
+                if (committed != null && committed != latest) {
+                    projectHistory.pushUndo(committed)
+                    historyStamp++
+                }
+                lastCommittedProject = latest
                 runCatching { withContext(Dispatchers.IO) { projectStore.save(latest) } }
                     .onFailure { projectNotice = "Local project save failed. Free device storage and try again." }
             }
@@ -652,11 +682,22 @@ fun MockupStudioScreen(
                         Text("AndroidMocks", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
                         Text("OFFLINE MOCKUP STUDIO", fontSize = 9.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.primary)
                     }
-                    TextButton(onClick = {
-                        project = project.copy(camera = CameraState.DEFAULT)
-                        motionController.setManualCamera(CameraState.DEFAULT)
-                    }) {
-                        Text("Reset view")
+                    // historyStamp is read so the enabled flags recompose when the stacks change.
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(
+                            onClick = ::undoProjectEdit,
+                            enabled = projectHistory.canUndo && historyStamp >= 0,
+                        ) { Text("Undo") }
+                        TextButton(
+                            onClick = ::redoProjectEdit,
+                            enabled = projectHistory.canRedo && historyStamp >= 0,
+                        ) { Text("Redo") }
+                        TextButton(onClick = {
+                            project = project.copy(camera = CameraState.DEFAULT)
+                            motionController.setManualCamera(CameraState.DEFAULT)
+                        }) {
+                            Text("Reset view")
+                        }
                     }
                 }
 

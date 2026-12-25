@@ -11,10 +11,11 @@ import org.junit.Test
 class ImportedDeviceCatalogTest {
     @Test
     fun listsBuiltInsAndFindsImportedDevicesById() {
-        val catalog = ImportedDeviceCatalog()
-            .register(importedDevice(id = "user-tall-phone"))
+        // DeviceDefinition compares by identity, so register and assert on the same instance.
+        val device = importedDevice(id = "user-tall-phone")
+        val catalog = ImportedDeviceCatalog().register(device)
 
-        assertEquals(DeviceLibrary.builtIns() + listOf(importedDevice(id = "user-tall-phone")), catalog.all())
+        assertEquals(DeviceLibrary.builtIns() + listOf(device), catalog.all())
         assertEquals("user-tall-phone", catalog.find("user-tall-phone")?.id)
         assertNull(catalog.find("missing"))
     }

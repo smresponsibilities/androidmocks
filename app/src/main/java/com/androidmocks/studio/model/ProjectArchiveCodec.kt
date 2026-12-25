@@ -49,7 +49,8 @@ object ProjectArchiveCodec {
             media?.let { add(ManifestEntry(mediaEntryName(sha256(it)), sha256(it), it.size.toLong())) }
         }
         val manifest = manifestJson(entries)
-        val output = ByteArrayOutputStream(projectBytes.size + (media?.size ?: 0) + manifest.size + 1024)
+        val manifestBytes = manifest.toByteArray(StandardCharsets.UTF_8)
+        val output = ByteArrayOutputStream(projectBytes.size + (media?.size ?: 0) + manifestBytes.size + 1024)
         ZipOutputStream(output).use { zip ->
             zip.putNextEntry(ZipEntry(PROJECT_ENTRY))
             zip.write(projectBytes)
@@ -60,7 +61,7 @@ object ProjectArchiveCodec {
                 zip.closeEntry()
             }
             zip.putNextEntry(ZipEntry(MANIFEST_ENTRY))
-            zip.write(manifest.toByteArray(StandardCharsets.UTF_8))
+            zip.write(manifestBytes)
             zip.closeEntry()
         }
         val archive = output.toByteArray()
@@ -80,7 +81,7 @@ object ProjectArchiveCodec {
                 require(name !in contents) { "Archive contains duplicate entry '$name'." }
                 requireSafeEntryName(name)
                 val limit = contentLimit(name)
-                contents[name] = readBounded(zip, limit, "$labelFor(name) exceeds the archive limit.")
+                contents[name] = readBounded(zip, limit, "${labelFor(name)} exceeds the archive limit.")
                 zip.closeEntry()
             }
         }
@@ -95,7 +96,7 @@ object ProjectArchiveCodec {
             ?: throw IllegalArgumentException("Archive is missing its project.json.")
         verifyManifest(manifest, contents)
 
-        val mediaEntry = manifest.entries.filter { it.path != PROJECT_ENTRY }
+        val mediaEntry = manifest.filter { it.path != PROJECT_ENTRY }
         require(mediaEntry.size <= 1) { "Archive declares more than one media entry." }
         val mediaBytes = if (mediaEntry.isEmpty()) {
             null

@@ -70,7 +70,7 @@ class LocalProjectStoreArchiveTest {
         assertThrows(IllegalArgumentException::class.java) {
             store.importDocument(
                 ProjectDocumentCodec.encode(ProjectDocument(mediaSha256 = "0".repeat(64))),
-                ByteArrayInputStream(ByteArray(512) { (it % 251).toByte() }),
+                ByteArray(512) { (it % 251).toByte() },
             )
         }
         assertFalse(File(directory, "project.json").isFile)

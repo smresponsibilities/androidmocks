@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -129,6 +130,7 @@ fun MockupStudioScreen(
     var importingDevice by remember { mutableStateOf(false) }
     var removingDevice by remember { mutableStateOf(false) }
     var pendingDeviceGlbUri by remember { mutableStateOf<Uri?>(null) }
+    var devicePendingRemoval by remember { mutableStateOf<DeviceDefinition?>(null) }
     val deviceCatalog = remember(importedDevices) { ImportedDeviceCatalog(importedDevices) }
     val initialFixture = remember { UvFixture.create() }
     var screenshot by remember { mutableStateOf(initialFixture) }
@@ -697,7 +699,7 @@ fun MockupStudioScreen(
                 )
                 if (device.imported) {
                     TextButton(
-                        onClick = { removeImportedDevice(device.id) },
+                        onClick = { devicePendingRemoval = device },
                         enabled = !removingDevice && !importingDevice,
                         modifier = Modifier.fillMaxWidth().height(40.dp),
                     ) {
@@ -950,6 +952,25 @@ fun MockupStudioScreen(
                         }
                     }
                 }
+            }
+            devicePendingRemoval?.let { deviceToRemove ->
+                AlertDialog(
+                    onDismissRequest = { devicePendingRemoval = null },
+                    title = { Text("Remove \"${deviceToRemove.displayName}\"?") },
+                    text = {
+                        Text("This deletes the imported GLB and manifest from app-private storage. You can import it again later.")
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val id = deviceToRemove.id
+                            devicePendingRemoval = null
+                            removeImportedDevice(id)
+                        }) { Text("Remove") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { devicePendingRemoval = null }) { Text("Cancel") }
+                    },
+                )
             }
             SnackbarHost(
                 hostState = snackbarHostState,

@@ -125,6 +125,13 @@
     <string name="project_name">Project ID</string>
     <string name="project_name_hint">Use letters, numbers, hyphens or underscores.</string>
     <string name="project_create">Create</string>
+    <string name="project_blank">Blank project</string>
+    <string name="project_copy_layout">Copy setup only</string>
+    <string name="project_copy_image">Copy with screen image</string>
+    <string name="project_copy_layout_help">Keep the device, look, camera and motion in a new project without the screen image.</string>
+    <string name="project_copy_image_help">Create an independent project that uses the same local screen image. The original stays open.</string>
+    <string name="project_create_copy">Make copy</string>
+    <string name="project_copy_saved">Copy “%1$s” saved. Your original is still open.</string>
     <string name="project_delete">Delete project</string>
     <string name="finish_titanium">Titanium</string>
     <string name="finish_obsidian">Obsidian</string>

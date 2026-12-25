@@ -158,6 +158,23 @@ class StudioIntegrationTest {
                         assertEquals(0,requireNotNull(activity.studioViewport).modelReplacementCount)
                     }
                     store.flush(saved.projectId).get(15,TimeUnit.SECONDS).getOrThrow()
+                    val activeBeforeCopies = store.selectedId().get(15,TimeUnit.SECONDS)
+                    val layoutId = saved.projectId+"-layout"
+                    val imageId = saved.projectId+"-image"
+                    try {
+                        val layoutCopy = store.fork(saved,layoutId,false).get(15,TimeUnit.SECONDS)
+                        val imageCopy = store.fork(saved,imageId,true).get(15,TimeUnit.SECONDS)
+                        assertEquals(saved.scene,layoutCopy.scene)
+                        assertNull(layoutCopy.screenMedia)
+                        assertEquals(saved.screenMedia,imageCopy.screenMedia)
+                        assertEquals(0L,imageCopy.revision)
+                        assertEquals(activeBeforeCopies,store.selectedId().get(15,TimeUnit.SECONDS))
+                        assertEquals(saved,(store.load(saved.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                        scenario.onActivity { assertEquals(saved,it.activeDocument) }
+                    } finally {
+                        store.delete(layoutId).get(15,TimeUnit.SECONDS)
+                        store.delete(imageId).get(15,TimeUnit.SECONDS)
+                    }
                     scenario.recreate()
                     count=frame(scenario,0)
                     scenario.onActivity { assertEquals(saved,it.activeDocument) }

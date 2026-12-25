@@ -17,3 +17,18 @@ Fast build [47580778241](https://github.com/smresponsibilities/androidmocks/acti
 ## S2 final emulator gate
 
 Commit 29b4dd1 passed all five fast workflows and both native API26/API36 jobs in [47581810479](https://github.com/smresponsibilities/androidmocks/actions/runs/47581810479). Both logs show boundedPhotoDecodeFitAndLiveReplacement and OK (7 tests) for Studio, independent marker CRC passed and smoke exit 0. The implemented JSON, actual image import and Activity recreation regression passed. This does not establish abrupt process death or physical storage durability. S3 uses a strict v2 manifest migration for finish state; retain v1-compatible project bytes before downgrading an APK.
+
+## Duplicate a project without changing the original
+
+In **Projects**, enter a new project ID and choose **Copy setup only** or
+**Copy with screen image**. The first option retains the device, scene, camera
+poses, and motion, but does not read or copy the screen image. It can recover a
+reusable setup even when the original image was lost. A full copy keeps the
+same verified private image identity; it does not write another copy of the
+bitmap. Missing or corrupt image bytes stop that copy before publication.
+
+The new project starts at revision zero and appears in the project list. The
+original stays open and is never rewritten by the copy. No blank, corrupt, or
+future-format destination is overwritten. Image retention follows all
+committed projects that reference it. There is no schema migration, playback
+restart, gallery write, or cloud permission.

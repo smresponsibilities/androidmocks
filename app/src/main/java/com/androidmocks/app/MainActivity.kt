@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
     private var projectActionFailed by mutableStateOf(false)
     private var projectDelete by mutableStateOf<String?>(null)
     private var projectName by mutableStateOf("")
+    private var projectCreation by mutableStateOf(ProjectCreation.EMPTY)
+    private var projectCopySaved by mutableStateOf<String?>(null)
     private var projectLoading by mutableStateOf(true)
     private var projectOpenFailed by mutableStateOf(false)
     private var projectSaveFailed by mutableStateOf(false)
@@ -181,11 +183,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun listProjects() {
-        if (projectLoading || exportingOrImporting()) return
+        if (projectLoading || exportingOrImporting() || projectsLoading) return
         projectsOpen = true
         projectsLoading = true
         projectActionFailed = false
         projectName = ""
+        projectCreation = ProjectCreation.EMPTY
+        projectCopySaved = null
         val future = projectStore.listIds()
         photoWorker.execute {
             val ids = runCatching { future.get() }
@@ -213,12 +217,47 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun forkProject() {
+        if (!projectsOpen || projectsLoading || projectLoading || exportingOrImporting() ||
+            editor.activeGestureId != null || projectCreation == ProjectCreation.EMPTY) return
+        val current = document ?: return
+        val includeImage = projectCreation == ProjectCreation.WITH_IMAGE
+        if (includeImage && (missingMedia || current.screenMedia == null)) return
+        val source = current.copy(scene=editor.scene,screenFit=screenFit.name,
+            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0))
+        projectsLoading = true
+        projectActionFailed = false
+        projectCopySaved = null
+        val future = projectStore.fork(source,projectName,includeImage)
+        photoWorker.execute {
+            val saved = runCatching { future.get() }.getOrNull()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                projectsLoading = false
+                if (saved == null) {
+                    projectActionFailed = true
+                } else {
+                    projectIds = (projectIds + saved.projectId).distinct().sorted()
+                    projectCopySaved = saved.projectId
+                    projectName = ""
+                }
+            }
+        }
+    }
+
+    private fun canCreateProject(mode: ProjectCreation) = when(mode) {
+        ProjectCreation.EMPTY -> true
+        ProjectCreation.LAYOUT -> document != null
+        ProjectCreation.WITH_IMAGE -> document?.screenMedia != null && !missingMedia
+    }
+
     @Composable private fun ProjectDialogs() {
         if (projectsOpen) AlertDialog(onDismissRequest={ projectsOpen=false; projectDelete=null },
             title={ Text(stringResource(R.string.project_list)) },
             text={ Column(Modifier.heightIn(max=350.dp).verticalScroll(rememberScrollState())) {
                 if (projectsLoading) CircularProgressIndicator()
                 if (projectActionFailed) Text(stringResource(R.string.project_action_failed))
+                projectCopySaved?.let { Text(stringResource(R.string.project_copy_saved,it)) }
                 for (id in projectIds) Row(verticalAlignment=Alignment.CenterVertically) {
                     TextButton(onClick={ openProject(id) },enabled=!projectsLoading && id!=projectId,modifier=Modifier.weight(1f)) { Text(id) }
                     if(id!=projectId) TextButton(onClick={ projectDelete=id },enabled=!projectsLoading) { Text(stringResource(R.string.project_delete)) }
@@ -226,9 +265,26 @@ class MainActivity : ComponentActivity() {
                 OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
                     singleLine=true,label={ Text(stringResource(R.string.project_name)) })
                 Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
-            } },confirmButton={ TextButton(onClick={ openProject(projectName,createOnly=true) },
-                enabled=!projectsLoading && projectName.matches(Regex("[A-Za-z0-9_-]{1,64}")) && projectName !in projectIds) {
-                Text(stringResource(R.string.project_create)) } },
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    ProjectCreation.entries.forEach { mode ->
+                        FilterChip(selected=projectCreation==mode,onClick={projectCreation=mode},
+                            enabled=!projectsLoading && canCreateProject(mode),label={Text(stringResource(mode.label))})
+                    }
+                }
+                if (projectCreation != ProjectCreation.EMPTY) {
+                    Text(stringResource(if(projectCreation == ProjectCreation.LAYOUT)
+                        R.string.project_copy_layout_help else R.string.project_copy_image_help),
+                        style=MaterialTheme.typography.bodySmall)
+                }
+            } },confirmButton={
+                TextButton(onClick={ if (projectCreation == ProjectCreation.EMPTY)
+                    openProject(projectName,createOnly=true) else forkProject() },
+                    enabled=!projectsLoading && canCreateProject(projectCreation) &&
+                        projectName.matches(Regex("[A-Za-z0-9_-]{1,64}")) && projectName !in projectIds) {
+                    Text(stringResource(if (projectCreation == ProjectCreation.EMPTY)
+                        R.string.project_create else R.string.project_create_copy))
+                }
+            },
             dismissButton={ TextButton(onClick={projectsOpen=false}) { Text(stringResource(android.R.string.cancel)) } })
         projectDelete?.let { id -> AlertDialog(onDismissRequest={projectDelete=null},
             title={Text(stringResource(R.string.project_delete))},text={Text(id)},
@@ -690,6 +746,12 @@ class MainActivity : ComponentActivity() {
             return true
         }
     }
+}
+
+private enum class ProjectCreation(val label: Int) {
+    EMPTY(R.string.project_blank),
+    LAYOUT(R.string.project_copy_layout),
+    WITH_IMAGE(R.string.project_copy_image),
 }
 
 // UI state and actions are grouped by inspector domain rather than passed as a flat screen signature.

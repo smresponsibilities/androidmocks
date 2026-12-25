@@ -121,6 +121,14 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         atomicWrite(File(root,"active-project"),id.toByteArray(Charsets.US_ASCII))
     }
 
+    /** Never replace an existing, corrupt, or future-version destination when creating a fork. */
+    @Synchronized fun createNew(value: T) {
+        val id = codec.id(value)
+        validate(value,id)
+        if (load(id) != Loaded.Missing) throw IOException("Project already exists")
+        save(value)
+    }
+
     @Synchronized fun save(value: T) {
         val id=codec.id(value); validate(value,id)
         val dir=path(id)

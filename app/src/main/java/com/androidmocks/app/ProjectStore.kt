@@ -76,6 +76,22 @@ internal class ProjectStore(private val context: Context) {
             bitmap, document.screenMedia != null && bitmap == null)
     })
 
+    /** Fork the exact supplied edit snapshot without writing the source or changing selection.
+     * Only a full copy accesses the existing image blob; layout recovery works without it. */
+    fun fork(source: ProjectDocument,newId: String,includeImage: Boolean): Future<ProjectDocument> = io.submit(Callable {
+        val result = source.fork(newId,includeImage)
+        val image = result.screenMedia
+        if (image == null) storage.createNew(result)
+        else storage.lease(setOf(image.sha256)).use {
+            val file = storage.resolve(image.sha256) ?: throw IOException("Missing screen image")
+            if (file.length() != image.byteSize || mimeType(file) != image.mimeType) {
+                throw IOException("Screen image metadata does not match")
+            }
+            storage.createNew(result)
+        }
+        result
+    })
+
     fun enqueueSave(value: ProjectDocument, pin: AutoCloseable? = null,
         completed: (Result<Unit>) -> Unit = {}) = saves.enqueue(value,pin,completed)
     fun flush(id: String): Future<Result<Unit>> = saves.flush(id)

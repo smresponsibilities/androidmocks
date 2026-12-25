@@ -37,6 +37,13 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
         return if (next == this) this else next.copy(revision = Math.addExact(revision, 1))
     }
 
+    /** A fresh project identity; sharing a validated internal image hash never copies the blob. */
+    fun fork(newId: String,includeImage: Boolean): ProjectDocument {
+        require(newId != projectId)
+        val media = if (includeImage) requireNotNull(screenMedia) else null
+        return copy(projectId=newId,revision=0,screenMedia=media)
+    }
+
     companion object {
         fun empty(id: String) = ProjectDocument(id, 0,
             Scene().withStudioRig(StudioDevice.PHONE.homeRig()), null, "CONTAIN")

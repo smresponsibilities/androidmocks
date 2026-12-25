@@ -38,6 +38,65 @@ class ProjectStorageTest {
             check(storage.listIds() == listOf("one","two"))
         } finally { root.deleteRecursively() }
     }
+    @Test fun newForkRefusesAllCollisionsAndKeepsSelectionAndSharedMedia() {
+        val root = Files.createTempDirectory("fork-check").toFile()
+        try {
+            val s = ProjectStorage(root,Codec)
+            val image = s.ingest("one-original".byteInputStream(),20) {}
+            image.use {
+                s.createNew(Doc("source",1,setOf(image.hash)))
+                s.rememberSelection("source")
+                val original = File(root,"projects/source/project.json").readBytes()
+                s.createNew(Doc("duplicate",0,setOf(image.hash)))
+                s.createNew(Doc("layout",0,emptySet()))
+                val fork = s.load("duplicate") as ProjectStorage.Loaded.Found
+                check(fork.value.hashes == setOf(image.hash))
+                check(s.selectedId() == "source")
+                check(original.contentEquals(File(root,"projects/source/project.json").readBytes()))
+                check(runCatching { s.createNew(Doc("source",2,emptySet())) }.isFailure)
+                check(runCatching { s.createNew(Doc("duplicate",0,setOf(image.hash))) }.isFailure)
+                val badDir = File(root,"projects/invalid").apply { mkdir() }
+                val badFile = File(badDir,"project.json").apply { writeText("broken") }
+                check(runCatching { s.createNew(Doc("invalid",0,emptySet())) }.isFailure)
+                check(badFile.readText() == "broken")
+                val futureDir = File(root,"projects/unsupported").apply { mkdir() }
+                File(futureDir,"project.json").writeText("99|unsupported|0||future")
+                check(runCatching { s.createNew(Doc("unsupported",0,emptySet())) }.isFailure)
+            }
+            s.delete("source")
+            requireNotNull(s.resolve(image.hash)).setLastModified(1)
+            // The duplicate alone is sufficient to retain the content-addressed file.
+            // The two intentionally corrupt controls block GC; remove only these fixtures.
+            File(root,"projects/invalid").deleteRecursively()
+            File(root,"projects/unsupported").deleteRecursively()
+            val retained = s.collect(100,0)
+            check(!retained.blocked && retained.deleted==0)
+            s.delete("duplicate")
+            check(s.collect(100,0).deleted==1)
+            check(s.load("layout") is ProjectStorage.Loaded.Found)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun missingMediaFailsBeforePublishButLayoutRecoveryStillCreatesAnIndependentProject() {
+        val root = Files.createTempDirectory("fork-recovery").toFile()
+        try {
+            val s = ProjectStorage(root,Codec)
+            val imported = s.ingest("previously valid".byteInputStream(),32) {}
+            imported.use { s.createNew(Doc("original",2,setOf(it.hash),"valuable scene")) }
+            s.rememberSelection("original")
+            val original = File(root,"projects/original/project.json").readBytes()
+            requireNotNull(s.resolve(imported.hash)).delete()
+            val candidate = Doc("full-copy",0,setOf(imported.hash),"valuable scene")
+            check(runCatching { s.createNew(candidate) }.isFailure)
+            check(s.load("full-copy") == ProjectStorage.Loaded.Missing)
+            s.createNew(candidate.copy(id="safe-layout",hashes=emptySet()))
+            val restored = s.load("safe-layout") as ProjectStorage.Loaded.Found
+            check(restored.value.label=="valuable scene" && restored.value.hashes.isEmpty())
+            check(s.selectedId()=="original")
+            check(original.contentEquals(File(root,"projects/original/project.json").readBytes()))
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun atomicRecoveryMediaAndEnumeration(){
     var n=0
     fun checkThat(value:Boolean){check(value);n++}

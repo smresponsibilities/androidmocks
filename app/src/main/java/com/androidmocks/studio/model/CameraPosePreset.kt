@@ -6,8 +6,10 @@ import kotlin.math.abs
 enum class CameraPosePreset(val label: String, val yawDegrees: Float, val pitchDegrees: Float) {
     FRONT("Front", 0f, 0f),
     HERO("Hero", -26f, 8f),
+    LOW_ANGLE("Low angle", -18f, -30f),
     LEFT("Left", -58f, 0f),
     RIGHT("Right", 58f, 0f),
+    OVERHEAD("Overhead", 8f, 31f),
     TABLETOP("Tabletop", -12f, 26f),
     BACK("Back", 180f, 0f),
     ;

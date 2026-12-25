@@ -102,6 +102,17 @@ class GlbDeviceValidatorTest {
     }
 
     @Test
+    fun passesProvidedNormalsThroughWithoutFlatRecalculation() {
+        val bytes = SyntheticDeviceGlb.texturedGlb()
+        val definition = GlbDeviceValidator.validate(bytes, manifestFor(bytes)).deviceDefinition
+
+        // The fixture normals are deliberately (0, 1, 0), which flat recalculation would not produce.
+        assertEquals(0f, definition.bodyMeshes[0][3], 0.0001f)
+        assertEquals(1f, definition.bodyMeshes[0][4], 0.0001f)
+        assertEquals(0f, definition.bodyMeshes[0][5], 0.0001f)
+    }
+
+    @Test
     fun rejectsMoreThanOneDistinctBodyTexture() {
         val bytes = SyntheticDeviceGlb.texturedGlb(imageCount = 2)
 

@@ -131,23 +131,39 @@ object SyntheticDeviceGlb {
         return signature + chunk("IHDR", ihdr) + chunk("IDAT", compressed) + chunk("IEND", ByteArray(0))
     }
 
-    /** One body primitive with UVs and one embedded base-color texture. */
+    /** One body primitive with normals, UVs and one embedded base-color texture. */
     fun texturedGlb(imageCount: Int = 1): ByteArray {
         require(imageCount in 1..2)
         val png = tinyPng()
         val base = binaryPayload()
+        // Deliberately non-flat normals so passthrough is distinguishable from flat recalculation.
+        val bodyNormals = FloatArray(24) { index -> if (index % 3 == 1) 1f else 0f }
         val bodyUvs = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f, 0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+        val normalsBytes = ByteBuffer.allocate(bodyNormals.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            .apply { bodyNormals.forEach { putFloat(it) } }.array()
         val uvBytes = ByteBuffer.allocate(bodyUvs.size * 4).order(ByteOrder.LITTLE_ENDIAN)
             .apply { bodyUvs.forEach { putFloat(it) } }.array()
-        val binary = base + uvBytes + png + (if (imageCount == 2) png else ByteArray(0))
-        val uvViewOffset = base.size
+        val binary = base + normalsBytes + uvBytes + png + (if (imageCount == 2) png else ByteArray(0))
+        val normalViewOffset = base.size
+        val uvViewOffset = normalViewOffset + normalsBytes.size
         val firstImageOffset = uvViewOffset + uvBytes.size
-        return glb(texturedJson(imageCount, binary.size, uvViewOffset, firstImageOffset, png.size), binary)
+        return glb(
+            texturedJson(
+                imageCount,
+                binary.size,
+                normalViewOffset,
+                uvViewOffset,
+                firstImageOffset,
+                png.size,
+            ),
+            binary,
+        )
     }
 
     private fun texturedJson(
         imageCount: Int,
         bufferLength: Int,
+        normalViewOffset: Int,
         uvViewOffset: Int,
         firstImageOffset: Int,
         pngLength: Int,
@@ -163,7 +179,7 @@ object SyntheticDeviceGlb {
             "{\"buffer\":0,\"byteOffset\":${firstImageOffset + index * pngLength},\"byteLength\":$pngLength}"
         }
         val secondPrimitive = if (imageCount == 2) {
-            ",{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":5},\"indices\":1,\"material\":1}"
+            ",{\"attributes\":{\"POSITION\":0,\"NORMAL\":5,\"TEXCOORD_0\":6},\"indices\":1,\"material\":1}"
         } else {
             ""
         }
@@ -171,14 +187,15 @@ object SyntheticDeviceGlb {
             {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
              "nodes":[{"name":"body","mesh":0},{"name":"screen","mesh":1}],
              "meshes":[
-               {"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":5},"indices":1,"material":0}$secondPrimitive]},
+               {"primitives":[{"attributes":{"POSITION":0,"NORMAL":5,"TEXCOORD_0":6},"indices":1,"material":0}$secondPrimitive]},
                {"primitives":[{"attributes":{"POSITION":2,"TEXCOORD_0":3},"indices":4}]}
              ],
              "materials":[${(0 until imageCount).joinToString(",") { "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":$it}}}" }}],
              "textures":[${(0 until imageCount).joinToString(",") { "{\"source\":$it}" }}],
-             "images":[${(0 until imageCount).joinToString(",") { "{\"bufferView\":${6 + it},\"mimeType\":\"image/png\"}" }}],
+             "images":[${(0 until imageCount).joinToString(",") { "{\"bufferView\":${7 + it},\"mimeType\":\"image/png\"}" }}],
              "buffers":[{"byteLength":$bufferLength}],
              "bufferViews":[$baseViews,
+               {"buffer":0,"byteOffset":$normalViewOffset,"byteLength":96},
                {"buffer":0,"byteOffset":$uvViewOffset,"byteLength":64},
                $imageViews],
              "accessors":[
@@ -187,7 +204,8 @@ object SyntheticDeviceGlb {
                {"bufferView":2,"componentType":5126,"count":4,"type":"VEC3"},
                {"bufferView":3,"componentType":5126,"count":4,"type":"VEC2"},
                {"bufferView":4,"componentType":5123,"count":6,"type":"SCALAR"},
-               {"bufferView":5,"componentType":5126,"count":8,"type":"VEC2"}
+               {"bufferView":5,"componentType":5126,"count":8,"type":"VEC3"},
+               {"bufferView":6,"componentType":5126,"count":8,"type":"VEC2"}
              ]}
         """
     }

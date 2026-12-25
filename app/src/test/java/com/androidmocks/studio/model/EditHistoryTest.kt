@@ -19,11 +19,11 @@ class EditHistoryTest {
         history.pushUndo("b")
         assertTrue(history.canUndo)
 
-        assertEquals("a", history.undo("c"))
-        assertTrue(history.canRedo)
         assertEquals("b", history.undo("c"))
+        assertTrue(history.canRedo)
+        assertEquals("a", history.undo("b"))
+        assertEquals("b", history.redo("a"))
         assertEquals("c", history.redo("b"))
-        assertEquals("b", history.redo("c"))
         assertFalse(history.canRedo)
         assertNull(history.redo("c"))
     }

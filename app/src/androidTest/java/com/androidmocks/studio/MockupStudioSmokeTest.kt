@@ -93,6 +93,7 @@ class MockupStudioSmokeTest {
         composeRule.onNodeWithText("9:16").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Export project").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Import project").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Import recording").performScrollTo().assertIsDisplayed()
     }
 
     @Test

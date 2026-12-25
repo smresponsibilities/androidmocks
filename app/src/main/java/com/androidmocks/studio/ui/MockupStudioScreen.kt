@@ -82,6 +82,7 @@ import com.androidmocks.studio.device.DeviceLibrary
 import com.androidmocks.studio.device.ImportedDeviceCatalog
 import com.androidmocks.studio.media.ScreenshotLoader
 import com.androidmocks.studio.media.UvFixture
+import com.androidmocks.studio.media.VideoClipLoader
 import com.androidmocks.studio.model.BackgroundPreset
 import com.androidmocks.studio.model.CameraPosePreset
 import com.androidmocks.studio.model.CameraState
@@ -90,6 +91,7 @@ import com.androidmocks.studio.model.ExportFrame
 import com.androidmocks.studio.model.ProjectArchiveCodec
 import com.androidmocks.studio.model.ProjectDocument
 import com.androidmocks.studio.model.StudioSettings
+import com.androidmocks.studio.model.VideoTrimTimeline
 import com.androidmocks.studio.motion.RotationVectorMotionController
 import com.androidmocks.studio.render.MockupGLSurfaceView
 import kotlinx.coroutines.Dispatchers
@@ -152,6 +154,7 @@ fun MockupStudioScreen(
     var exporting by remember { mutableStateOf(false) }
     var exportingProject by remember { mutableStateOf(false) }
     var importingProject by remember { mutableStateOf(false) }
+    var importingRecording by remember { mutableStateOf(false) }
     var pendingProjectImport by remember { mutableStateOf<Uri?>(null) }
     var activePanel by remember { mutableStateOf<StudioPanel?>(null) }
     val panelScroll = rememberScrollState()
@@ -435,6 +438,33 @@ fun MockupStudioScreen(
                 importingProject = false
             }
         }
+    }
+
+    fun importRecording(uri: Uri) {
+        scope.launch {
+            importingRecording = true
+            try {
+                val (facts, hash) = withContext(Dispatchers.IO) {
+                    val bytes = readBoundedVideoBytes(context, uri)
+                    val loaded = VideoClipLoader.load(context.contentResolver, uri)
+                    loaded to projectStore.persistVideo(bytes)
+                }
+                project = project.copy(
+                    videoSha256 = hash,
+                    videoTrim = VideoTrimTimeline(sourceDurationUs = facts.durationUs),
+                )
+                projectNotice = "Recording saved in this device's private project storage; trim it below."
+                snackbarHostState.showSnackbar("Recording imported and saved on this device")
+            } catch (error: Exception) {
+                snackbarHostState.showSnackbar(error.message ?: "Couldn't import that recording.")
+            } finally {
+                importingRecording = false
+            }
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) importRecording(uri)
     }
 
     val projectImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -1009,6 +1039,68 @@ fun MockupStudioScreen(
                         modifier = Modifier.semantics { contentDescription = "Transparent PNG output" },
                     )
                 }
+                Spacer(Modifier.height(16.dp))
+                SectionTitle("SCREEN RECORDING")
+                val videoTrim = project.videoTrim
+                OutlinedButton(
+                    onClick = { videoPicker.launch(arrayOf("video/*")) },
+                    enabled = !importingRecording,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .heightIn(min = 44.dp)
+                        .semantics { contentDescription = "Import a screen recording for video output" },
+                ) {
+                    if (importingRecording) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (importingRecording) "Analyzing…" else "Import recording")
+                }
+                if (videoTrim != null) {
+                    StudioSlider(
+                        label = "Trim start",
+                        valueText = formatTime(videoTrim.startUs),
+                        value = videoTrim.startUs / 1_000_000f,
+                        range = 0f..(videoTrim.sourceDurationUs / 1_000_000f),
+                        onValueChange = { seconds ->
+                            project = project.copy(
+                                videoTrim = videoTrim.withTrim(
+                                    (seconds * 1_000_000f).toLong(),
+                                    videoTrim.endUs,
+                                ),
+                            )
+                        },
+                    )
+                    StudioSlider(
+                        label = "Trim end",
+                        valueText = formatTime(videoTrim.endUs),
+                        value = videoTrim.endUs / 1_000_000f,
+                        range = 0f..(videoTrim.sourceDurationUs / 1_000_000f),
+                        onValueChange = { seconds ->
+                            project = project.copy(
+                                videoTrim = videoTrim.withTrim(
+                                    videoTrim.startUs,
+                                    (seconds * 1_000_000f).toLong(),
+                                ),
+                            )
+                        },
+                    )
+                    Text(
+                        "Trimmed length ${formatTime(videoTrim.trimmedDurationUs)} · " +
+                            "${videoTrim.frameCount()} frames at ${videoTrim.exportFps} fps on export",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                Text(
+                    "The recording is saved privately on this device and previews and video export arrive with the codec pipeline.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+
                 Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -1125,6 +1217,26 @@ private fun readBoundedArchiveBytes(context: android.content.Context, uri: Uri):
             output.write(buffer, 0, count)
             if (output.size() > limit) {
                 throw IllegalArgumentException("The selected project archive exceeds the 64 MiB limit.")
+            }
+        }
+    }
+    return output.toByteArray()
+}
+
+private const val MAX_RECORDING_BYTES = 64 * 1024 * 1024
+
+private fun readBoundedVideoBytes(context: android.content.Context, uri: Uri): ByteArray {
+    val output = java.io.ByteArrayOutputStream()
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalArgumentException("Could not open the selected recording.")
+    input.use { stream ->
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = stream.read(buffer)
+            if (count < 0) break
+            output.write(buffer, 0, count)
+            if (output.size() > MAX_RECORDING_BYTES) {
+                throw IllegalArgumentException("The recording exceeds the 64 MiB local storage limit.")
             }
         }
     }

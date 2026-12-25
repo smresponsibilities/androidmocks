@@ -69,6 +69,20 @@ class LocalDeviceStore(private val directory: File) {
         return String(bytes, StandardCharsets.UTF_8)
     }
 
+    /** Deletes the stored pair for one device ID; returns whether any file was removed. */
+    @Synchronized
+    fun delete(id: String): Boolean {
+        require(id.matches(SAFE_ID)) {
+            "Device ID may only contain letters, numbers, hyphens and underscores."
+        }
+        val glb = deviceFile(id)
+        val manifest = manifestFile(id)
+        if (!glb.isFile && !manifest.isFile) return false
+        if (glb.isFile && !glb.delete()) throw IOException("Could not delete the stored device asset.")
+        if (manifest.isFile && !manifest.delete()) throw IOException("Could not delete the stored device manifest.")
+        return true
+    }
+
     private fun loadDevice(glbFile: File): DeviceDefinition {
         val manifestFile = manifestFile(glbFile.nameWithoutExtension)
         require(manifestFile.isFile) { "Device manifest is missing for ${glbFile.name}." }

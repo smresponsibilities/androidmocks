@@ -6,6 +6,7 @@ import com.androidmocks.studio.device.SyntheticDeviceGlb.minimalGlb
 import java.io.ByteArrayInputStream
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -92,5 +93,19 @@ class LocalDeviceStoreTest {
         assertThrows(IllegalArgumentException::class.java) {
             store.readManifest(ByteArrayInputStream(ByteArray(300 * 1024) { 0x20 }))
         }
+    }
+
+    @Test
+    fun deletesAStoredPairAndReportsUnknownIds() {
+        val bytes = minimalGlb()
+        store.persist(manifestJson(bytes, id = "removable-device"), ByteArrayInputStream(bytes))
+
+        assertTrue(store.delete("removable-device"))
+        assertTrue(store.loadAll().isEmpty())
+        assertTrue(File(directory, "removable-device.glb").let { !it.exists() })
+        assertTrue(File(directory, "removable-device.manifest.json").let { !it.exists() })
+
+        assertThrows(IllegalArgumentException::class.java) { store.delete("../escape") }
+        assertFalse(store.delete("never-stored"))
     }
 }

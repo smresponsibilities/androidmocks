@@ -53,6 +53,18 @@ class ImportedDeviceCatalogTest {
         assertTrue(catalog.find("user-device-0") != null)
     }
 
+    @Test
+    fun removesImportedDevicesWithoutTouchingBuiltIns() {
+        val catalog = ImportedDeviceCatalog()
+            .register(importedDevice(id = "user-tall-phone"))
+            .remove("user-tall-phone")
+
+        assertEquals(DeviceLibrary.builtIns(), catalog.all())
+        assertEquals(emptyList<DeviceDefinition>(), catalog.imported)
+        assertNull(catalog.find("user-tall-phone"))
+        assertEquals(DeviceLibrary.builtIns(), ImportedDeviceCatalog().remove("user-tall-phone").all())
+    }
+
     private fun importedDevice(id: String, name: String = "Imported device"): DeviceDefinition {
         val base = GlbDeviceValidator.validate(
             minimalGlb(),

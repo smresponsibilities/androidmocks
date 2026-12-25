@@ -35,4 +35,8 @@ class ImportedDeviceCatalog(
         }
         return ImportedDeviceCatalog(withoutSameId + definition)
     }
+
+    /** Drops one imported definition by ID; built-ins are never removed. */
+    fun remove(id: String): ImportedDeviceCatalog =
+        ImportedDeviceCatalog(importedDevices.filterNot { it.id == id })
 }

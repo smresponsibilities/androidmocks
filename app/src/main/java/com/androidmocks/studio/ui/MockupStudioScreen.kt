@@ -127,6 +127,7 @@ fun MockupStudioScreen(
     }
     var importedDevices by remember { mutableStateOf<List<DeviceDefinition>>(emptyList()) }
     var importingDevice by remember { mutableStateOf(false) }
+    var removingDevice by remember { mutableStateOf(false) }
     var pendingDeviceGlbUri by remember { mutableStateOf<Uri?>(null) }
     val deviceCatalog = remember(importedDevices) { ImportedDeviceCatalog(importedDevices) }
     val initialFixture = remember { UvFixture.create() }
@@ -312,6 +313,28 @@ fun MockupStudioScreen(
         if (uri != null) {
             pendingDeviceGlbUri = uri
             deviceManifestPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }
+    }
+
+    fun removeImportedDevice(id: String) {
+        scope.launch {
+            removingDevice = true
+            try {
+                val removed = withContext(Dispatchers.IO) { deviceStore.delete(id) }
+                importedDevices = deviceCatalog.remove(id).imported
+                if (project.deviceId == id) {
+                    project = project.copy(deviceId = DeviceLibrary.DEFAULT_DEVICE_ID)
+                }
+                projectNotice = if (removed) {
+                    "Imported device removed from this device's storage."
+                } else {
+                    "Imported device was not in local storage; it was removed from this session."
+                }
+            } catch (error: Exception) {
+                snackbarHostState.showSnackbar(error.message ?: "Couldn't remove that device.")
+            } finally {
+                removingDevice = false
+            }
         }
     }
 
@@ -672,6 +695,19 @@ fun MockupStudioScreen(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                     modifier = Modifier.padding(top = 6.dp),
                 )
+                if (device.imported) {
+                    TextButton(
+                        onClick = { removeImportedDevice(device.id) },
+                        enabled = !removingDevice && !importingDevice,
+                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                    ) {
+                        if (removingDevice) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text("Remove imported device")
+                    }
+                }
 
                 }
                 StudioPanel.POSE -> {

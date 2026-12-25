@@ -1727,13 +1727,6 @@ private fun DeviceTile(
                 size = Size(screenWidth, screenHeight),
                 cornerRadius = CornerRadius(screenWidth * 0.08f),
             )
-            if (device.imported) {
-                drawCircle(
-                    color = bodyColor,
-                    radius = phoneWidth * 0.05f,
-                    center = Offset(topLeft.x + phoneWidth * 0.16f, topLeft.y + phoneHeight * 0.02f),
-                )
-            }
         }
         Text(
             text = device.displayName,

@@ -65,3 +65,21 @@ The Gradle wrapper could not download the pinned distribution and no local
 Android SDK/emulator was available. The added Activity recreation assertions
 were not run. Roll back the commit as a unit; earlier builds reject projects
 already written as v5 instead of silently erasing their bookmarks.
+
+## Studio looks — one-edit styling
+
+Open **Light → Studio looks** to apply Classic, Paper, Amber, or Night. The
+recipes combine the existing backdrop, light, finish, shadow, focus and screen
+reflection controls. They leave the model, camera, named poses, motion, canvas
+and imported image alone. One Undo restores the complete previous look,
+including an image-derived custom backdrop. Editing a component makes the
+current look Custom unless it exactly matches a recipe. Transparent PNG
+settings stay intact and omit the configured backdrop as before.
+
+The project format still stores the resolved values, not a preset identifier.
+Existing projects need no migration. New controls neither request permissions
+nor expose MP4. Model tests cover matching, individual overrides, preserved
+composition, and one-step undo/redo. The Studio instrumentation path clicks
+Paper from the actual Light panel and checks a durable project round trip
+with its original screen art and named pose; native rendering must be
+validated separately on a supported emulator or device.

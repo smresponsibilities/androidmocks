@@ -9,6 +9,7 @@ import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.androidmocks.model.StudioDevice
+import com.androidmocks.model.StudioLookPreset
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,6 +135,27 @@ class StudioIntegrationTest {
                         assertEquals(bookmarked,saved.scene.poses.entries.single().rig)
                         assertEquals(0xff0000,saved.scene.customBackgroundRgb)
                         assertEquals("COVER",saved.screenFit)
+                    }
+                    val beforeLook = saved
+                    clickStudioText(R.string.studio_lighting)
+                    clickStudioText(R.string.studio_look_paper)
+                    count = frame(scenario,count)
+                    scenario.onActivity { activity ->
+                        val paper = requireNotNull(activity.activeDocument)
+                        assertEquals(StudioLookPreset.PAPER.applyTo(beforeLook.scene),paper.scene)
+                        assertEquals(beforeLook.screenMedia,paper.screenMedia)
+                        assertEquals(beforeLook.screenFit,paper.screenFit)
+                        assertEquals(beforeLook.revision+1,paper.revision)
+                        activity.selectLookPreset(StudioLookPreset.PAPER)
+                        assertSame(paper,activity.activeDocument)
+                        activity.undo()
+                        assertEquals(beforeLook.scene,requireNotNull(activity.activeDocument).scene)
+                        activity.redo()
+                        saved = requireNotNull(activity.activeDocument)
+                        assertEquals(paper.scene,saved.scene)
+                        assertEquals(beforeLook.screenMedia,saved.screenMedia)
+                        assertEquals(1,requireNotNull(activity.studioViewport).engineOpenCount)
+                        assertEquals(0,requireNotNull(activity.studioViewport).modelReplacementCount)
                     }
                     store.flush(saved.projectId).get(15,TimeUnit.SECONDS).getOrThrow()
                     scenario.recreate()

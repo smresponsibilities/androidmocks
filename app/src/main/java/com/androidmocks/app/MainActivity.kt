@@ -378,7 +378,8 @@ class MainActivity : ComponentActivity() {
             } else StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,::pickPhoto,::clearPhoto,::changeFit),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
-                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,::selectGlare),
+                LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,
+                    ::selectGlare,canEditScenePreset(),::selectLookPreset),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose),
                 OutputTools(exportBusy,exportMessage,::exportStill),
@@ -527,19 +528,25 @@ class MainActivity : ComponentActivity() {
         dispatch(EditorAction.Edit(editor.scene.copy(focus = focus)))
     internal fun selectComposition(preset: StudioComposition) =
         dispatch(EditorAction.Edit(editor.scene.withStudioRig(preset.rig(editor.scene.device))))
-    private fun canEditPoses() = document != null && !projectLoading && !exportingOrImporting() &&
+    private fun canEditScenePreset() = document != null && !projectLoading && !exportingOrImporting() &&
         editor.activeGestureId == null && motionPreviewUs == null && !motionPlaying
+    internal fun selectLookPreset(preset: StudioLookPreset) {
+        if (!canEditScenePreset()) return
+        val current = editor.scene
+        val next = preset.applyTo(current)
+        if (next !== current) dispatch(EditorAction.Edit(next))
+    }
     internal fun saveNamedPose(name: String) {
         val scene = editor.scene
-        if (!canEditPoses() || !scene.poses.canSave(name)) return
+        if (!canEditScenePreset() || !scene.poses.canSave(name)) return
         dispatch(EditorAction.Edit(scene.copy(poses = scene.poses.save(name,currentRig()))))
     }
     internal fun recallNamedPose(name: String) {
-        if (canEditPoses()) dispatch(EditorAction.Edit(editor.scene.recallPose(name)))
+        if (canEditScenePreset()) dispatch(EditorAction.Edit(editor.scene.recallPose(name)))
     }
     internal fun removeNamedPose(name: String) {
         val scene = editor.scene
-        if (canEditPoses()) dispatch(EditorAction.Edit(scene.copy(poses = scene.poses.remove(name))))
+        if (canEditScenePreset()) dispatch(EditorAction.Edit(scene.copy(poses = scene.poses.remove(name))))
     }
     internal fun resetCamera() = dispatch(EditorAction.Edit(editor.scene.withStudioRig(editor.scene.device.homeRig())))
     internal fun undo() = dispatch(EditorAction.Undo)
@@ -653,7 +660,8 @@ private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
     val saveNamed:(String)->Unit,val recallNamed:(String)->Unit,val removeNamed:(String)->Unit)
 private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val chooseLighting:(StudioLighting)->Unit,
-    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,val chooseGlare:(StudioGlare)->Unit)
+    val setContactShadows:(Boolean)->Unit,val chooseFocus:(StudioFocus)->Unit,val palette:List<Int>,val choosePalette:(Int)->Unit,
+    val chooseGlare:(StudioGlare)->Unit,val canApplyPreset:Boolean,val choosePreset:(StudioLookPreset)->Unit)
 private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
     val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
@@ -730,6 +738,8 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         Text(stringResource(R.string.studio_camera_help))
                     }
                     2 -> {
+                        StudioLookPicker(state.scene,look.canApplyPreset,format.allowsTransparency(transparent),look.choosePreset)
+                        HorizontalDivider(color=StudioStroke)
                         val lights = listOf(R.string.light_neutral,R.string.light_warm,R.string.light_edge,R.string.light_rear)
                         LightCards(state.scene.lighting,lights,look.chooseLighting)
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -737,7 +747,6 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             Switch(checked = state.scene.contactShadows, onCheckedChange = look.setContactShadows)
                         }
                         Text(stringResource(R.string.studio_contact_shadows_help),style = MaterialTheme.typography.bodySmall)
-                        Text(stringResource(R.string.studio_focus),style = MaterialTheme.typography.labelMedium)
                         Text(stringResource(R.string.screen_glare),style=MaterialTheme.typography.labelMedium)
                         val glareLabels=listOf(R.string.focus_off,R.string.focus_subtle,R.string.glare_crisp)
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -748,6 +757,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             }
                         }
                         Text(stringResource(R.string.glare_note),style=MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.studio_focus),style = MaterialTheme.typography.labelMedium)
                         val focusLabels = listOf(R.string.focus_off,R.string.focus_subtle,R.string.focus_portrait)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             StudioFocus.entries.forEachIndexed { i, mode ->

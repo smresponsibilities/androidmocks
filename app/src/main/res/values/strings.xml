@@ -142,4 +142,17 @@
     <string name="screen_glare">Screen glare</string>
     <string name="glare_crisp">Crisp</string>
     <string name="glare_note">Artistic screen reflections. Off preserves the original screen appearance.</string>
+    <string name="studio_looks">Studio looks</string>
+    <string name="studio_looks_help">Change the finish, light and backdrop together without moving the camera. Undo returns to your previous look.</string>
+    <string name="studio_look_classic">Classic</string>
+    <string name="studio_look_paper">Paper</string>
+    <string name="studio_look_amber">Amber</string>
+    <string name="studio_look_night">Night</string>
+    <string name="studio_look_custom">Custom</string>
+    <string name="studio_look_current">Current look: %1$s</string>
+    <string name="studio_look_classic_detail">Titanium on charcoal with neutral light and a clear screen.</string>
+    <string name="studio_look_paper_detail">Silver on warm ivory with a sharp edge and contact shadows.</string>
+    <string name="studio_look_amber_detail">A sand finish, amber gradient, soft focus and a light screen reflection.</string>
+    <string name="studio_look_night_detail">Slate blue with cool edge light and a clear screen.</string>
+    <string name="studio_look_transparent_note">Transparent PNGs omit the backdrop. Select Background in Export to include it.</string>
 </resources>

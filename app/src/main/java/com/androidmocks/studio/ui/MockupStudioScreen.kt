@@ -495,7 +495,7 @@ fun MockupStudioScreen(
         val hash = project.videoSha256
         val path = if (hash != null) projectStore.videoPath(hash) else null
         if (trim == null || path == null || !path.isFile) {
-            snackbarHostState.showSnackbar("Reimport the recording to preview it on the screen.")
+            scope.launch { snackbarHostState.showSnackbar("Reimport the recording to preview it on the screen.") }
             return
         }
         stopOnScreenVideo()

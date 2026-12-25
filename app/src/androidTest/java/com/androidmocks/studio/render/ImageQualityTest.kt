@@ -218,6 +218,47 @@ class ImageQualityTest {
         }
     }
 
+    @Test
+    fun exportFramesKeepTheSameFixtureComposition() {
+        val view = sceneView()
+        val portrait = render(view, 540, 960)
+        val square = render(view, 960, 960)
+        try {
+            assertQuadrantOrdering(portrait, "9:16 export")
+            assertQuadrantOrdering(square, "1:1 export")
+        } finally {
+            portrait.recycle()
+            square.recycle()
+        }
+    }
+
+    private fun assertQuadrantOrdering(bitmap: android.graphics.Bitmap, label: String) {
+        val expected = intArrayOf(0xFFDB6A52.toInt(), 0xFF326D9A.toInt(), 0xFF347A68.toInt(), 0xFF7352A0.toInt())
+        val counts = LongArray(expected.size)
+        val sumX = LongArray(expected.size)
+        val sumY = LongArray(expected.size)
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                val pixel = pixels[y * bitmap.width + x]
+                val color = expected.indexOfFirst { target ->
+                    abs(Color.red(pixel) - Color.red(target)) <= 18 &&
+                        abs(Color.green(pixel) - Color.green(target)) <= 18 &&
+                        abs(Color.blue(pixel) - Color.blue(target)) <= 18
+                }
+                if (color >= 0) {
+                    counts[color]++
+                    sumX[color] += x
+                    sumY[color] += y
+                }
+            }
+        }
+        assertTrue("$label did not render the fixture colors", counts.all { it > 100 })
+        assertTrue("$label is horizontally flipped", sumX[0] / counts[0] < sumX[1] / counts[1])
+        assertTrue("$label is vertically flipped", sumY[0] / counts[0] < sumY[2] / counts[2])
+    }
+
     private fun sceneView(): MockupGLSurfaceView {
         composeRule.waitUntil(10_000) {
             composeRule.activity.findViewById<MockupGLSurfaceView>(R.id.mockup_preview) != null

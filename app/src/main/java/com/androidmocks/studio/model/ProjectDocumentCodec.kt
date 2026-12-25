@@ -22,9 +22,15 @@ object ProjectDocumentCodec {
             append("\"exportFrame\":${quote(document.exportFrame.name)},")
             append("\"timeline\":{\"durationUs\":${CameraTimeline.MAX_DURATION_US},\"keyframes\":[${frames}]},")
             append("\"playheadUs\":${document.playheadUs},\"motionEnabled\":${document.motionEnabled},")
-            append("\"mediaSha256\":${document.mediaSha256?.let(::quote) ?: "null"}}")
+            append("\"mediaSha256\":${document.mediaSha256?.let(::quote) ?: "null"},")
+            append("\"videoSha256\":${document.videoSha256?.let(::quote) ?: "null"},")
+            append("\"videoTrim\":${document.videoTrim?.let(::videoTrimJson) ?: "null"}}")
         }
     }
+
+    private fun videoTrimJson(trim: VideoTrimTimeline): String =
+        "{\"sourceDurationUs\":${trim.sourceDurationUs},\"startUs\":${trim.startUs}," +
+            "\"endUs\":${trim.endUs},\"exportFps\":${trim.exportFps}}"
 
     fun decode(json: String): ProjectDocument {
         val root = JsonParser(json).parse().asObject("project")
@@ -32,20 +38,48 @@ object ProjectDocumentCodec {
         require(schemaVersion >= 0L) { "Project schema version must be nonnegative." }
         return when (schemaVersion) {
             0L -> migrateVersionZero(root, json)
-            1L -> decodeStructured(root, deviceId = null, exportFrame = null)
+            1L -> decodeStructured(root, deviceId = null, exportFrame = null, video = false)
+            2L -> decodeStructured(root, deviceId = root.requiredString("deviceId"), exportFrame = readExportFrame(root.requiredString("exportFrame")), video = false)
             ProjectDocument.SCHEMA_VERSION.toLong() -> decodeStructured(
                 root,
                 deviceId = root.requiredString("deviceId"),
                 exportFrame = readExportFrame(root.requiredString("exportFrame")),
+                video = true,
             )
             else -> throw UnsupportedProjectVersionException(schemaVersion)
         }
+    }
+
+    private fun readVideoFields(root: Map<String, Any?>): Pair<String?, VideoTrimTimeline?> {
+        val hash = root["videoSha256"]?.let { value ->
+            when (value) {
+                null -> null
+                is String -> value
+                else -> throw IllegalArgumentException("Project recording hash must be a string or null.")
+            }
+        }
+        val trim = when (val value = root["videoTrim"]) {
+            null -> null
+            is Map<*, *> -> {
+                @Suppress("UNCHECKED_CAST")
+                val trimRoot = value as Map<String, Any?>
+                VideoTrimTimeline(
+                    sourceDurationUs = trimRoot.requiredLong("sourceDurationUs"),
+                    startUs = trimRoot.requiredLong("startUs"),
+                    endUs = trimRoot.requiredLong("endUs"),
+                    exportFps = trimRoot.requiredLong("exportFps").toInt(),
+                )
+            }
+            else -> throw IllegalArgumentException("Project recording trim must be an object or null.")
+        }
+        return hash to trim
     }
 
     private fun decodeStructured(
         root: Map<String, Any?>,
         deviceId: String?,
         exportFrame: ExportFrame?,
+        video: Boolean,
     ): ProjectDocument {
         val projectId = root.requiredString("projectId")
         val title = root.requiredString("title")
@@ -68,6 +102,7 @@ object ProjectDocumentCodec {
                 else -> throw IllegalArgumentException("Project media hash must be a string or null.")
             }
         }
+        val (videoHash, videoTrim) = if (video) readVideoFields(root) else null to null
         return ProjectDocument(
             projectId = projectId,
             title = title,
@@ -79,6 +114,8 @@ object ProjectDocumentCodec {
             playheadUs = root.requiredLong("playheadUs"),
             motionEnabled = root.requiredBoolean("motionEnabled"),
             mediaSha256 = mediaHash,
+            videoSha256 = videoHash,
+            videoTrim = videoTrim,
         )
     }
 

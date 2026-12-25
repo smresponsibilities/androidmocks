@@ -111,12 +111,32 @@ internal class LocalProjectStore(private val directory: File) {
         atomicWrite(projectFile, serialized)
     }
 
+    /** Stores one hash-addressed screen recording; recordings are not carried inside archives. */
+    @Synchronized
+    fun persistVideo(bytes: ByteArray): String {
+        require(bytes.size in 1..MAX_VIDEO_BYTES) {
+            "Recording exceeds the ${MAX_VIDEO_BYTES / (1024 * 1024)} MiB local storage limit or is empty."
+        }
+        val hash = sha256(bytes)
+        if (!mediaDirectory.exists() && !mediaDirectory.mkdirs()) {
+            throw IOException("Could not create local project media storage.")
+        }
+        val target = videoFile(hash)
+        val existingIsValid = target.isFile && target.length() == bytes.size.toLong() &&
+            runCatching { sha256(target.readBytes()) == hash }.getOrDefault(false)
+        if (!existingIsValid) atomicWrite(target, bytes)
+        return hash
+    }
+
     /** Reads the raw inputs for a portable archive; media must be present when the project references it. */
     @Synchronized
     fun archiveInputs(): ProjectArchiveCodec.Inputs {
         if (!projectFile.isFile) throw IOException("There is no saved project to export yet.")
         val json = projectFile.readText(Charsets.UTF_8)
         val document = ProjectDocumentCodec.decode(json)
+        require(document.videoSha256 == null) {
+            "Projects with screen recordings cannot be exported as archives yet."
+        }
         val hash = document.mediaSha256
             ?: return ProjectArchiveCodec.Inputs(projectJson = json, mediaBytes = null)
         val file = mediaFile(hash)
@@ -133,6 +153,9 @@ internal class LocalProjectStore(private val directory: File) {
     @Synchronized
     fun importDocument(json: String, mediaBytes: ByteArray?): ProjectDocument {
         val document = ProjectDocumentCodec.decode(json)
+        require(document.videoSha256 == null) {
+            "Archives do not include screen recordings; reimport the recording after importing."
+        }
         val hash = document.mediaSha256
         if (hash != null) {
             require(mediaBytes != null) { "Project screenshot is missing from the archive." }
@@ -160,34 +183,57 @@ internal class LocalProjectStore(private val directory: File) {
     }
 
     private fun restore(document: ProjectDocument, priorMessage: String?): ProjectRestoreResult {
-        cleanupUnusedMedia(document.mediaSha256)
-        val hash = document.mediaSha256 ?: return ProjectRestoreResult(document, null, false, priorMessage, false)
+        cleanupUnusedMedia(document)
+        val hash = document.mediaSha256 ?: return restoreVideo(document, priorMessage, null)
         val file = mediaFile(hash)
         if (!file.isFile || file.length() !in 1..MAX_MEDIA_BYTES.toLong() || runCatching { sha256(file.readBytes()) }.getOrNull() != hash) {
-            return ProjectRestoreResult(
-                document, null, true,
-                listOfNotNull(priorMessage, "Project screenshot is missing or failed its integrity check; reimport it to restore the preview.").joinToString(" "),
-                readOnly = false,
+            return restoreVideo(
+                document,
+                priorMessage,
+                "Project screenshot is missing or failed its integrity check; reimport it to restore the preview.",
             )
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         if (bounds.outWidth !in 1..MAX_MEDIA_DIMENSION || bounds.outHeight !in 1..MAX_MEDIA_DIMENSION) {
-            return ProjectRestoreResult(
-                document, null, true,
-                listOfNotNull(priorMessage, "Project screenshot dimensions are invalid; reimport it to restore the preview.").joinToString(" "),
-                readOnly = false,
+            return restoreVideo(
+                document,
+                priorMessage,
+                "Project screenshot dimensions are invalid; reimport it to restore the preview.",
             )
         }
         val bitmap = BitmapFactory.decodeFile(file.absolutePath)
         if (bitmap == null) {
-            return ProjectRestoreResult(
-                document, null, true,
-                listOfNotNull(priorMessage, "Project screenshot could not be decoded; reimport it to restore the preview.").joinToString(" "),
-                readOnly = false,
+            return restoreVideo(
+                document,
+                priorMessage,
+                "Project screenshot could not be decoded; reimport it to restore the preview.",
             )
         }
-        return ProjectRestoreResult(document, bitmap, false, priorMessage, false)
+        return restoreVideo(document, priorMessage, null, screenshot = bitmap)
+    }
+
+    private fun restoreVideo(
+        document: ProjectDocument,
+        priorMessage: String?,
+        screenshotMessage: String?,
+        screenshot: Bitmap? = null,
+    ): ProjectRestoreResult {
+        val videoHash = document.videoSha256
+        val videoMessage = if (videoHash == null) {
+            null
+        } else {
+            val file = videoFile(videoHash)
+            if (!file.isFile || file.length() !in 1..MAX_VIDEO_BYTES.toLong() ||
+                runCatching { sha256(file.readBytes()) }.getOrNull() != videoHash
+            ) {
+                "Project recording is missing or failed its integrity check; reimport it."
+            } else {
+                null
+            }
+        }
+        val message = listOfNotNull(priorMessage, screenshotMessage, videoMessage).joinToString(" ")
+        return ProjectRestoreResult(document, screenshot, screenshotMessage != null, message.ifEmpty { null }, false)
     }
 
     private fun decodeFile(file: File): DecodedProject {
@@ -237,13 +283,22 @@ internal class LocalProjectStore(private val directory: File) {
         }
     }
 
-    private fun cleanupUnusedMedia(currentHash: String?) {
+    private fun cleanupUnusedMedia(document: ProjectDocument) {
         val backup = decodeFile(backupFile)
         if (backup is DecodedProject.Unsupported) return
-        val backupHash = (backup as? DecodedProject.Valid)?.document?.mediaSha256
+        val backupDocument = (backup as? DecodedProject.Valid)?.document
+        val keep = buildSet {
+            document.mediaSha256?.let(::add)
+            document.videoSha256?.let(::add)
+            backupDocument?.mediaSha256?.let(::add)
+            backupDocument?.videoSha256?.let(::add)
+        }
         mediaDirectory.listFiles()?.forEach { file ->
-            val hash = file.name.removeSuffix(".png")
-            if (file.extension == "png" && hash.matches(Regex("[0-9a-f]{64}")) && hash != currentHash && hash != backupHash) {
+            val hash = file.nameWithoutExtension
+            if (hash.matches(Regex("[0-9a-f]{64}")) &&
+                file.extension in setOf("png", "mp4") &&
+                hash !in keep
+            ) {
                 file.delete()
             }
         }
@@ -257,6 +312,8 @@ internal class LocalProjectStore(private val directory: File) {
     }
 
     private fun mediaFile(hash: String): File = File(mediaDirectory, "$hash.png")
+
+    private fun videoFile(hash: String): File = File(mediaDirectory, "$hash.mp4")
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
         .digest(bytes)
@@ -275,6 +332,7 @@ internal class LocalProjectStore(private val directory: File) {
         const val MEDIA_DIRECTORY_NAME = "media"
         const val MAX_DOCUMENT_BYTES = 256 * 1024
         const val MAX_MEDIA_BYTES = 32 * 1024 * 1024
+        const val MAX_VIDEO_BYTES = 64 * 1024 * 1024
         const val MAX_MEDIA_DIMENSION = 2048
         val FUTURE_SCHEMA_VERSION = Regex("\"schemaVersion\"\\s*:\\s*(\\d+)")
     }

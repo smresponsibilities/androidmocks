@@ -15,6 +15,8 @@ data class ProjectDocument(
     val playheadUs: Long = 0L,
     val motionEnabled: Boolean = false,
     val mediaSha256: String? = null,
+    val videoSha256: String? = null,
+    val videoTrim: VideoTrimTimeline? = null,
 ) {
     init {
         require(projectId.matches(UUID_PATTERN)) { "Project ID must be a UUID." }
@@ -25,11 +27,15 @@ data class ProjectDocument(
         require(camera.isValidForTimeline()) { "Project camera values are invalid." }
         require(playheadUs in 0L..CameraTimeline.MAX_DURATION_US) { "Project playhead is outside the timeline." }
         require(mediaSha256 == null || mediaSha256.matches(SHA256_PATTERN)) { "Project media hash is invalid." }
+        require(videoSha256 == null || videoSha256.matches(SHA256_PATTERN)) { "Project recording hash is invalid." }
+        require((videoTrim == null) == (videoSha256 == null)) {
+            "Project recording trim and hash must be set together."
+        }
         require(settings.isValidForProject()) { "Project studio settings are invalid." }
     }
 
     companion object {
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
         const val DEFAULT_TITLE = "Untitled project"
         const val MAX_TITLE_LENGTH = 120
         private val UUID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")

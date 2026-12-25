@@ -1,13 +1,14 @@
 package com.androidmocks.studio.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectDocumentCodecTest {
     @Test
-    fun versionTwoDocumentRoundTripsSemantically() {
+    fun documentRoundTripsSemantically() {
         val document = ProjectDocument(
             title = "Product demo \"A\"",
             deviceId = "built-in-tall-frame",
@@ -25,6 +26,37 @@ class ProjectDocumentCodecTest {
         val encoded = ProjectDocumentCodec.encode(document)
         assertEquals(document, ProjectDocumentCodec.decode(encoded))
         assertEquals(encoded, ProjectDocumentCodec.encode(ProjectDocumentCodec.decode(encoded)))
+    }
+
+    @Test
+    fun versionThreeDocumentRoundTripsRecordingFields() {
+        val document = ProjectDocument(
+            mediaSha256 = null,
+            videoSha256 = "b".repeat(64),
+            videoTrim = VideoTrimTimeline(
+                sourceDurationUs = 12_000_000L,
+                startUs = 1_500_000L,
+                endUs = 9_000_000L,
+            ),
+        )
+
+        val encoded = ProjectDocumentCodec.encode(document)
+
+        assertTrue(encoded.contains("\"schemaVersion\":3"))
+        assertEquals(document, ProjectDocumentCodec.decode(encoded))
+        assertEquals(encoded, ProjectDocumentCodec.encode(ProjectDocumentCodec.decode(encoded)))
+    }
+
+    @Test
+    fun versionTwoDocumentsMigrateWithoutRecordingFields() {
+        val v2 = ProjectDocumentCodec.encode(ProjectDocument())
+            .replace("\"schemaVersion\":3", "\"schemaVersion\":2")
+            .replace(",\"videoSha256\":null,\"videoTrim\":null", "")
+        val migrated = ProjectDocumentCodec.decode(v2)
+
+        assertNull(migrated.videoSha256)
+        assertNull(migrated.videoTrim)
+        assertTrue(ProjectDocumentCodec.encode(migrated).startsWith("{\"schemaVersion\":3"))
     }
 
     @Test
@@ -68,7 +100,7 @@ class ProjectDocumentCodecTest {
     @Test
     fun rejectsNewerSchemasNonFiniteValuesAndDuplicateKeyframes() {
         assertThrows(UnsupportedProjectVersionException::class.java) {
-            ProjectDocumentCodec.decode("{\"schemaVersion\":3}")
+            ProjectDocumentCodec.decode("{\"schemaVersion\":4}")
         }
         assertThrows(IllegalArgumentException::class.java) {
             ProjectDocumentCodec.decode("""{"schemaVersion":2,"projectId":"43f7e801-a209-4a4d-a97b-96ae8b2c370b","title":"x","deviceId":"built-in-soft-corner","exportFrame":"PORTRAIT_9_16","camera":{"yawDegrees":1e999,"pitchDegrees":0,"distance":3.8}}""")

@@ -79,7 +79,7 @@ class ProjectRecoveryTest {
 
             store.save(migrated)
 
-            assertTrue(File(directory, "project.json").readText().contains("\"schemaVersion\":2"))
+            assertTrue(File(directory, "project.json").readText().contains("\"schemaVersion\":3"))
             assertEquals(legacy, File(directory, "project.json.bak").readText())
             assertEquals(migrated, ProjectDocumentCodec.decode(File(directory, "project.json").readText()))
         } finally {

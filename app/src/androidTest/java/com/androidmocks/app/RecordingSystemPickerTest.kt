@@ -50,6 +50,7 @@ class RecordingSystemPickerTest {
         val previousFlags=ui.serviceInfo.flags
         val application=context.applicationContext as Application
         val creations=AtomicInteger()
+        val steps=LinkedHashMap<String,Long>()
         val lifecycle=object:Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(a:Activity,state:Bundle?) {
                 if(a is MainActivity && a.intent.getStringExtra("studio_test_project")==id) creations.incrementAndGet()
@@ -90,27 +91,34 @@ class RecordingSystemPickerTest {
                 }
                 assertNull(authored?.screenMedia)
                 assertEquals(1,creations.get())
-                scenario.onActivity { it.pickRecording() }
+                // Use the actual, visible Studio control without a scroll or
+                // a direct launcher call. The compact first-run path is the gate.
+                val openedAt=pressStudio(R.string.recording_title)
                 val initialVideo=awaitSystemVideo()
+                steps["tapToPickerMs"]=SystemClock.elapsedRealtime()-openedAt
                 val pickerOwner=checkNotNull(initialVideo.packageName?.toString())
                 Log.i("AndroidMocksPickerProbe","verifiedPickerOwner=$pickerOwner")
                 // Use Android's recreation, not ActivityScenario polling a destroyed
                 // instance or a fabricated registry result while the OS picker owns focus.
+                val recoveryAt=SystemClock.elapsedRealtime()
                 scenario.onActivity { it.recreate() }
                 waitFor("recreated Studio Activity",20_000) { creations.get()>=2 }
                 assertEquals(2,creations.get())
                 val selected=awaitSystemVideo()
                 assertEquals(pickerOwner,selected.packageName?.toString())
+                steps["recreateToPickerMs"]=SystemClock.elapsedRealtime()-recoveryAt
                 Log.i("AndroidMocksPickerProbe","recreatedStudio=true samePickerOwner=true")
+                val selectedAt=SystemClock.elapsedRealtime()
                 assertTrue("Could not select the sole synthetic OS video",checkNotNull(clickable(selected)).performAction(
                     AccessibilityNodeInfo.ACTION_CLICK))
                 val initial=context.getString(R.string.recording_time,0.0,1,5)
                 awaitStudio { it.text?.toString()==initial && it.isVisibleToUser }
+                steps["selectToReviewMs"]=SystemClock.elapsedRealtime()-selectedAt
                 pressStudio(R.string.motion_next_frame)
                 val reviewed=context.getString(R.string.recording_time,.08,2,5)
                 awaitStudio { it.text?.toString()==reviewed && it.isVisibleToUser }
                 assertNull((store.load(id).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value.screenMedia)
-                pressStudio(R.string.recording_use_frame)
+                val commitAt=pressStudio(R.string.recording_use_frame)
                 var finished:ProjectDocument?=null
                 waitFor("confirmed Studio frame",20_000) {
                     scenario.onActivity { a -> a.activeDocument?.takeIf { it.screenMedia!=null }?.let { finished=it } }
@@ -122,6 +130,7 @@ class RecordingSystemPickerTest {
                 store.flush(id).get(10,TimeUnit.SECONDS).getOrThrow()
                 val persisted=(store.load(id).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value
                 assertEquals(confirmed,persisted)
+                steps["useToPersistMs"]=SystemClock.elapsedRealtime()-commitAt
                 val saved=store.decodePhoto(checkNotNull(persisted.screenMedia)).get(10,TimeUnit.SECONDS)
                 try {
                     assertEquals(320,saved.height)
@@ -139,7 +148,10 @@ class RecordingSystemPickerTest {
         }
         // This receipt is produced only after the restored project, the
         // exact persisted 80 ms frame, and synthetic fixture cleanup all pass.
-        evidence.writeText("realPickerOwnerVerified=true\nrecreatedStudio=true\nconfirmedSyntheticFrameAt80ms=true\n")
+        assertEquals(4,steps.size)
+        evidence.writeText("realPickerOwnerVerified=true\nrecreatedStudio=true\nconfirmedSyntheticFrameAt80ms=true\n" +
+            "accessibleEntryWithoutScroll=true\nuserActions=4\n" +
+            steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" })
     }
 
     private fun awaitSystemVideo():AccessibilityNodeInfo {
@@ -163,13 +175,15 @@ class RecordingSystemPickerTest {
         return checkNotNull(known)
     }
 
-    private fun pressStudio(id:Int) {
+    private fun pressStudio(id:Int):Long {
         val label=context.getString(id)
         val found=awaitStudio {
             (it.text?.toString()==label || it.contentDescription?.toString()==label) && clickable(it)!=null
         }
+        val activatedAt=SystemClock.elapsedRealtime()
         assertTrue("Could not activate Studio control: $label",checkNotNull(clickable(found)).performAction(
             AccessibilityNodeInfo.ACTION_CLICK))
+        return activatedAt
     }
 
     private fun awaitStudio(predicate:(AccessibilityNodeInfo)->Boolean):AccessibilityNodeInfo {

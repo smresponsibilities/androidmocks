@@ -10,7 +10,7 @@ An assembled APK or emulator smoke test is not a supported-device certificate.
 | M1 / v0.1 · Scene → still | Photo and camera controls, PNG/JPEG to Files, Gallery and Sharesheet | Actual picker → labeled screen → exact viewport/export framing and alpha; inspect OEM Files/Gallery writes and lifecycle |
 | M2 / v0.2 · Device library | Original generic phone, tablet and slab | Validate screen mapping and original GLB evidence on supported Android GPUs; newer devices and custom assets stay gated |
 | M3 / v0.3 · Studio look | Camera, lighting, background and still options | Check optical framing, color and transparency on hardware; not a guarantee of PoseKit-equivalent effects |
-| M4 / v0.4 · Recording & MP4 | Bounded VFR frame review, trim and selected still; prior API 26 decoder evidence on `d0118f7`. **MP4 is disabled.** | Recheck native picker/recovery and moving texture; verify renderer → encoder → muxer → decoded frames, then cancellation/cleanup |
+| M4 / v0.4 · Recording & MP4 | Bounded VFR frame review, trim and selected still; prior API 26 decoder evidence and API 36 test-only encoder. **MP4 is disabled.** | Measure compact import/recovery and exact app-to-Gallery rendering, then prove continuous moving texture, accessible export/cancel UI and supported hardware |
 | M5 / v0.5 · Motion & projects | Editable keyframes, review/trim/still at exact pose, camera-only reuse, private recovery/relink and clip variants | Exercise Studio controls on Android; confirm independent destination image, look and selection. Portable archives, multi-device and sensor authoring stay separate |
 | M6 / v1.0 · Release | No certified hardware matrix, signed distribution or store listing | Physical Adreno + Mali and 16 KiB runtime, accessibility, OEM storage, resource/thermal budget and offline privacy; then a separately approved release |
 
@@ -23,8 +23,11 @@ fixtures, and separate 320px and 720p codec diagnostics with independent
 decoded marker and exact container-clock evidence. The 720p test must stop
 after real encoded output, remove its partial file, and complete a fresh
 30-frame retry. A separate test-only Studio route renders an authored scene, then
-checks pending and visible byte-for-byte readback of its retry through a
-disposable API 36 MediaStore row. Neither route exposes user MP4 export.
+checks the exact authorized source through the app-owned Gallery route. The
+candidate gate separately decodes the actual Gallery readback, requires a project
+switch with pending bytes to remove only its own row without asking for visibility,
+and retains the partial-write, explicit cancel and lost-acknowledgement controls.
+These checks use disposable API 36 rows and no path exposes user MP4 export.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.
@@ -47,8 +50,8 @@ decoder, or APK compilation.
 The current Linux cloud lane lacks usable KVM/GPU devices and the previously
 tested software guest crashed in both the encoder candidate and an isolated EGL
 encoder control. Keep the recording-picker candidate private and do not repeat
-the same configuration. This is an environment proof gap, not a decision to
-weaken the native gate.
+the same configuration. Use the hosted guest for the separate picker and encoder
+checks. Neither lane substitutes for release hardware evidence.
 
 ## Scope order
 

@@ -2,7 +2,7 @@ import re
 import unittest
 from pathlib import Path
 
-from scripts.studio_push_instrumentation import PREFIX, SUITES, verify_instrumentation
+from scripts.studio_push_instrumentation import PREFIX, SUITES, verify_instrumentation, verify_recording_journey
 
 
 def bundle(cls, test, code, count):
@@ -62,6 +62,38 @@ class StudioPushInstrumentationTest(unittest.TestCase):
                         start + finish + tail + "INSTRUMENTATION_STATUS: class=unfinished\n"):
             with self.subTest(variant=variant), self.assertRaises(ValueError):
                 verify_instrumentation(variant, expected)
+
+
+class RecordingJourneyTest(unittest.TestCase):
+    GOOD = (
+        "realPickerOwnerVerified=true\nrecreatedStudio=true\nconfirmedSyntheticFrameAt80ms=true\n"
+        "accessibleEntryWithoutScroll=true\nuserActions=4\n"
+        "tapToPickerMs=217\nrecreateToPickerMs=1303\nselectToReviewMs=870\nuseToPersistMs=329\n"
+    )
+
+    def test_emits_exact_actions_and_observed_durations(self):
+        result = verify_recording_journey(self.GOOD)
+        self.assertEqual(4, result["guestActions"])
+        self.assertFalse(result["scrolledToEntry"])
+        self.assertEqual(80, result["confirmedFrameMs"])
+        self.assertEqual({
+            "tapToPickerMs": 217, "recreateToPickerMs": 1303,
+            "selectToReviewMs": 870, "useToPersistMs": 329,
+        }, result["observedMs"])
+
+    def test_recipe_needs_verified_app_entry_recovery_and_all_durations(self):
+        for variant in (
+            self.GOOD.replace("accessibleEntryWithoutScroll=true\n", ""),
+            self.GOOD.replace("recreatedStudio=true", "recreatedStudio=false"),
+            self.GOOD.replace("userActions=4", "userActions=3"),
+            self.GOOD.replace("tapToPickerMs=217", "tapToPickerMs=-2"),
+            self.GOOD.replace("recreateToPickerMs=1303", "recreateToPickerMs=120001"),
+            self.GOOD.replace("selectToReviewMs=870", "useToPersistMs=870"),
+            self.GOOD + "tapToPickerMs=217\n",
+            self.GOOD.rstrip("\n"),
+        ):
+            with self.subTest(variant=variant), self.assertRaises(ValueError):
+                verify_recording_journey(variant)
 
 
 if __name__ == "__main__":

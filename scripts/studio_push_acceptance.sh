@@ -66,10 +66,10 @@ adb_cmd exec-out run-as com.androidmocks.app cat cache/encoder-720-markers/route
 python3 -m scripts.video_surface_markers "$out/encoder-720-markers/route-a.mp4" --width 1280 --height 720 \
   | tee "$out/encoder-720-markers/decoded-report.json" || failed=1
 # App-level test-only gate: author the real Studio scene, cancel after
-# muxing, then verify the privately published exact-head retry independently.
+# muxing, and independently verify private and actual Gallery video readback.
 run_suite studio-motion-native || failed=1
 mkdir -p "$out/studio-motion-native"
-for name in studio-motion.mp4 receipt.txt; do
+for name in studio-motion.mp4 studio-motion-gallery.mp4 receipt.txt; do
   adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-motion-native/$name" > "$out/studio-motion-native/$name" || failed=1
   test -s "$out/studio-motion-native/$name" || failed=1
 done
@@ -84,6 +84,12 @@ grep -Fxq realProjectSwitchRolledBackPendingBytes=true "$out/studio-motion-nativ
   echo 'FAIL studio-motion-native: missing exact pending rollback receipt after project switch' >&2
   failed=1
 }
+for marker in appGalleryVisibleFrames=30 appGalleryExactReadback=true appGallerySyntheticRowRemoved=true appGalleryStaleProjectRolledBack=true; do
+  grep -Fxq "$marker" "$out/studio-motion-native/receipt.txt" || {
+    echo "FAIL studio-motion-native: missing Gallery transaction marker $marker" >&2
+    failed=1
+  }
+done
 grep -Fxq mediaStoreLostReplyRecovered=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq mediaStoreRoundTripExact=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq mediaStoreSyntheticRowRemoved=true "$out/studio-motion-native/receipt.txt" || failed=1
@@ -92,12 +98,15 @@ grep -Fxq mediaStorePendingCancellationRolledBack=true "$out/studio-motion-nativ
 grep -Fxq mediaStoreUnconfirmedDidNotDelete=true "$out/studio-motion-native/receipt.txt" || failed=1
 python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion.mp4" \
   | tee "$out/studio-motion-native/decoded-report.json" || failed=1
+python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion-gallery.mp4" \
+  | tee "$out/studio-motion-native/gallery-decoded-report.json" || failed=1
 run_suite system-recording-picker || failed=1
 # Archive the test-owned receipt before switching to the Files suite. A bounded
 # logcat tail can lose an already-proven picker marker during unrelated activity.
 picker_receipt="$out/system-recording-picker-milestones.txt"
 if ! adb_cmd exec-out run-as com.androidmocks.app cat cache/recording-picker-receipt.txt > "$picker_receipt" ||
-   ! cmp -s "$picker_receipt" <(printf 'realPickerOwnerVerified=true\nrecreatedStudio=true\nconfirmedSyntheticFrameAt80ms=true\n'); then
+   ! python3 -m scripts.studio_push_instrumentation system-recording-picker --journey "$picker_receipt" \
+        | tee "$out/system-recording-picker-journey.json"; then
   echo 'FAIL system-recording-picker: missing or invalid test-owned 80 ms receipt' >&2
   failed=1
 fi

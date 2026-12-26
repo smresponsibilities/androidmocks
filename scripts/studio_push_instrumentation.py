@@ -1,6 +1,7 @@
 """Fail-closed receipt for focused AndroidJUnitRunner raw instrumentation runs."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 
@@ -119,11 +120,42 @@ def verify_instrumentation(output: str, expected: dict) -> list[str]:
     return [f"{cls}#{test}" for cls, test in sorted(finished)]
 
 
+def verify_recording_journey(receipt: str) -> dict:
+    milestones = [
+        "realPickerOwnerVerified=true",
+        "recreatedStudio=true",
+        "confirmedSyntheticFrameAt80ms=true",
+        "accessibleEntryWithoutScroll=true",
+        "userActions=4",
+    ]
+    timings = ("tapToPickerMs", "recreateToPickerMs", "selectToReviewMs", "useToPersistMs")
+    lines = receipt.splitlines()
+    if not receipt.endswith("\n") or len(lines) != len(milestones) + len(timings) or lines[:len(milestones)] != milestones:
+        raise ValueError("missing exact recording journey milestones")
+    result = {}
+    for key, line in zip(timings, lines[len(milestones):]):
+        match = re.fullmatch(rf"{key}=(0|[1-9][0-9]{{0,5}})", line)
+        if match is None or int(match[1]) > 120_000:
+            raise ValueError(f"invalid monotonic duration: {key}")
+        result[key] = int(match[1])
+    return {"guestActions": 4, "scrolledToEntry": False, "confirmedFrameMs": 80, "observedMs": result}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=SUITES)
     parser.add_argument("log", type=Path, nargs="?")
+    parser.add_argument("--journey", type=Path, help="verify the test-owned compact recording journey receipt")
     args = parser.parse_args()
+    if args.journey:
+        if args.suite != "system-recording-picker" or args.log:
+            parser.error("--journey requires only the system-recording-picker suite")
+        try:
+            result = verify_recording_journey(args.journey.read_text())
+        except (OSError, ValueError) as failure:
+            parser.exit(1, f"{args.suite}: {failure}\n")
+        print(json.dumps(result, indent=2))
+        return
     expected = SUITES[args.suite]
     if args.log is None:
         print(",".join(PREFIX + cls for cls in expected))

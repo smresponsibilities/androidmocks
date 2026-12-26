@@ -1428,10 +1428,15 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                                     !device.recordingPickerWaiting && !output.exportBusy) { Text(stringResource(R.string.photo_clear)) }
                             }
                         }
-                        if(largeText) photoActions()
+                        // Import both sources before device styling. On a compact
+                        // Studio viewport neither entry should require a scroll.
+                        photoActions()
+                        OutlinedButton(onClick=device.pickRecording,enabled=!device.importing && !device.photoPickerWaiting && !device.recordingPickerWaiting && !output.exportBusy,
+                            modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                            Text(stringResource(R.string.recording_title))
+                        }
                         DeviceCards(state.scene.device,labels,device.chooseDevice)
                         FinishSwatches(state.scene.finish,device.chooseFinish)
-                        if(!largeText) photoActions()
                         if (project.missingMedia) {
                             OutlinedButton(onClick=device.pickOriginal,
                                 enabled=!device.importing && !device.photoPickerWaiting && !device.recordingPickerWaiting && !device.originalBusy && !output.exportBusy,
@@ -1439,10 +1444,6 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             Text(stringResource(R.string.photo_relink_help),style=MaterialTheme.typography.bodySmall)
                         }
                         device.originalMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
-                        OutlinedButton(onClick=device.pickRecording,enabled=!device.importing && !device.photoPickerWaiting && !device.recordingPickerWaiting && !output.exportBusy,
-                            modifier=Modifier.heightIn(min=48.dp)) {
-                            Text(stringResource(R.string.recording_title))
-                        }
                         device.recordingNotice?.let { note ->
                             Text(stringResource(note),style=MaterialTheme.typography.bodySmall,
                                 modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })

@@ -1,9 +1,13 @@
 package com.androidmocks.app
 
 import android.content.Context
+import android.net.Uri
+import android.os.Build
 import android.os.Looper
+import androidx.annotation.RequiresApi
 import com.androidmocks.model.VideoExportPlan
 import com.androidmocks.model.VideoOutput
+import com.androidmocks.model.VideoStage
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CancellationException
@@ -55,6 +59,19 @@ internal class MotionExportAuthority {
 internal class ProjectMotionExport(private val store:ProjectStore,private val ticket:MotionExportAuthority.Ticket) {
     private val claimed=AtomicBoolean()
     fun cancel():Boolean=ticket.revoke()
+
+    data class GalleryReceipt(val transfer:StagedMotionExport.Receipt,val confirmedUri:Uri?)
+
+    /** No visible/shareable handle escapes unless the full staged bytes can be read after publishing. */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun runToGallery(context:Context,stage:File):GalleryReceipt {
+        var item:Uri?=null
+        val transfer=run(context,stage) {
+            MotionGalleryDestination.open(context).also { item=it.uri }
+        }
+        val confirmed=if (transfer.state.stage==VideoStage.SUCCEEDED) checkNotNull(item) else null
+        return GalleryReceipt(transfer,confirmed)
+    }
 
     fun run(context:Context,stage:File,destination:()->StagedMotionExport.PendingDestination):StagedMotionExport.Receipt {
         check(Thread.currentThread()!==Looper.getMainLooper().thread)

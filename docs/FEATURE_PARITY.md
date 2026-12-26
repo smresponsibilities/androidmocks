@@ -8,12 +8,24 @@ not shipped parity; see the [roadmap](../ROADMAP.md) for test gates.
 
 | Workflow | Public PoseKit capability | AndroidMocks candidate or scope |
 | --- | --- | --- |
-| Start from media | Screenshot/recording import and picker preview | Local image and bounded VFR selected-still review implemented; stable native picker/recovery and moving texture still open (T01/T06) |
+| Start from media | Screenshot/recording import and picker preview | Local photo or bounded VFR selected-still review; real Android 16 picker recovery exercised on the test guest. Compact entry timing is a candidate gate; continuous moving texture stays open (T01/T06) |
 | Compose a scene | Live orbit, device choices, light/focus/backdrop controls and aspect presets | Original generic 3D devices and editable composition; no claim of proprietary design, equivalent optical algorithms or device performance (T02–T05) |
 | Author or reuse motion | Keyframes, per-keyframe optical/radial effects, saved projects/templates | Exact camera timing/cuts, review/trimming, named clip variants and camera-only reuse; animated optical effects, sensor and multi-device authoring open (T08/T09/T11) |
 | Share a still | PNG/JPEG, current-frame and batch work | Single exact-pose still, explicit size/aspect, scoped destination and preparation cancellation; batch remains deferred (T05/T08) |
-| Share motion | H.264 MP4, optional high resolution/HEVC/Live Photo | MP4 disabled until full native output, exact PTS and cancellation/cleanup are measured; alternate codecs and formats deferred (T07) |
+| Share motion | H.264 MP4, optional high resolution/HEVC/Live Photo | MP4 stays disabled. Exact private 720p timing has guest evidence; app-scoped Gallery readback, its rollback, user export controls and supported devices are distinct gates. Alternate codecs and formats deferred (T07) |
 | Keep work private | On-device processing advertised | No app INTERNET permission in the checked APK; original assets independently licensed, project/image data app-private; release offline/privacy and OEM storage tests still required (T10/T12) |
+
+## Repeatable workflow
+
+On a fresh compact Studio project, tap **Frame from recording**, select the
+synthetic clip, move to **Next frame**, then **Use preview as screen image**:
+four user actions and no inspector scroll to start. The Android 16 gate injects
+Activity recreation at the picker to verify recovery separately. Its exact-head
+receipt times opening, recreation, first review and durable save separately,
+and accepts only the persisted green frame at 80 ms. User-action count does not
+include recreation or project launch. The app-owned Gallery gate measures
+encode → verified visibility separately through a test-only entry. Neither
+guest measurement is a physical device or a timed PoseKit comparison.
 
 ## Evidence boundaries
 

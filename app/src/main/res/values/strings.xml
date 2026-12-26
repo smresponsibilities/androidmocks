@@ -201,6 +201,24 @@
     <string name="project_recovered">Recovered previous project revision.</string>
     <string name="project_media_missing">Screen image is missing or damaged. You can keep editing the scene. Restore, replace, or clear the image in Device before exporting.</string>
     <string name="project_list">Projects</string>
+    <string name="project_storage_review">Review unused images</string>
+    <string name="project_storage_checking">Checking saved projects and backups…</string>
+    <string name="project_storage_none">No unused Studio copies are ready to remove.</string>
+    <string name="project_storage_blocked">Could not verify every project and backup. Nothing was removed.</string>
+    <string name="project_storage_failed">Could not finish checking Studio storage.</string>
+    <string name="project_storage_confirm_note">Remove only these unused Studio copies? Original photos, exported files, and images used by any project or backup stay untouched.</string>
+    <string name="project_storage_remove">Remove unused copies</string>
+    <string name="project_storage_removing">Removing unused Studio copies…</string>
+    <string name="project_storage_kept">Some copies were unavailable, changed, became active, or could not be removed.</string>
+    <string name="project_storage_close">Back to projects</string>
+    <plurals name="project_storage_count">
+        <item quantity="one">%1$d unused copy · %2$s</item>
+        <item quantity="other">%1$d unused copies · %2$s</item>
+    </plurals>
+    <plurals name="project_storage_removed">
+        <item quantity="one">Removed %1$d private copy · %2$s</item>
+        <item quantity="other">Removed %1$d private copies · %2$s</item>
+    </plurals>
     <string name="project_action_failed">Could not complete project operation. Existing project data was preserved.</string>
     <string name="project_name">Project ID</string>
     <string name="project_name_hint">Use letters, numbers, hyphens or underscores.</string>

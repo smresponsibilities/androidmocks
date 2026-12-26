@@ -153,6 +153,9 @@ internal class ProjectStore(
     })
     fun release(imported: ImportedPhoto) { io.execute { imported.close() } }
     fun collect(): Future<ProjectStorage.Collection> = io.submit(Callable { storage.collect() })
+    fun previewCleanup(): Future<ProjectStorage.CleanupPlan> = io.submit(Callable { storage.previewCleanup() })
+    fun applyCleanup(plan: ProjectStorage.CleanupPlan): Future<ProjectStorage.CleanupResult> =
+        io.submit(Callable { storage.applyCleanup(plan) })
 
     /** Import/inspect while serialized with GC, with decoded preview and uncommitted-media lease.
      * The consumer must close a rejected or abandoned result, even after Activity destruction.

@@ -118,3 +118,21 @@ likewise separates atomic replacement from concurrent access; the Studio lane
 continues to own ordering. The edit session is neither an Activity saved-state
 payload nor a project schema change. Real temporary-file regressions exercise
 recovery, stale writes, ID reuse, manifest preservation and revision bounds.
+
+### Review and remove only unused Studio copies
+
+**Projects → Review unused images** starts a read-only scan of the app's
+[private project storage](https://developer.android.com/training/data-storage/app-specific).
+Studio shows a count and logical file size. Nothing is removed until the user
+confirms the specific preview. The serialized writer rescans before removal;
+new candidates, changed files, newly pinned imports, and files now referenced
+by a current project or its backup stay untouched. New copies are protected
+by the existing 15-minute grace period.
+
+An unreadable or unsupported manifest, a redirected directory, or an unexpected
+object in the media namespace blocks removal entirely. The original system photos, Gallery and
+Files exports, project manifests, and pending import staging are outside
+this operation. The result reports successfully removed private copies, not
+a promise about device free space or secure erasure. No background cleanup
+or new permissions are introduced. Host tests use isolated temporary files
+and exercise review/confirm races, references, pins, and refusal paths.

@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var projectIds by mutableStateOf<List<String>>(emptyList())
     private var projectActionFailed by mutableStateOf(false)
     private var projectDelete by mutableStateOf<String?>(null)
+    private var cleanupUi by mutableStateOf<PrivateCleanupUi?>(null)
     private var projectName by mutableStateOf("")
     private var projectCreation by mutableStateOf(ProjectCreation.EMPTY)
     private var projectCopySaved by mutableStateOf<String?>(null)
@@ -327,8 +328,35 @@ class MainActivity : ComponentActivity() {
         ProjectCreation.WITH_IMAGE -> document?.screenMedia != null && !missingMedia
     }
 
+    private fun previewPrivateCleanup() {
+        if (!projectsOpen || cleanupUi!=null || projectDelete!=null || projectsLoading || projectLoading || exportingOrImporting()) return
+        val pending=PrivateCleanupUi.Checking()
+        cleanupUi=pending
+        val task=projectStore.previewCleanup()
+        photoWorker.execute {
+            val receipt=runCatching { task.get() }.getOrNull()
+            runOnUiThread {
+                if (!isDestroyed && cleanupUi===pending) cleanupUi=receipt?.let { PrivateCleanupUi.Review(it) } ?: PrivateCleanupUi.Failed
+            }
+        }
+    }
+
+    private fun applyPrivateCleanup(review: PrivateCleanupUi.Review) {
+        if (cleanupUi!==review || review.plan.blocked || review.plan.count==0) return
+        val pending=PrivateCleanupUi.Removing()
+        cleanupUi=pending
+        val task=projectStore.applyCleanup(review.plan)
+        photoWorker.execute {
+            val receipt=runCatching { task.get() }.getOrNull()
+            runOnUiThread {
+                if (!isDestroyed && cleanupUi===pending) cleanupUi=receipt?.let { PrivateCleanupUi.Done(it) } ?: PrivateCleanupUi.Failed
+            }
+        }
+    }
+
     @Composable private fun ProjectDialogs() {
-        if (projectsOpen) AlertDialog(onDismissRequest={ if (!projectLoading) { projectsOpen=false; projectDelete=null } },
+        cleanupUi?.let { state -> PrivateCleanupDialog(state,{cleanupUi=null},::applyPrivateCleanup) }
+        if (projectsOpen && cleanupUi==null) AlertDialog(onDismissRequest={ if (!projectLoading) { projectsOpen=false; projectDelete=null } },
             title={ Text(stringResource(R.string.project_list)) },
             text={ Column(Modifier.heightIn(max=350.dp).verticalScroll(rememberScrollState())) {
                 val busy = projectsLoading || projectLoading
@@ -337,6 +365,9 @@ class MainActivity : ComponentActivity() {
                 projectOpenMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
                 if (!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
                 projectCopySaved?.let { Text(stringResource(R.string.project_copy_saved,it)) }
+                TextButton(onClick=::previewPrivateCleanup,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(R.string.project_storage_review))
+                }
                 for (id in projectIds) Row(verticalAlignment=Alignment.CenterVertically) {
                     TextButton(onClick={ openProject(ProjectOpenRequest.Existing(id)) },enabled=!busy && id!=document?.projectId,
                         modifier=Modifier.weight(1f)) { Text(id) }

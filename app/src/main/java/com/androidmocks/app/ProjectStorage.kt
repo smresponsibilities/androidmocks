@@ -8,6 +8,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -35,6 +36,12 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         override fun close() = lease.close()
     }
     data class Collection(val deleted: Int, val blocked: Boolean)
+    data class MediaStamp(val bytes: Long,val modified: Long)
+    class CleanupPlan internal constructor(internal val candidates: Map<String,MediaStamp>,val blocked: Boolean) {
+        val count: Int get() = candidates.size
+        val bytes: Long get() = candidates.values.sumOf { it.bytes }
+    }
+    data class CleanupResult(val removed: Int,val bytes: Long,val kept: Int,val blocked: Boolean)
     private val projects = File(root,"projects")
     private val media = File(root,"media")
     private val staging = File(media,".staging")
@@ -266,25 +273,59 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         tomb.delete()
     }
     @Synchronized fun collect(now: Long=System.currentTimeMillis(),graceMs: Long=15*60*1000L): Collection {
+        val plan=previewCleanup(now,graceMs)
+        val result=applyCleanup(plan,now,graceMs)
+        return Collection(result.removed,result.blocked)
+    }
+
+    /** Read-only, bounded to app-owned media. The UI receives totals, not filenames. */
+    @Synchronized fun previewCleanup(now: Long=System.currentTimeMillis(),graceMs: Long=15*60*1000L): CleanupPlan =
+        eligibleMedia(now,graceMs)?.let { CleanupPlan(it,false) } ?: CleanupPlan(emptyMap(),true)
+
+    /** Re-scope the confirmed preview under the same owner lock, never deleting new candidates. */
+    @Synchronized fun applyCleanup(plan: CleanupPlan,now: Long=System.currentTimeMillis(),graceMs: Long=15*60*1000L): CleanupResult {
+        if (plan.blocked) return CleanupResult(0,0,0,true)
+        val eligible=eligibleMedia(now,graceMs) ?: return CleanupResult(0,0,plan.count,true)
+        var removed=0
+        var bytes=0L
+        for ((hash,stamp) in plan.candidates) {
+            if (eligible[hash]==stamp && runCatching { blob(hash).delete() }.getOrDefault(false)) {
+                removed++
+                bytes+=stamp.bytes
+            }
+        }
+        return CleanupResult(removed,bytes,plan.count-removed,false)
+    }
+
+    private fun eligibleMedia(now: Long,graceMs: Long): Map<String,MediaStamp>? {
         require(now>=0 && graceMs>=0)
-        val live=pins.keys.toMutableSet()
-        val dirs=projects.listFiles()?:return Collection(0,true)
-        try {
+        return try {
+            // The private directory itself must not redirect an otherwise ordinary child.
+            if (listOf(root,projects,media).any { !Files.isDirectory(it.toPath(),NOFOLLOW_LINKS) }) return null
+            val live=pins.keys.toMutableSet()
+            val dirs=projects.listFiles() ?: return null
             for(dir in dirs) {
-                if(!Files.isDirectory(dir.toPath(),NOFOLLOW_LINKS) || !idPattern.matches(dir.name)) return Collection(0,true)
+                if(!Files.isDirectory(dir.toPath(),NOFOLLOW_LINKS) || !idPattern.matches(dir.name)) return null
                 val primary=File(dir,"project.json"); val backup=File(dir,"project.json.bak")
-                // More conservative than load: unreadable authoritative generation blocks all deletion.
-                if(!present(primary)) return Collection(0,true)
+                // More conservative than load: an unreadable authoritative generation blocks removal.
+                if(!present(primary)) return null
                 live.addAll(codec.media(read(primary,dir.name)))
                 if(present(backup)) live.addAll(codec.media(read(backup,dir.name)))
             }
-        } catch(_: Exception) { return Collection(0,true) }
-        val files=media.listFiles()?:return Collection(0,true)
-        val candidates=files.filter { it!=staging }
-        if(candidates.any { !regular(it) || !it.name.endsWith(".bin") || !hashPattern.matches(it.name.removeSuffix(".bin")) }) return Collection(0,true)
-        var deleted=0
-        val cutoff=now-graceMs.coerceAtMost(now)
-        for(file in candidates) if(file.name.removeSuffix(".bin") !in live && file.lastModified()<cutoff && file.delete()) deleted++
-        return Collection(deleted,false)
+            val files=media.listFiles() ?: return null
+            val cutoff=now-graceMs.coerceAtMost(now)
+            buildMap {
+                for(file in files) {
+                    if(file==staging) continue
+                    val name=file.name.removeSuffix(".bin")
+                    if(name==file.name || !hashPattern.matches(name)) return null
+                    val meta=Files.readAttributes(file.toPath(),BasicFileAttributes::class.java,NOFOLLOW_LINKS)
+                    if(!meta.isRegularFile) return null
+                    val modified=meta.lastModifiedTime().toMillis()
+                    if(name !in live && modified < cutoff) put(name,MediaStamp(meta.size(),modified))
+                }
+            }
+        } catch(_: Exception) { null }
     }
+
 }

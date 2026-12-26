@@ -34,6 +34,7 @@ SUITES = {
         "OriginalMediaRecoveryTest": (
             "repairTheSameSourceWithoutWritingProjectRevisions",
             "keepEditedSceneAndOutputAfterMissingImageAndExactRelink",
+            "cancelledBlockedRelinkCannotClaimTheNextExactImage",
         ),
         "GalleryStillCommitTest": (
             "recoversAConfirmedVisibleImageWhenTheVisibilityReplyIsLost",

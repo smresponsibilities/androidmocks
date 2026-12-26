@@ -25,6 +25,14 @@ run_suite() {
 # Keep independent test groups running after one failure. Never certify a partial run.
 failed=0
 run_suite studio || failed=1
+# The live reader can detach during boot, and later codec tests can fill the
+# guest's log buffers. Preserve the Studio renderer's own bounded receipt now.
+adb_cmd logcat -d -t 4000 -v threadtime \
+  'AndroidMocksFixture:V' 'Filament:V' 'EGL_emulation:I' 'OpenGLRenderer:W' \
+  'SurfaceFlinger:W' 'BufferQueueProducer:W' 'AndroidRuntime:W' '*:S' \
+  > "$out/studio-guest-renderer.txt" 2>&1 || true
+adb_cmd shell wm size > "$out/studio-display-size.txt" 2>&1 || true
+adb_cmd shell wm density > "$out/studio-display-density.txt" 2>&1 || true
 mkdir -p "$out/visual"
 for name in phone-editor.png tablet-editor.png phone-hero.png; do
   adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/visual/$name" || failed=1

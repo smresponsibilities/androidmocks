@@ -72,6 +72,9 @@ internal class ProjectSaveQueue<T>(private val io: ScheduledExecutorService,
         return result
     }
 
+    /** Observe an already accepted edit on the storage lane without forcing publication. */
+    fun pendingValue(id:String):T? = pending[id]?.value
+
     /** Call only on the serial I/O lane. Recovery must not reuse an already issued revision. */
     fun committedRevision(id: String): Long? = committed[id]?.let(revision)
 

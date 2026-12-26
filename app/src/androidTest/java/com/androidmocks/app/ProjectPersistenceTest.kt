@@ -34,7 +34,7 @@ class ProjectPersistenceTest {
         val root=File(context.cacheDir,"retimed-motion-"+UUID.randomUUID())
         val io=ScheduledThreadPoolExecutor(1)
         val files=ProjectStorage(root,ProjectJson)
-        val store=ProjectStore({files},{error("No source photo requested")},io)
+        val store=ProjectStore({files},{error("No source photo requested")},io,root)
         try {
             val base=ProjectDocument.empty("retime")
             val a=StudioDevice.PHONE.homeRig()
@@ -65,7 +65,7 @@ class ProjectPersistenceTest {
         val root=File(context.cacheDir,"preview-camera-"+UUID.randomUUID())
         val io=ScheduledThreadPoolExecutor(1)
         val files=ProjectStorage(root,ProjectJson)
-        val store=ProjectStore({files},{error("No source photo requested")},io)
+        val store=ProjectStore({files},{error("No source photo requested")},io,root)
         try {
             val base=ProjectDocument.empty("camera")
             val a=StudioDevice.PHONE.homeRig()
@@ -93,7 +93,7 @@ class ProjectPersistenceTest {
         val root=File(context.cacheDir,"trimmed-motion-"+UUID.randomUUID())
         val io=ScheduledThreadPoolExecutor(1)
         val files=ProjectStorage(root,ProjectJson)
-        val store=ProjectStore({files},{error("No media operation expected")},io)
+        val store=ProjectStore({files},{error("No media operation expected")},io,root)
         try {
             val base=ProjectDocument.empty("trim")
             val a=StudioDevice.PHONE.homeRig()

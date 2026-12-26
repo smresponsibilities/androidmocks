@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
     private var hasPhoto by mutableStateOf(false)
     private var photoPalette by mutableStateOf<List<Int>>(emptyList())
     private var importing by mutableStateOf(false)
+    private var activePhotoRead:ProviderPhotoRead<ProjectStore.ImportedPhoto>?=null
+    private var photoImportCancelled by mutableStateOf(false)
     private var photoError by mutableStateOf(false)
     private var photoPickerWaiting by mutableStateOf(false)
     private var photoPickerRetry by mutableStateOf(false)
@@ -171,21 +173,39 @@ class MainActivity : ComponentActivity() {
         }
         importing=true
         photoError=false
-        // Keep the future alive so an orphaned result can release both bitmap and pin.
+        photoImportCancelled=false
         val future=projectStore.importPhoto(checkNotNull(uri))
-        photoWorker.execute {
-            val result=runCatching { future.get() }.getOrNull()
+        activePhotoRead=future
+        future.whenComplete { result,_ ->
             runOnUiThread {
-                val owns=photoPickTransaction.finish(attempt,projectEditorSession,document)
-                if (isDestroyed || !owns) {
+                if (activePhotoRead!==future || isDestroyed) {
                     result?.let(projectStore::release)
-                    if (!isDestroyed) { importing=false; photoPickerRetry=true }
-                } else {
-                    importing=false
-                    if (result==null) photoError=true else acceptImported(result)
+                    return@runOnUiThread
                 }
+                activePhotoRead=null
+                importing=false
+                if (!photoPickTransaction.finish(attempt,projectEditorSession,document)) {
+                    result?.let(projectStore::release)
+                    photoPickerRetry=true
+                } else if (result==null) photoError=true else acceptImported(result)
             }
         }
+    }
+
+    private fun cancelActivePhotoRead() {
+        val pending=activePhotoRead ?: return
+        activePhotoRead=null // A cancellation callback may run immediately on this thread.
+        if (!pending.cancel(false)) {
+            activePhotoRead=pending
+            return // Bounded local publication is already in progress.
+        }
+        photoGeneration++
+        photoPickTransaction.invalidate()
+        if (restoringOriginal) originalRestoreMessage=R.string.photo_read_cancelled
+        else photoImportCancelled=true
+        restoringOriginal=false
+        importing=false
+        photoError=false
     }
 
     internal fun acceptImported(result: ProjectStore.ImportedPhoto) {
@@ -272,6 +292,7 @@ class MainActivity : ComponentActivity() {
                     return@runOnUiThread
                 }
                 projectsOpen = false
+                photoImportCancelled=false
                 val value = result.document
                 studioViewport?.dispose(); studioViewport = null
                 stillSurface=null
@@ -492,6 +513,7 @@ class MainActivity : ComponentActivity() {
         val media=current.screenMedia ?: return
         originalPhotoRequest=OriginalPhotoRequest(current.projectId,media)
         originalRestoreMessage=null
+        photoImportCancelled=false
         pauseMotion()
         try { originalPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         catch (_: RuntimeException) { originalPhotoRequest=null; originalRestoreMessage=R.string.photo_relink_error }
@@ -505,20 +527,22 @@ class MainActivity : ComponentActivity() {
         originalRestoreMessage=R.string.photo_relink_running
         val generation=++photoGeneration
         val future=projectStore.restoreOriginalPhoto(request,uri)
-        photoWorker.execute {
-            val completed=runCatching { future.get() }
+        activePhotoRead=future
+        future.whenComplete { result,failure ->
             runOnUiThread {
-                val result=completed.getOrNull()
-                if (isDestroyed || generation!=photoGeneration || !request.appliesTo(document)) {
+                if (activePhotoRead!==future || isDestroyed) {
                     result?.let(projectStore::release)
                     return@runOnUiThread
                 }
+                activePhotoRead=null
                 restoringOriginal=false
                 importing=false
+                if (generation!=photoGeneration || !request.appliesTo(document)) {
+                    result?.let(projectStore::release)
+                    return@runOnUiThread
+                }
                 if (result==null) {
-                    val failure=completed.exceptionOrNull()
-                    val cause=(failure as? ExecutionException)?.cause ?: failure
-                    originalRestoreMessage=if(cause is ProjectStorage.OriginalMediaMismatch)
+                    originalRestoreMessage=if(failure is ProjectStorage.OriginalMediaMismatch)
                         R.string.photo_relink_mismatch else R.string.photo_relink_error
                 } else try {
                     val view=viewport()
@@ -690,6 +714,7 @@ class MainActivity : ComponentActivity() {
         originalRestoreMessage=null
         photoPickerRetry=false
         photoError=false
+        photoImportCancelled=false
         photoPickerWaiting=true
         pauseMotion()
         try {
@@ -771,7 +796,7 @@ class MainActivity : ComponentActivity() {
                 }
             } else key(projectId) { StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,photoPickerWaiting,photoPickerRetry,screenFit,
-                    ::pickPhoto,::pickRecording,::clearPhoto,::changeFit,::pickOriginalPhoto,
+                    ::pickPhoto,::pickRecording,::clearPhoto,::changeFit,::cancelActivePhotoRead,photoImportCancelled,::pickOriginalPhoto,
                     originalPhotoRequest!=null || restoringOriginal,originalRestoreMessage),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,
@@ -1122,6 +1147,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
+        val photoRead=activePhotoRead
+        activePhotoRead=null
+        photoRead?.cancel(false)
         photoPickTransaction.invalidate()
         // In-flight registry keys are restored only as discard callbacks. Do not
         // carry the old project authorization across an Activity recreation.
@@ -1217,6 +1245,7 @@ private enum class ProjectCreation(val label: Int) {
 private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseFinish:(StudioFinish)->Unit,
     val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val photoPickerWaiting:Boolean,val photoPickerRetry:Boolean,val fit:ScreenFit,
     val pickPhoto:()->Unit,val pickRecording:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit,
+    val cancelPhotoRead:()->Unit,val photoImportCancelled:Boolean,
     val pickOriginal:()->Unit,val originalBusy:Boolean,val originalMessage:Int?)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
@@ -1303,6 +1332,11 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         if (device.photoPickerRetry) Text(stringResource(R.string.photo_picker_retry),
                             modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
                         if (device.importing && !device.originalBusy) Text(stringResource(R.string.photo_loading))
+                        if (device.importing) TextButton(onClick=device.cancelPhotoRead,modifier=Modifier.heightIn(min=48.dp)) {
+                            Text(stringResource(R.string.photo_read_cancel_action))
+                        }
+                        if (device.photoImportCancelled) Text(stringResource(R.string.photo_read_cancelled),
+                            modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
                         if (device.photoError) Text(stringResource(R.string.photo_error))
                         if (device.hasPhoto) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = device.fit == ScreenFit.CONTAIN, onClick = { device.changeFit(ScreenFit.CONTAIN) },

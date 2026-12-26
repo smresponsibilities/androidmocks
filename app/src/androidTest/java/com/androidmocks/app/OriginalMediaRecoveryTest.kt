@@ -8,7 +8,10 @@ import com.androidmocks.model.CanvasSize
 import com.androidmocks.model.StillAspect
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
@@ -22,12 +25,15 @@ class OriginalMediaRecoveryTest {
 
     @Test fun keepEditedSceneAndOutputAfterMissingImageAndExactRelink() = verifyRecovery(editBeforeRestore=true)
 
-    private fun verifyRecovery(editBeforeRestore: Boolean) {
+    @Test fun cancelledBlockedRelinkCannotClaimTheNextExactImage() =
+        verifyRecovery(editBeforeRestore=true,cancelBeforeRetry=true)
+
+    private fun verifyRecovery(editBeforeRestore:Boolean,cancelBeforeRetry:Boolean=false) {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val root=File(context.cacheDir,"restore-original-"+UUID.randomUUID())
         val io=ScheduledThreadPoolExecutor(1)
         val files=ProjectStorage(root,ProjectJson)
-        val store=ProjectStore({files},{error("Test opens only in-memory fixtures")},io)
+        val store=ProjectStore({files},{error("Test opens only in-memory fixtures")},io,root)
         val image=Bitmap.createBitmap(16,32,Bitmap.Config.ARGB_8888)
         val bytes=ByteArrayOutputStream().use { out ->
             try { image.eraseColor(Color.GREEN); assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out)); out.toByteArray() }
@@ -57,12 +63,39 @@ class OriginalMediaRecoveryTest {
             val oldBackup=backup.takeIf(File::exists)?.readBytes()
             assertTrue(runCatching { store.restoreOriginalPhotoStream(request) { ByteArray(4).inputStream() }.get(10,TimeUnit.SECONDS) }.isFailure)
             assertEquals("corrupt",blob.readText())
-            store.restoreOriginalPhotoStream(request) { bytes.inputStream() }.get(10,TimeUnit.SECONDS).use { restored ->
+            fun retryExactImage() = store.restoreOriginalPhotoStream(request) { bytes.inputStream() }.get(10,TimeUnit.SECONDS).use { restored ->
                 assertEquals(expected,restored.media)
                 val preview=restored.takeBitmap()
                 try { assertEquals(Color.GREEN,preview.getPixel(8,16)) }
                 finally { preview.recycle() }
             }
+            if (cancelBeforeRetry) {
+                val entered=CountDownLatch(1)
+                val unblock=CountDownLatch(1)
+                val closed=CountDownLatch(1)
+                val cancelled=store.restoreOriginalPhotoStream(request) {
+                    object:InputStream() {
+                        private val fixture=bytes.inputStream()
+                        override fun read():Int {
+                            entered.countDown()
+                            check(unblock.await(10,TimeUnit.SECONDS))
+                            return fixture.read()
+                        }
+                        override fun close() { fixture.close(); closed.countDown() }
+                    }
+                }
+                try {
+                    assertTrue(entered.await(5,TimeUnit.SECONDS))
+                    assertTrue(cancelled.cancel(false))
+                    assertThrows(CancellationException::class.java) { cancelled.get(1,TimeUnit.SECONDS) }
+                    assertEquals("corrupt",blob.readText())
+                    retryExactImage() // A new verified image is usable despite the still blocked old read.
+                    assertEquals(1L,closed.count)
+                } finally {
+                    unblock.countDown()
+                    assertTrue(closed.await(5,TimeUnit.SECONDS))
+                }
+            } else retryExactImage()
             assertArrayEquals(bytes,requireNotNull(files.resolve(expected.sha256)).readBytes())
             assertArrayEquals(before,primary.readBytes())
             if (oldBackup==null) assertFalse(backup.exists()) else assertArrayEquals(oldBackup,backup.readBytes())

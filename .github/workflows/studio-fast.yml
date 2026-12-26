@@ -6,7 +6,8 @@ permissions:
   contents: read
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  # Finish an active Studio emulator receipt; GitHub still replaces older pending runs.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/feat/studio-integration' }}
 jobs:
   build:
     outputs:

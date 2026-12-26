@@ -199,16 +199,16 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         atomicWrite(primary,encoded)
     }
     /** Validates the staged bytes before promotion. Returned pin protects uncommitted media from GC. */
-    @Synchronized fun ingest(input: InputStream,limit: Long,inspect: (File)->Unit): Imported =
-        storeMedia(input,limit,null,inspect)
+    @Synchronized fun ingest(input: InputStream,limit: Long,beforePromotion: ()->Unit = {},inspect: (File)->Unit): Imported =
+        storeMedia(input,limit,null,beforePromotion,inspect)
 
     /** Only verified bytes for an already referenced original can replace a corrupt blob. */
-    @Synchronized fun restoreOriginal(input: InputStream,hash: String,bytes: Long,inspect: (File)->Unit): Imported {
+    @Synchronized fun restoreOriginal(input: InputStream,hash: String,bytes: Long,beforePromotion: ()->Unit = {},inspect: (File)->Unit): Imported {
         require(hashPattern.matches(hash))
-        return storeMedia(input,bytes,hash,inspect)
+        return storeMedia(input,bytes,hash,beforePromotion,inspect)
     }
 
-    private fun storeMedia(input: InputStream,limit: Long,expectedHash: String?,inspect: (File)->Unit): Imported {
+    private fun storeMedia(input: InputStream,limit: Long,expectedHash: String?,beforePromotion: ()->Unit,inspect: (File)->Unit): Imported {
         require(limit in 1..500L*1024*1024)
         val tmp=File.createTempFile("ingest-",".tmp",staging)
         try {
@@ -238,13 +238,16 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
             if(Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
             val dest=blob(h)
             if(tmp.length()!=total || hash(tmp)!=h) throw IOException("Staged media changed during inspection")
-            if(present(dest)) {
+            val exists=present(dest)
+            val replace=if (exists) {
                 if (!regular(dest)) throw IOException("Existing media is not a regular file")
-                if (dest.length()!=total || hash(dest)!=h) {
-                    if (expectedHash==null) throw IOException("Existing media hash mismatch")
-                    Files.move(tmp.toPath(),dest.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
+                (dest.length()!=total || hash(dest)!=h).also {
+                    if (it && expectedHash==null) throw IOException("Existing media hash mismatch")
                 }
-            } else Files.move(tmp.toPath(),dest.toPath(),ATOMIC_MOVE)
+            } else false
+            beforePromotion()
+            if (replace) Files.move(tmp.toPath(),dest.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
+            else if (!exists) Files.move(tmp.toPath(),dest.toPath(),ATOMIC_MOVE)
             return Imported(h,total,lease(setOf(h)))
         } finally { tmp.delete() }
     }

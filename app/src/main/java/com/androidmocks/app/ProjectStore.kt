@@ -8,7 +8,12 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.Future
 
 /** Application-scoped I/O lane. Do not wait on returned futures on the main thread.
@@ -19,6 +24,8 @@ internal class ProjectStore(
     storageProvider: ()->ProjectStorage<ProjectDocument>,
     private val openImage: (Uri)->InputStream?,
     private val io: ScheduledThreadPoolExecutor,
+    private val photoCache: File,
+    saveDebounceMs: Long = 400L,
 ) {
     constructor(context: Context): this(
         { ProjectStorage(File(context.filesDir,"studio"),ProjectJson) },
@@ -26,11 +33,16 @@ internal class ProjectStore(
         ScheduledThreadPoolExecutor(1) { task -> Thread(task,"StudioProjectIO") }.apply {
             removeOnCancelPolicy = true
         },
+        context.cacheDir,
     )
     private val storage by lazy(storageProvider)
+    // An old, uncooperative provider may still own one reader after cancellation.
+    // Permit one new read, but never build an unbounded queue of URI grants or files.
+    private val providerRead = ThreadPoolExecutor(0,2,10L,TimeUnit.SECONDS,
+        SynchronousQueue()) { task -> Thread(task,"StudioPhotoProvider").apply { isDaemon=true } }
     // Same serialized I/O lane as save and delete; the latest successful open owns the writer.
     private val editorSessions=mutableMapOf<String,ProjectEditorSession>()
-    private val saves = ProjectSaveQueue(io,ProjectDocument::projectId,ProjectDocument::revision, { storage.save(it,existingOnly=true) })
+    private val saves = ProjectSaveQueue(io,ProjectDocument::projectId,ProjectDocument::revision, { storage.save(it,existingOnly=true) },saveDebounceMs)
 
     companion object {
         fun get(context: Context): ProjectStore =
@@ -167,59 +179,82 @@ internal class ProjectStore(
      * The consumer must close a rejected or abandoned result, even after Activity destruction.
      * If accepted, keep lease until the corresponding manifest save succeeds.
      */
-    fun importPhoto(uri: Uri): Future<ImportedPhoto> {
+    fun importPhoto(uri: Uri): ProviderPhotoRead<ImportedPhoto> {
         require(uri.scheme == "content")
         return importPhotoStream { requireNotNull(openImage(uri)) }
     }
 
-    internal fun importPhotoStream(source: () -> java.io.InputStream): Future<ImportedPhoto> = io.submit(Callable {
-        var preview: Bitmap? = null
-        var mime: String? = null
-        var staged: ProjectStorage.Imported? = null
-        try {
-            staged = source().use { input ->
-                storage.ingest(requireNotNull(input),PhotoImport.MAX_BYTES) { file ->
-                    mime = mimeType(file)
-                    preview = PhotoImport.decode(file)
-                }
-            }
-            val image = requireNotNull(preview)
-            ImportedPhoto(ProjectMedia(staged.hash,requireNotNull(mime),image.width,image.height,staged.bytes),image,staged)
-        } catch (failure: Exception) {
-            preview?.recycle()
-            staged?.close()
-            throw failure
+    internal fun importPhotoStream(source: ()->InputStream): ProviderPhotoRead<ImportedPhoto> =
+        readPhoto(source,PhotoImport.MAX_BYTES,false) { read,input ->
+            importStagedPhoto(read,input,null)
         }
-    })
 
-    fun restoreOriginalPhoto(request: OriginalPhotoRequest,uri: Uri): Future<ImportedPhoto> {
+    fun restoreOriginalPhoto(request: OriginalPhotoRequest,uri: Uri): ProviderPhotoRead<ImportedPhoto> {
         require(uri.scheme=="content")
         return restoreOriginalPhotoStream(request) { requireNotNull(openImage(uri)) }
     }
 
-    /** Restore just the private blob. Pending layout saves and both manifest revisions are untouched. */
-    internal fun restoreOriginalPhotoStream(request: OriginalPhotoRequest,source: ()->InputStream): Future<ImportedPhoto> = io.submit(Callable {
-        val saved = storage.load(request.projectId) as? ProjectStorage.Loaded.Found
-        if (!request.appliesTo(saved?.value)) throw IOException("Original image no longer belongs to this project")
-        val expected=request.media
-        var preview: Bitmap? = null
-        var staged: ProjectStorage.Imported? = null
-        try {
-            staged=source().use { input ->
-                storage.restoreOriginal(input,expected.sha256,expected.byteSize) { file ->
-                    require(mimeType(file)==expected.mimeType) { "Original image type does not match" }
-                    val image=PhotoImport.decode(file)
-                    preview=image
-                    require(image.width==expected.width && image.height==expected.height) { "Original image size does not match" }
-                }
+    /** Restore just the private blob. Verify exact identity on the storage lane after the provider read. */
+    internal fun restoreOriginalPhotoStream(request: OriginalPhotoRequest,source: ()->InputStream): ProviderPhotoRead<ImportedPhoto> =
+        readPhoto(source,request.media.byteSize,true) { read,input ->
+            val saved = storage.load(request.projectId) as? ProjectStorage.Loaded.Found
+            // The debounce queue may already own an edit removing/replacing this image.
+            // Merely relinking must not publish that layout edit as a side effect.
+            val next=saves.pendingValue(request.projectId)
+            if (!request.appliesTo(saved?.value) || next?.let { !request.appliesTo(it) }==true) {
+                throw IOException("Original image no longer belongs to this project")
             }
-            ImportedPhoto(expected,requireNotNull(preview),staged)
-        } catch (failure: Exception) {
+            importStagedPhoto(read,input,request.media)
+        }
+
+    private fun readPhoto(source:()->InputStream,limit:Long,exact:Boolean,
+        finish:(ProviderPhotoRead<ImportedPhoto>,InputStream)->ImportedPhoto): ProviderPhotoRead<ImportedPhoto> {
+        val read=ProviderPhotoRead<ImportedPhoto>()
+        try {
+            providerRead.execute {
+                try {
+                    val imported=withProviderPhoto(photoCache,read,limit,exact,source) { local ->
+                        try {
+                            io.submit(Callable { read.checkActive(); finish(read,local) }).get()
+                        } catch(failure:ExecutionException) {
+                            throw failure.cause ?: failure
+                        }
+                    }
+                    read.complete(imported)
+                } catch(failure:Throwable) { read.fail(failure) }
+            }
+        } catch(failure:RejectedExecutionException) {
+            read.fail(IOException("Other image providers are still reading",failure))
+        }
+        return read
+    }
+
+    private fun importStagedPhoto(read:ProviderPhotoRead<ImportedPhoto>,input:InputStream,
+        expected:ProjectMedia?): ImportedPhoto {
+        var preview: Bitmap? = null
+        var mime: String? = null
+        var staged: ProjectStorage.Imported? = null
+        val inspect:(File)->Unit = { file ->
+            read.checkActive()
+            mime = mimeType(file)
+            if (expected!=null) require(mime==expected.mimeType) { "Original image type does not match" }
+            val image=PhotoImport.decode(file)
+            preview=image
+            if (expected!=null) require(image.width==expected.width && image.height==expected.height) {
+                "Original image size does not match"
+            }
+        }
+        try {
+            staged=if (expected==null) storage.ingest(input,PhotoImport.MAX_BYTES,read::beginPromotion,inspect)
+            else storage.restoreOriginal(input,expected.sha256,expected.byteSize,read::beginPromotion,inspect)
+            val image=requireNotNull(preview)
+            return ImportedPhoto(expected ?: ProjectMedia(staged.hash,requireNotNull(mime),image.width,image.height,staged.bytes),image,staged)
+        } catch(failure:Throwable) {
             preview?.recycle()
             staged?.close()
             throw failure
         }
-    })
+    }
 
     /** Verify hash and metadata before reconstructing preview. No stale provider URI required. */
     fun decodePhoto(media: ProjectMedia): Future<Bitmap> = io.submit(Callable { decodeVerified(media) })

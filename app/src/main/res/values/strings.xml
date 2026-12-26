@@ -182,7 +182,9 @@
     <string name="photo_import">Import photo</string>
     <string name="photo_replace">Replace photo</string>
     <string name="photo_clear">Clear</string>
-    <string name="photo_loading">Preparing photo…</string>
+    <string name="photo_loading">Reading the selected image…</string>
+    <string name="photo_read_cancel_action">Cancel image read</string>
+    <string name="photo_read_cancelled">Image read cancelled. No change was made to the project.</string>
     <string name="photo_picker_waiting">Waiting for photo selection…</string>
     <string name="photo_picker_retry">That selection couldn’t be used here. Choose the screenshot again.</string>
     <string name="photo_error">Could not open this image. Try a JPEG, PNG or WebP under 50 MiB.</string>

@@ -660,9 +660,34 @@ class NativeMotionCandidateTest {
                 }
             }
         }
+        var raceReached=false
+        val raced=MotionGalleryDestination.open(context) { item ->
+            assertEquals(1,pendingState(item))
+            // The competing owner is this test, not a recipient or outside app.
+            // Publish the same synthetic clip in the exact check/delete gap.
+            assertEquals(1,resolver.update(item,android.content.ContentValues().apply {
+                put(MediaStore.Video.Media.IS_PENDING,0)
+            },null,null))
+            assertEquals(0,pendingState(item))
+            raceReached=true
+        }
+        try {
+            raced.openOutput().use { out -> verifiedVideo.inputStream().use { it.copyTo(out) } }
+            requireExact(checkNotNull(raced.openPendingReadback()))
+            val rejected=assertThrows(IOException::class.java) { raced.abort() }
+            assertEquals("Refusing to remove a visible video",rejected.message)
+            assertTrue("The ownership transition must occur after abort's advisory check",raceReached)
+            assertEquals(0,pendingState(raced.uri))
+            requireExact(checkNotNull(resolver.openInputStream(raced.uri)))
+        } finally {
+            try { raced.close() } finally {
+                if(pendingState(raced.uri)!=null) assertEquals(1,resolver.delete(raced.uri,null,null))
+                assertNull(pendingState(raced.uri))
+            }
+        }
         return "mediaStoreLostReplyRecovered=true\nmediaStoreRoundTripExact=true\nmediaStoreSyntheticRowRemoved=true\n" +
             "mediaStorePartialWriteRolledBack=true\nmediaStorePendingCancellationRolledBack=true\n" +
-            "mediaStoreUnconfirmedDidNotDelete=true\n"
+            "mediaStoreUnconfirmedDidNotDelete=true\nmediaStoreRollbackPreservedNowVisibleBytes=true\n"
     }
 
     private fun pendingState(uri:Uri):Int? =

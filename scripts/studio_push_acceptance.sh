@@ -96,6 +96,7 @@ grep -Fxq mediaStoreSyntheticRowRemoved=true "$out/studio-motion-native/receipt.
 grep -Fxq mediaStorePartialWriteRolledBack=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq mediaStorePendingCancellationRolledBack=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq mediaStoreUnconfirmedDidNotDelete=true "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq mediaStoreRollbackPreservedNowVisibleBytes=true "$out/studio-motion-native/receipt.txt" || failed=1
 python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion.mp4" \
   | tee "$out/studio-motion-native/decoded-report.json" || failed=1
 python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion-gallery.mp4" \

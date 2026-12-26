@@ -8,7 +8,12 @@ from scripts.video_surface_markers import quantize_tick, run
 from scripts.video_timing_oracle import Rate
 
 SIZE = (1280, 720)
-SAMPLE = (160, 90)
+# Quarter resolution preserves the small perspective changes observed on the
+# authored Android timeline. 160x90 reduced several distinct pairs to two
+# pixels. Area thresholds scale 4x, instead of weakening the noise floor.
+SAMPLE = (320, 180)
+MIN_COLOR_PIXELS = 120
+MIN_ADJACENT_MASK_DELTA = 16
 FRAME_COUNT = 30
 FRAME_BYTES = SAMPLE[0] * SAMPLE[1] * 3
 RATE = Rate(30)
@@ -36,14 +41,20 @@ def inspect_screen_and_motion(rgb):
             for r,g,b in pixels
         )
         magenta,cyan=classified.count(1),classified.count(2)
-        if min(magenta,cyan)<30:
+        if min(magenta,cyan)<MIN_COLOR_PIXELS:
             raise ValueError(f"frame {i} missing authored screen colors ({magenta} magenta, {cyan} cyan)")
         counts.append((magenta,cyan))
         screen_masks.append(classified)
     distinct=len(set(screen_masks))
-    motion=min(sum(a!=b for a,b in zip(lhs,rhs)) for lhs,rhs in zip(screen_masks,screen_masks[1:]))
-    if distinct!=FRAME_COUNT or motion<4:
-        raise ValueError("unexpected repeated frame in the continuous camera move")
+    deltas=[sum(a!=b for a,b in zip(lhs,rhs)) for lhs,rhs in zip(screen_masks,screen_masks[1:])]
+    motion=min(deltas)
+    if motion<MIN_ADJACENT_MASK_DELTA:
+        index=deltas.index(motion)
+        raise ValueError(f"unexpected repeated or unresolved frame pair {index}/{index+1}: "
+                         f"{distinct}/{FRAME_COUNT} unique masks; adjacent delta {motion} < "
+                         f"{MIN_ADJACENT_MASK_DELTA} at {SAMPLE[0]}x{SAMPLE[1]}")
+    if distinct!=FRAME_COUNT:
+        raise ValueError(f"unexpected non-adjacent repeated screen frame: {distinct}/{FRAME_COUNT} unique masks")
     first,last=frames[0],frames[-1]
     changed=sum(
         max(abs(first[i+j]-last[i+j]) for j in range(3)) >= 28
@@ -51,7 +62,8 @@ def inspect_screen_and_motion(rgb):
     )
     if changed < SAMPLE[0]*SAMPLE[1]//100:
         raise ValueError("authored start and end framing do not differ sufficiently")
-    return {"distinct_decoded_screen_masks":distinct,"changed_start_end_sample_pixels":changed,
+    return {"sample_dimensions":list(SAMPLE),"distinct_decoded_screen_masks":distinct,
+            "changed_start_end_sample_pixels":changed,
             "minimum_adjacent_screen_mask_delta":motion,
             "min_magenta_pixels":min(a for a,_ in counts),"min_cyan_pixels":min(b for _,b in counts)}
 

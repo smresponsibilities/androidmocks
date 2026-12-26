@@ -17,13 +17,44 @@ class StagedMotionExportTest {
         val dir=Files.createTempDirectory("motion-job").toFile()
         try { block(dir); assertTrue(dir.listFiles()!!.isEmpty()) } finally { dir.deleteRecursively() }
     }
-    private class Sink(val fail:Boolean=false): StagedMotionExport.PendingDestination {
+    private class Sink(
+        val alterPending:(ByteArray)->ByteArray?={ it },
+        val alterVisible:(ByteArray)->ByteArray?={ it },
+        val commitReplyLost:Boolean=false,
+        val definiteProviderFault:Boolean=false,
+        val closeFailed:Boolean=false,
+        val abortFailed:Boolean=false,
+        val onPendingRead:()->Unit={},
+        val onCommit:()->Unit={},
+    ): StagedMotionExport.PendingDestination {
         val bytes=ByteArrayOutputStream()
         var visible:ByteArray?=null
         var closed=false
+        var aborted=false
+        var commits=0
         override fun openOutput():OutputStream=bytes
-        override fun commit() { if(fail) throw IOException("no destination space"); visible=bytes.toByteArray() }
-        override fun close() { closed=true }
+        override fun openPendingReadback():InputStream? {
+            check(visible==null)
+            onPendingRead()
+            return alterPending(bytes.toByteArray())?.inputStream()
+        }
+        override fun commit() {
+            commits++
+            onCommit()
+            if(definiteProviderFault) throw IOException("no destination space")
+            visible=bytes.toByteArray()
+            if(commitReplyLost) throw IOException("lost acknowledgement")
+        }
+        override fun openPublishedReadback()=visible?.let(alterVisible)?.inputStream()
+        override fun abort() {
+            check(commits==0)
+            aborted=true
+            if(abortFailed) throw IOException("provider pending deletion")
+        }
+        override fun close() {
+            closed=true
+            if(closeFailed) throw IOException("provider handle cleanup")
+        }
     }
     private fun encoder(file:File,onFrame:(Long,Long,CameraRig)->Unit={_,_,_->}) =
         object:StagedMotionExport.Encoder {
@@ -38,7 +69,7 @@ class StagedMotionExportTest {
             assertEquals(listOf(0L,33_333L,66_666L)[i.toInt()],pts)
             assertEquals(motion.evaluate(pts),rig)
         }},{f,_,_->assertArrayEquals(byteArrayOf(0,1,2),f.readBytes());StagedMotionExport.Inspection(3,3)},
-            {assertFalse(job.requestCancel()); sink})
+            {assertTrue(job.state.canCancel); sink})
         assertTrue(sink.closed);assertArrayEquals(byteArrayOf(0,1,2),sink.visible)
         assertEquals(VideoStage.SUCCEEDED,receipt.state.stage);assertEquals(3L,receipt.bytesPublished)
         assertFalse(receipt.scratchCleanupFailed)
@@ -68,15 +99,10 @@ class StagedMotionExportTest {
         assertFalse(worker.isAlive);assertEquals(VideoStage.CANCELLED,(outcome.get() as StagedMotionExport.Receipt).state.stage)
     }
     @Test fun cleanupAfterCommitDoesNotInviteDuplicatePublication()=inTemp { dir ->
-        val job=StagedMotionExport(plan);var commits=0
-        val r=job.run(dir,{f,_,_->encoder(f)},{_,_,_->StagedMotionExport.Inspection(3,3)},{
-            object:StagedMotionExport.PendingDestination {
-                override fun openOutput()=ByteArrayOutputStream()
-                override fun commit() { commits++ }
-                override fun close() { throw IOException("provider handle cleanup") }
-            }
-        })
-        assertEquals(1,commits);assertEquals(VideoStage.SUCCEEDED,r.state.stage)
+        val job=StagedMotionExport(plan)
+        val sink=Sink(closeFailed=true,onCommit={assertFalse(job.requestCancel())})
+        val r=job.run(dir,{f,_,_->encoder(f)},{_,_,_->StagedMotionExport.Inspection(3,3)},{sink})
+        assertEquals(1,sink.commits);assertEquals(VideoStage.SUCCEEDED,r.state.stage)
         assertTrue(r.destinationCleanupFailed);assertEquals(3L,r.bytesPublished)
     }
     @Test fun failedEncoderTeardownIsNotAHealthyCancellation()=inTemp { dir ->
@@ -110,16 +136,95 @@ class StagedMotionExportTest {
         assertEquals(VideoStage.FAILED,job.state.stage)
     }
 
-    @Test fun rejectedVerificationAndPublisherFailureLeaveNoVisibleOutput()=inTemp { dir ->
-        for(mode in listOf("length","frames","publish","codec")) {
-            val job=StagedMotionExport(plan);val sink=Sink(fail=true)
+    @Test fun rejectedVerificationNeverAllocatesDestination()=inTemp { dir ->
+        for(mode in listOf("length","frames","codec")) {
+            val job=StagedMotionExport(plan)
             assertThrows(Exception::class.java) {
                 job.run(dir,{f,_,_->encoder(f){_,_,_->if(mode=="codec") throw IOException("codec died")}},
                     {_,_,_->StagedMotionExport.Inspection(if(mode=="frames")2 else 3,if(mode=="length")4 else 3)},
-                    {assertEquals("publish",mode);sink})
+                    {error("unsafe destination allocation")})
             }
             assertEquals(VideoStage.FAILED,job.state.stage)
-            assertEquals(mode=="publish",sink.closed);assertNull(sink.visible)
+        }
+    }
+
+    @Test fun noPendingReadbackOrCorruptionFailsBeforeVisibilityAndAborts()=inTemp { dir ->
+        val badProviders:List<(ByteArray)->ByteArray?> = listOf(
+            { null }, { it.copyOf(2) }, { it+0 }, { byteArrayOf(0,9,2) }
+        )
+        for(alter in badProviders) {
+            val job=StagedMotionExport(plan)
+            val sink=Sink(alterPending=alter)
+            assertThrows(IllegalStateException::class.java) {
+                job.run(dir,{f,_,_->encoder(f)},{_,_,_->StagedMotionExport.Inspection(3,3)},{sink})
+            }
+            assertTrue(sink.closed && sink.aborted)
+            assertEquals(0,sink.commits)
+            assertNull(sink.visible)
+            assertEquals(VideoStage.FAILED,job.state.stage)
+        }
+    }
+
+    @Test fun pendingWriteCancellationAbortsAndNeverCrossesVisibilityBoundary()=inTemp { dir ->
+        val job=StagedMotionExport(plan)
+        val atRead=CountDownLatch(1)
+        val resume=CountDownLatch(1)
+        val receipt=AtomicReference<Any>()
+        val sink=Sink(onPendingRead={ atRead.countDown(); check(resume.await(5,TimeUnit.SECONDS)) })
+        val worker=Thread {
+            try { receipt.set(job.run(dir,{f,_,_->encoder(f)},{_,_,_->StagedMotionExport.Inspection(3,3)},{sink})) }
+            catch(error:Throwable) { receipt.set(error) }
+        }
+        worker.start()
+        try {
+            assertTrue(atRead.await(5,TimeUnit.SECONDS))
+            assertEquals(VideoStage.WRITING_PENDING,job.state.stage)
+            assertTrue(job.requestCancel())
+        } finally { resume.countDown(); worker.join(6000) }
+        assertFalse(worker.isAlive)
+        assertTrue(sink.closed && sink.aborted)
+        assertEquals(0,sink.commits)
+        assertNull(sink.visible)
+        assertEquals(VideoStage.CANCELLED,(receipt.get() as StagedMotionExport.Receipt).state.stage)
+    }
+
+    @Test fun cancelledPendingWriteDoesNotHideFailedAbort()=inTemp { dir ->
+        val job=StagedMotionExport(plan)
+        val sink=Sink(abortFailed=true,onPendingRead={assertTrue(job.requestCancel())})
+        val failure=assertThrows(IllegalStateException::class.java) {
+            job.run(dir,{f,_,_->encoder(f)},{_,_,_->StagedMotionExport.Inspection(3,3)},{sink})
+        }
+        assertEquals("provider pending deletion",failure.cause!!.suppressed.single().message)
+        assertEquals(VideoStage.FAILED,job.state.stage)
+        assertTrue(sink.closed && sink.aborted)
+        assertEquals(0,sink.commits)
+    }
+
+    @Test fun lostCommitReplyResolvesOnlyFromExactVisibleReadback()=inTemp { dir ->
+        for (canRead in listOf(true,false)) {
+            val job=StagedMotionExport(plan)
+            val sink=Sink(commitReplyLost=true,alterVisible={if(canRead) it else null})
+            val receipt=job.run(dir,{f,_,_->encoder(f)},{_,_,_->StagedMotionExport.Inspection(3,3)},{sink})
+            assertEquals(if(canRead) VideoStage.SUCCEEDED else VideoStage.PUBLICATION_UNCONFIRMED,receipt.state.stage)
+            assertEquals(if(canRead) 3L else 0L,receipt.bytesPublished)
+            assertFalse(job.requestCancel())
+            assertTrue(sink.closed)
+            assertFalse(sink.aborted)
+            assertEquals(1,sink.commits)
+            assertArrayEquals(byteArrayOf(0,1,2),sink.visible)
+        }
+    }
+
+    @Test fun wrongVisibleBytesOrCommitFailureNeverInvitesRetryOrDeletion()=inTemp { dir ->
+        for (sink in listOf(Sink(alterVisible={byteArrayOf(0,65,2)}),Sink(definiteProviderFault=true))) {
+            val job=StagedMotionExport(plan)
+            val receipt=job.run(dir,{f,_,_->encoder(f)},{_,_,_->StagedMotionExport.Inspection(3,3)},{sink})
+            assertEquals(VideoStage.PUBLICATION_UNCONFIRMED,receipt.state.stage)
+            assertEquals(0L,receipt.bytesPublished)
+            assertEquals(1,sink.commits)
+            assertTrue(sink.closed)
+            assertFalse(sink.aborted)
+            assertFalse(job.requestCancel())
         }
     }
 }

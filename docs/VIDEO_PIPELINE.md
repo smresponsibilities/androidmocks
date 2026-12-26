@@ -63,3 +63,11 @@ cover a rotated, multi-GOP VFR clip and a full four seconds at 60fps. The
 scripts independently verify exact timestamps, B-frames, rotation and marker
 positions with FFmpeg. All three fixtures are instrumentation-only, never
 included in the app package.
+
+Pending output stays private while copied and independently read back at the
+verified length and SHA-256. Cancellation can still roll it back before commit.
+After requesting visibility, never delete or retry on a lost provider response:
+confirm exact visible bytes instead, or report publication unconfirmed (not
+"No file saved"). The disposable API 36 MediaStore probe exercises the exact
+authored 720p retry and removes its own synthetic row; it does not certify OEM
+Gallery/Files or expose export in the shipping app.

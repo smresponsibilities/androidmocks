@@ -22,7 +22,9 @@ Studio viewport, still destinations, project/recovery, calibrated recording
 fixtures, and separate 320px and 720p codec diagnostics with independent
 decoded marker and exact container-clock evidence. The 720p test must stop
 after real encoded output, remove its partial file, and complete a fresh
-30-frame retry. Neither path exposes user MP4 export.
+30-frame retry. A separate test-only Studio route renders an authored scene, then
+checks pending and visible byte-for-byte readback of its retry through a
+disposable API 36 MediaStore row. Neither route exposes user MP4 export.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.

@@ -1,11 +1,16 @@
 package com.androidmocks.app
 
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -22,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.UUID
@@ -114,8 +120,11 @@ class NativeMotionCandidateTest {
                     val pending=File.createTempFile("motion-pending-", ".mp4", evidence)
                     object:StagedMotionExport.PendingDestination {
                         override fun openOutput()=pending.outputStream()
+                        override fun openPendingReadback()=pending.inputStream()
                         override fun commit() { Files.move(pending.toPath(),output.toPath(),ATOMIC_MOVE) }
-                        override fun close() { if(pending.exists()) check(pending.delete()) }
+                        override fun openPublishedReadback()=output.takeIf(File::isFile)?.inputStream()
+                        override fun abort() { if(pending.exists()) check(pending.delete()) }
+                        override fun close() = Unit
                     }
                 })
                 assertEquals(VideoStage.SUCCEEDED,exported.state.stage)
@@ -127,13 +136,88 @@ class NativeMotionCandidateTest {
                 assertEquals(setOf("stage","studio-motion.mp4"),evidence.listFiles()!!.map(File::getName).toSet())
                 scenario.onActivity { assertEquals(document,it.activeDocument) }
                 assertEquals(document,(store.load(id).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                val destinationReceipt=if (Build.VERSION.SDK_INT>=29)
+                    verifyDisposableGallery(plan,scratch,output) else "mediaStoreSkippedApi=true\n"
                 File(evidence,"receipt.txt").writeText(
                     "cancelledAfterSubmitted=12\ncancelledAfterMuxed=$drained\n" +
                         "cancelledOutputAbsent=true\nprivateScratchClean=true\n" +
-                        "retryFrames=30\natomicPrivatePublication=true\nstudioDocumentUnchanged=true\n"
+                        "retryFrames=30\natomicPrivatePublication=true\nstudioDocumentUnchanged=true\n" + destinationReceipt
                 )
             }
         } finally { store.delete(id).get(15,TimeUnit.SECONDS) }
+    }
+
+    /**
+     * Exercise the actual API 29+ MediaStore state transition with the exact video just
+     * rendered. This instrumentation-only adapter owns one disposable synthetic row.
+     * A reported failure after the real update must not delete a now-visible clip.
+     */
+    @RequiresApi(29)
+    private fun verifyDisposableGallery(plan:VideoExportPlan,scratch:File,verifiedVideo:File):String {
+        val resolver=context.contentResolver
+        var row:Uri?=null
+        var lostReplyInjected=false
+        var abortCalled=false
+        fun pendingState(uri:Uri):Int? =
+            resolver.query(uri,arrayOf(MediaStore.Video.Media.IS_PENDING),null,null,null)?.use {
+                if (it.moveToFirst()) it.getInt(0) else null
+            }
+        try {
+            val receipt=StagedMotionExport(plan).run(scratch,{ file,_,checkpoint ->
+                object:StagedMotionExport.Encoder {
+                    override fun frame(index:Long,ptsUs:Long,rig:CameraRig) = checkpoint()
+                    override fun finish() { checkpoint(); verifiedVideo.copyTo(file,overwrite=true) }
+                    override fun close() = Unit
+                }
+            },{ file,export,checkpoint ->
+                assertNull(row)
+                val size=export.output.size
+                val report=StagedAvcVerifier.verify(file,size.width,size.height,export.output.rate,export.durationUs) {
+                    checkpoint(); false
+                }
+                StagedMotionExport.Inspection(report.frameCount,report.bytes)
+            },{
+                val item=checkNotNull(resolver.insert(
+                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),ContentValues().apply {
+                        put(MediaStore.Video.Media.DISPLAY_NAME,"androidmocks-motion-probe-${UUID.randomUUID()}.mp4")
+                        put(MediaStore.Video.Media.MIME_TYPE,"video/mp4")
+                        put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/AndroidMocksTest")
+                        put(MediaStore.Video.Media.IS_PENDING,1)
+                    }
+                )).also { row=it }
+                object:StagedMotionExport.PendingDestination {
+                    override fun openOutput() = checkNotNull(resolver.openOutputStream(item,"wt"))
+                    override fun openPendingReadback():java.io.InputStream? {
+                        assertEquals(1,pendingState(item))
+                        return resolver.openInputStream(item)
+                    }
+                    override fun commit() {
+                        assertEquals(1,pendingState(item))
+                        assertEquals(1,resolver.update(item,ContentValues().apply {
+                            put(MediaStore.Video.Media.IS_PENDING,0)
+                        },null,null))
+                        lostReplyInjected=true
+                        throw IOException("Injected lost acknowledgement after the real visibility update")
+                    }
+                    override fun openPublishedReadback() =
+                        if (pendingState(item)==0) resolver.openInputStream(item) else null
+                    override fun abort() { abortCalled=true; resolver.delete(item,null,null) }
+                    override fun close() = Unit
+                }
+            })
+            assertEquals(VideoStage.SUCCEEDED,receipt.state.stage)
+            assertEquals(verifiedVideo.length(),receipt.bytesPublished)
+            assertTrue(lostReplyInjected)
+            assertFalse(abortCalled || receipt.destinationCleanupFailed || receipt.scratchCleanupFailed)
+            assertTrue(scratch.listFiles()!!.isEmpty())
+            assertEquals(0,pendingState(checkNotNull(row)))
+        } finally {
+            row?.let {
+                if (pendingState(it)!=null) assertEquals(1,resolver.delete(it,null,null))
+                assertNull(pendingState(it))
+            }
+        }
+        return "mediaStoreLostReplyRecovered=true\nmediaStoreRoundTripExact=true\nmediaStoreSyntheticRowRemoved=true\n"
     }
 
     private fun awaitStudio(scenario: ActivityScenario<MainActivity>) {

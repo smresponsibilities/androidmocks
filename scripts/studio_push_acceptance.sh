@@ -77,6 +77,9 @@ grep -Fxq cancelledOutputAbsent=true "$out/studio-motion-native/receipt.txt" || 
 grep -Fxq privateScratchClean=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq studioDocumentUnchanged=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq retryFrames=30 "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq mediaStoreLostReplyRecovered=true "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq mediaStoreRoundTripExact=true "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq mediaStoreSyntheticRowRemoved=true "$out/studio-motion-native/receipt.txt" || failed=1
 python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion.mp4" \
   | tee "$out/studio-motion-native/decoded-report.json" || failed=1
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1

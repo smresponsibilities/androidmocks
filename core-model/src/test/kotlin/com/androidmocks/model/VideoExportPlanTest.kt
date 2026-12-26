@@ -46,7 +46,13 @@ class VideoExportPlanTest {
         val verify=encoding.submittedFrame(0).submittedFrame(1).encoded()
         assertThrows(IllegalStateException::class.java) { verify.verified(1) }
         val ready=verify.verified(2)
-        val publishing=ready.publish()
+        assertThrows(IllegalStateException::class.java) { ready.publish() }
+        val pending=ready.writePending()
+        assertTrue(pending.canCancel)
+        assertEquals(VideoStage.CANCELLED,pending.cancel().stage)
+        val publishing=pending.publish()
+        assertEquals(VideoStage.PUBLICATION_UNCONFIRMED,publishing.publicationUnconfirmed().stage)
+        assertTrue(publishing.publicationUnconfirmed().terminal)
         assertFalse(publishing.canCancel)
         val success=publishing.published()
         assertTrue(success.terminal)

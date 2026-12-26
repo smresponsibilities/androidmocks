@@ -26,7 +26,10 @@ class StudioMotionProofTests(unittest.TestCase):
         # A codec is allowed to alter the decoded RGB of a duplicated input;
         # nearest-bin mask geometry must still see the repeated frame.
         static[11]=bytes(value+1 for value in static[10])
-        with self.assertRaisesRegex(ValueError,"repeated"):
+        with self.assertRaisesRegex(ValueError,"frame pair 10/11"):
+            inspect_screen_and_motion(b"".join(static))
+        static[11]=static[9]
+        with self.assertRaisesRegex(ValueError,"non-adjacent repeated"):
             inspect_screen_and_motion(b"".join(static))
         missing=list(good)
         missing[11]=bytes(FRAME_BYTES)

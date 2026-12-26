@@ -42,14 +42,17 @@ data class VideoExportPlan(val scene: Scene,val output: VideoOutput,val screenSh
 /** Pure job state machine. Only a fully verified staged file may begin publication.
  * Terminal results never transition again. Owner must serialize events.
  */
-enum class VideoStage { PREPARING, ENCODING, VERIFYING, READY_TO_PUBLISH, PUBLISHING, SUCCEEDED, FAILED, CANCELLED }
+enum class VideoStage {
+    PREPARING, ENCODING, VERIFYING, READY_TO_PUBLISH, WRITING_PENDING, PUBLISHING,
+    SUCCEEDED, FAILED, CANCELLED, PUBLICATION_UNCONFIRMED
+}
 
 class VideoJobState private constructor(val totalFrames: Long,val submitted: Long,val stage: VideoStage) {
     // No generated public copy method: clients must use checked transitions.
     private fun next(submitted: Long=this.submitted,stage: VideoStage=this.stage)=
         VideoJobState(totalFrames,submitted,stage)
-    val canCancel: Boolean get()=stage in setOf(VideoStage.PREPARING,VideoStage.ENCODING,VideoStage.VERIFYING,VideoStage.READY_TO_PUBLISH)
-    val terminal: Boolean get()=stage in setOf(VideoStage.SUCCEEDED,VideoStage.FAILED,VideoStage.CANCELLED)
+    val canCancel: Boolean get()=stage in setOf(VideoStage.PREPARING,VideoStage.ENCODING,VideoStage.VERIFYING,VideoStage.READY_TO_PUBLISH,VideoStage.WRITING_PENDING)
+    val terminal: Boolean get()=stage in setOf(VideoStage.SUCCEEDED,VideoStage.FAILED,VideoStage.CANCELLED,VideoStage.PUBLICATION_UNCONFIRMED)
     fun start(): VideoJobState {
         check(stage==VideoStage.PREPARING)
         return next(stage=VideoStage.ENCODING)
@@ -66,13 +69,21 @@ class VideoJobState private constructor(val totalFrames: Long,val submitted: Lon
         check(stage==VideoStage.VERIFYING && actualCount==totalFrames)
         return next(stage=VideoStage.READY_TO_PUBLISH)
     }
-    fun publish(): VideoJobState {
+    fun writePending(): VideoJobState {
         check(stage==VideoStage.READY_TO_PUBLISH)
+        return next(stage=VideoStage.WRITING_PENDING)
+    }
+    fun publish(): VideoJobState {
+        check(stage==VideoStage.WRITING_PENDING)
         return next(stage=VideoStage.PUBLISHING)
     }
     fun published(): VideoJobState {
         check(stage==VideoStage.PUBLISHING)
         return next(stage=VideoStage.SUCCEEDED)
+    }
+    fun publicationUnconfirmed(): VideoJobState {
+        check(stage==VideoStage.PUBLISHING)
+        return next(stage=VideoStage.PUBLICATION_UNCONFIRMED)
     }
     fun cancel(): VideoJobState {
         check(canCancel)

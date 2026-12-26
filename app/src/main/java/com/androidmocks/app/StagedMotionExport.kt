@@ -5,8 +5,8 @@ import com.androidmocks.model.VideoExportPlan
 import com.androidmocks.model.VideoJobState
 import java.io.Closeable
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
-import java.security.DigestInputStream
 import java.security.MessageDigest
 
 /**
@@ -23,12 +23,21 @@ internal class StagedMotionExport(private val plan: VideoExportPlan) {
         fun finish()
     }
     interface PendingDestination : Closeable {
-        /** The sink must remain private/pending until commit; close without commit must abort. */
+        /** Only an app-owned, freshly allocated destination may implement this contract.
+         * close() releases handles only and must never delete; abort() is called only
+         * before any commit attempt. Provider errors during commit may be ambiguous.
+         */
         fun openOutput(): OutputStream
+        fun openPendingReadback(): InputStream?
         fun commit()
+        /** Return a stream only if this exact destination is confirmed visible. */
+        fun openPublishedReadback(): InputStream?
+        fun abort()
     }
     data class Inspection(val frames: Long, val bytes: Long)
-    data class Receipt(val state: VideoJobState, val bytesPublished: Long, val scratchCleanupFailed: Boolean, val destinationCleanupFailed: Boolean)
+    /** bytesPublished is the number of confirmed bytes, not a no-output guarantee when publication is unconfirmed. */
+    data class Receipt(val state: VideoJobState, val bytesPublished: Long, val scratchCleanupFailed: Boolean,
+                       val destinationCleanupFailed: Boolean)
 
     private val lock = Any()
     private var started = false
@@ -43,19 +52,61 @@ internal class StagedMotionExport(private val plan: VideoExportPlan) {
 
     private class Cancelled : Exception()
     private fun checkpoint() { synchronized(lock) { if(cancelRequested) throw Cancelled() } }
-    private fun digest(file: File): ByteArray {
+    private fun checkStageDigest(file: File, length: Long, target: ByteArray) =
+        file.inputStream().use { matches(it,length,target,::checkpoint) }
+
+    /** Compare bounded streams including EOF; provider readback, not the write-side bytes. */
+    private fun matches(input:InputStream, length:Long, expected:ByteArray, tick:()->Unit):Boolean {
         val sha=MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer=ByteArray(64*1024)
-            while (true) {
-                checkpoint()
-                val size=input.read(buffer)
-                if (size<0) break
-                sha.update(buffer,0,size)
-            }
+        val buffer=ByteArray(CHUNK_BYTES)
+        var left=length
+        while (left>0L) {
+            tick()
+            val read=input.read(buffer,0,minOf(left,buffer.size.toLong()).toInt())
+            if (read<=0) return false
+            sha.update(buffer,0,read)
+            left-=read
+        }
+        tick()
+        return input.read()==-1 && MessageDigest.isEqual(expected,sha.digest())
+    }
+
+    private fun digest(file:File,length:Long):ByteArray = file.inputStream().use { input ->
+        val sha=MessageDigest.getInstance("SHA-256")
+        val buffer=ByteArray(CHUNK_BYTES)
+        var left=length
+        while (left>0L) {
+            checkpoint()
+            val read=input.read(buffer,0,minOf(left,buffer.size.toLong()).toInt())
+            check(read>0) { "Verified Studio stage ended early" }
+            sha.update(buffer,0,read)
+            left-=read
         }
         checkpoint()
-        return sha.digest()
+        check(input.read()==-1) { "Studio stage grew during digest" }
+        sha.digest()
+    }
+
+    private fun copyStage(file:File,pending:PendingDestination,length:Long,expected:ByteArray) {
+        file.inputStream().use { input ->
+            val sha=MessageDigest.getInstance("SHA-256")
+            val buffer=ByteArray(CHUNK_BYTES)
+            pending.openOutput().use { out ->
+                var left=length
+                while (left>0L) {
+                    checkpoint()
+                    val n=input.read(buffer,0,minOf(left,buffer.size.toLong()).toInt())
+                    check(n>0) { "Studio stage ended during copy" }
+                    sha.update(buffer,0,n)
+                    out.write(buffer,0,n)
+                    left-=n
+                }
+                checkpoint()
+                check(input.read()==-1 && MessageDigest.isEqual(expected,sha.digest())) {
+                    "Copied bytes did not match the verified Studio stage"
+                }
+            }
+        }
     }
 
     private fun beginPublish() = synchronized(lock) {
@@ -91,36 +142,52 @@ internal class StagedMotionExport(private val plan: VideoExportPlan) {
             }
             checkpoint()
             state=state.encoded()
-            val beforeVerification=digest(file)
+            val length=file.length()
+            check(length>0 && file.isFile) { "Empty Studio stage" }
+            val beforeVerification=digest(file,length)
             val inspection=inspect(file,plan,::checkpoint)
-            check(file.isFile && inspection.bytes>0 && file.length()==inspection.bytes) { "Invalid staged length" }
-            check(MessageDigest.isEqual(beforeVerification,digest(file))) { "Staged bytes changed during verification" }
+            check(inspection.bytes==length && checkStageDigest(file,length,beforeVerification)) {
+                "Staged bytes changed during verification"
+            }
             state=state.verified(inspection.frames)
-            beginPublish()
+            checkpoint()
+            state=state.writePending()
             val pending=destination()
             try {
-                val publishedDigest=MessageDigest.getInstance("SHA-256")
-                val copied=DigestInputStream(file.inputStream(),publishedDigest).use { input ->
-                    pending.openOutput().use { out -> input.copyTo(out) }
+                checkpoint()
+                copyStage(file,pending,length,beforeVerification)
+                checkpoint()
+                check(pending.openPendingReadback()?.use { matches(it,length,beforeVerification,::checkpoint) }==true) {
+                    "Pending destination did not return the verified Studio bytes"
                 }
-                check(copied==inspection.bytes && MessageDigest.isEqual(beforeVerification,publishedDigest.digest())) {
-                    "Published bytes did not match the verified Studio stage"
-                }
-                pending.commit()
-                // From this point the external transaction is committed, even if its handle fails to close.
-                published=copied
-                state=state.published()
+                beginPublish()
             } catch(error:Throwable) {
-                try { pending.close() } catch(closeError:Throwable) { error.addSuppressed(closeError) }
+                try { pending.abort() } catch(cleanup:Throwable) { error.addSuppressed(cleanup) }
+                try { pending.close() } catch(cleanup:Throwable) { error.addSuppressed(cleanup) }
                 throw error
             }
-            // Close failure after commit is a cleanup problem, not a second opportunity to publish.
-            try { pending.close() } catch (_:Exception) { destinationCleanupFailed=true }
+
+            // A provider can commit before its response is lost. Never delete or
+            // silently retry after requesting visibility, even if it throws.
+            try {
+                try { pending.commit() } catch (_:Exception) { /* independently confirm below */ }
+                val confirmed=try {
+                    pending.openPublishedReadback()?.use { matches(it,length,beforeVerification) {} } == true
+                } catch (_:Exception) { false }
+                if (confirmed) {
+                    published=length
+                    state=state.published()
+                } else {
+                    state=state.publicationUnconfirmed()
+                }
+            } finally {
+                try { pending.close() } catch (_:Exception) { destinationCleanupFailed=true }
+            }
         } catch (cancelled: Cancelled) {
             // Do not disguise failed native teardown as clean user cancellation.
             if (cancelled.suppressed.isNotEmpty()) {
                 state=state.fail()
-                val error=IllegalStateException("Encoder teardown failed during cancellation",cancelled)
+                val error=IllegalStateException("Motion export cleanup failed during cancellation",cancelled)
                 failure=error
                 throw error
             }
@@ -137,4 +204,6 @@ internal class StagedMotionExport(private val plan: VideoExportPlan) {
         }
         return Receipt(state,published,cleanupFailed,destinationCleanupFailed)
     }
+
+    private companion object { const val CHUNK_BYTES=64*1024 }
 }

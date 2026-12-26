@@ -27,6 +27,7 @@ SUITES = {
             "actualVfrBFramesAndAnonymousFile",
             "singleDecoderReturnsOnlyExactTrimmedMarkersAndCancelsWithoutAPartialLoop",
             "controllerCancelsOldLoopAndCommitsOnlyExplicitlyInspectedFullSizeStill",
+            "cancelledBlockedProviderDoesNotHoldDecoderOrReplaceNewRecording",
             "seekLaterGopAndApplyTheContainerRotationExactlyOnce",
             "fourSecondSixtyFpsLoopRetainsEveryFrameUnderTheFixedBudget",
             "malformedAndCancelledReadLeaveNoNamedOriginal",

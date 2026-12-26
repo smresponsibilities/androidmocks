@@ -23,6 +23,10 @@ application-private file descriptor, but audio tracks are not selected, decoded,
 played or added to the project; cancel, completion,
 or process death leaves no named recording behind. The app does not acquire a
 persistent URI grant. Android's picker may itself offer a cloud media provider.
+Cancelling a slow provider detaches that intent immediately. A bounded reader
+pool allows one retry while the old provider is blocked; only an already
+local, unlinked descriptor can enter the single decoder lane. Late results
+are discarded and cannot replace the new recording.
 
 The seek bar resolves a requested time against the last indexed presentation
 timestamp at or before it, and frame buttons step through that index rather than

@@ -36,44 +36,24 @@ internal class RecordingFrameSource private constructor(
     @Synchronized override fun close() = file.close()
 
     companion object {
-        const val MAX_SOURCE_BYTES = 96L*1024*1024
+        const val MAX_SOURCE_BYTES = PreparedRecording.MAX_BYTES
         private const val MAX_PIXELS = 4_194_304L
 
         private fun validDimensions(w: Int,h: Int) =
             w in 1..4096 && h in 1..4096 && w.toLong()*h<=MAX_PIXELS
 
-        /** Unlink before copying any selected bytes. A canceled or killed process
-         * cannot leave a named copy of the user's recording in the cache. */
-        fun open(cache: File,current: ()->Boolean,source: ()->InputStream): RecordingFrameSource {
-            val path = File.createTempFile("recording-frame-", ".tmp",cache)
-            val handle = try { RandomAccessFile(path,"rw") } catch (failure: Exception) {
-                path.delete()
-                throw failure
-            }
-            var attached = false
+        fun open(cache: File,current: ()->Boolean,source: ()->InputStream): RecordingFrameSource =
+            PreparedRecording.stage(cache,current,source).use { open(it,current) }
+
+        /** Transfer the local descriptor exactly once; never access a provider on the decoder lane. */
+        fun open(prepared: PreparedRecording,current: ()->Boolean): RecordingFrameSource {
+            if (!current()) throw InterruptedIOException()
+            val handle=prepared.take()
+            var attached=false
             try {
-                if (!path.delete()) throw IOException("Cannot isolate temporary recording")
+                val (track,samples)=scan(handle,current)
                 if (!current()) throw InterruptedIOException()
-                source().use { input ->
-                    val buffer = ByteArray(64*1024)
-                    var size = 0L
-                    while (current()) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        if (n == 0) throw IOException("Empty recording read")
-                        size += n
-                        if (size > MAX_SOURCE_BYTES) throw IOException("Recording exceeds size limit")
-                        handle.write(buffer,0,n)
-                    }
-                }
-                if (!current()) throw InterruptedIOException()
-                val header = ByteArray(12)
-                handle.seek(0)
-                handle.readFully(header)
-                if (String(header,4,4,Charsets.US_ASCII)!="ftyp") throw IOException("Expected an MP4 recording")
-                val (track,samples) = scan(handle,current)
-                if (!current()) throw InterruptedIOException()
-                return RecordingFrameSource(handle,samples,track).also { attached = true }
+                return RecordingFrameSource(handle,samples,track).also { attached=true }
             } finally {
                 if (!attached) runCatching { handle.close() }
             }

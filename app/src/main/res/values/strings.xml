@@ -178,6 +178,7 @@
     <string name="recording_stop_loop">Stop preview</string>
     <string name="recording_inspect_frame">Inspect this frame</string>
     <string name="recording_loop_failed">Could not preview this range. Try a shorter range or inspect one frame.</string>
+    <string name="recording_worker_busy">A previous recording is still opening or closing. Close this window and try again once the source responds.</string>
     <string name="recording_unavailable">Could not use this frame. Choose another position or an SDR MP4 up to 60 seconds, 96 MiB and about 4 megapixels (H.264 or HEVC).</string>
     <string name="photo_import">Import photo</string>
     <string name="photo_replace">Replace photo</string>

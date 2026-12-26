@@ -23,15 +23,31 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
-/** At most one selected recording across Activities, including a cancel still
- * waiting for its provider/decoder. No receiver, media scan or persistent URI. */
+/** At most one open decoder across Activities. No provider reads on this lane. */
 internal object RecordingImportWorker {
     private val permit = Semaphore(1)
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r,"StudioRecordingFrame") }
     fun acquire() = permit.tryAcquire()
     fun release() = permit.release()
     fun execute(work: ()->Unit) = executor.execute(work)
+}
+
+/** A stalled provider may outlive its cancelled dialog but never owns the decoder.
+ * One retry can use the other slot. Never queue URI grants behind stuck reads. */
+private object RecordingProviderReads {
+    private val workers=ThreadPoolExecutor(0,2,10L,TimeUnit.SECONDS,SynchronousQueue()) { work ->
+        Thread(work,"StudioRecordingProvider").apply { isDaemon=true }
+    }
+
+    fun start(work: ()->Unit): Boolean = try {
+        workers.execute(work)
+        true
+    } catch (_: RejectedExecutionException) { false }
 }
 
 internal class RecordingFrameController(
@@ -47,6 +63,7 @@ internal class RecordingFrameController(
         val loading: Boolean = true,
         val saving: Boolean = false,
         val unavailable: Boolean = false,
+        val workerBusy: Boolean = false,
         val inIndex: Int = 0,
         val outIndex: Int = 0,
         val preparingLoop: Boolean = false,
@@ -69,28 +86,49 @@ internal class RecordingFrameController(
 
     internal fun openStream(projectId: String,read: ()->InputStream) {
         if (ui != null) return
-        if (!RecordingImportWorker.acquire()) {
-            ui = Ui(loading=false,unavailable=true)
+        owner=projectId
+        val expected=++generation
+        ui=Ui()
+        val started=RecordingProviderReads.start {
+            val prepared=runCatching {
+                PreparedRecording.stage(context.cacheDir,{ generation==expected },read)
+            }.getOrNull()
+            main.post { attachPrepared(expected,prepared) }
+        }
+        if (!started) ui=Ui(loading=false,unavailable=true,workerBusy=true)
+    }
+
+    private fun attachPrepared(expected: Long,prepared: PreparedRecording?) {
+        if (generation!=expected) {
+            prepared?.let { runCatching { it.close() } }
             return
         }
-        ownsWorker = true
-        owner = projectId
-        val expected = ++generation
-        ui = Ui()
+        if (prepared==null) {
+            ui=Ui(loading=false,unavailable=true)
+            return
+        }
+        if (!RecordingImportWorker.acquire()) {
+            runCatching { prepared.close() }
+            ui=Ui(loading=false,unavailable=true,workerBusy=true)
+            return
+        }
+        ownsWorker=true
         RecordingImportWorker.execute {
-            val ready = runCatching {
-                val input = RecordingFrameSource.open(context.cacheDir,{ generation == expected },read)
-                source = input
-                input.samples to input.preview(0) { generation == expected }
+            val ready=runCatching {
+                prepared.use {
+                    val input=RecordingFrameSource.open(it) { generation==expected }
+                    source=input
+                    input.samples to input.preview(0) { generation==expected }
+                }
             }.getOrNull()
-            if (ready == null) {
+            if (ready==null) {
                 runCatching { source?.close() }
-                source = null
+                source=null
             }
             main.post {
-                if (generation != expected) ready?.second?.recycle()
-                else ui = if (ready == null) Ui(loading=false,unavailable=true)
-                          else Ui(ready.first,ready.second,loading=false,outIndex=ready.first.count)
+                if (generation!=expected) ready?.second?.recycle()
+                else ui=if (ready==null) Ui(loading=false,unavailable=true)
+                        else Ui(ready.first,ready.second,loading=false,outIndex=ready.first.count)
             }
         }
     }
@@ -286,7 +324,11 @@ internal fun RecordingFrameDialog(controller: RecordingFrameController) {
                 }
             }
             if(state.loopFailed) Text(stringResource(R.string.recording_loop_failed),color=MaterialTheme.colorScheme.error)
-            Text(stringResource(if(state.unavailable) R.string.recording_unavailable else R.string.recording_note),
+            Text(stringResource(when {
+                state.workerBusy -> R.string.recording_worker_busy
+                state.unavailable -> R.string.recording_unavailable
+                else -> R.string.recording_note
+            }),
                 color=if(state.unavailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         } },
         confirmButton={ TextButton(onClick=controller::useFrame,

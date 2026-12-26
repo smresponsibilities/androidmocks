@@ -11,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.InputStream
 import java.io.InterruptedIOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -128,6 +129,79 @@ class RecordingFrameSourceTest {
             onMain { controller.dismiss() }
             try { store.collect().get(10,TimeUnit.SECONDS) }
             finally { parent.deleteRecursively() }
+        }
+    }
+
+    @Test fun cancelledBlockedProviderDoesNotHoldDecoderOrReplaceNewRecording() {
+        val root=sandbox()
+        val context=object:ContextWrapper(instrumentation.targetContext) {
+            override fun getFilesDir()=root
+            override fun getCacheDir()=root
+        }
+        val entered=CountDownLatch(1)
+        val unblock=CountDownLatch(1)
+        val closed=CountDownLatch(1)
+        val applied=CountDownLatch(1)
+        var committed:Pair<String,Int>?=null
+        val store=ProjectStore(context)
+        val controller=RecordingFrameController(context,store) { id,photo ->
+            val bitmap=photo.takeBitmap()
+            try { committed=id to mask(bitmap) }
+            finally { bitmap.recycle(); store.release(photo); applied.countDown() }
+        }
+        fun awaitPreview(index:Int,expectedColor:Int) {
+            repeat(300) {
+                var ready=false
+                instrumentation.runOnMainSync {
+                    val ui=controller.ui
+                    ready=ui!=null && !ui.loading && !ui.unavailable && ui.selected==index &&
+                        ui.preview?.let(::mask)==expectedColor
+                }
+                if (ready) return
+                Thread.sleep(50)
+            }
+            fail("Replacement recording did not decode frame $index while its predecessor was blocked")
+        }
+        try {
+            instrumentation.runOnMainSync {
+                controller.openStream("cancelled-recording") {
+                    object:InputStream() {
+                        override fun read():Int = error("Expected chunk read")
+                        override fun read(b:ByteArray,off:Int,len:Int):Int {
+                            entered.countDown()
+                            check(unblock.await(40,TimeUnit.SECONDS))
+                            b[off]=7
+                            return 1
+                        }
+                        override fun close() { closed.countDown() }
+                    }
+                }
+            }
+            assertTrue("Synthetic provider did not block",entered.await(10,TimeUnit.SECONDS))
+            assertTrue("An open provider must not expose a named recording",root.listFiles()!!.isEmpty())
+            instrumentation.runOnMainSync {
+                controller.dismiss()
+                assertNull(controller.ui)
+                controller.openStream("replacement-recording") {
+                    instrumentation.context.assets.open("recording-vfr.mp4")
+                }
+            }
+            awaitPreview(0,4)
+            instrumentation.runOnMainSync { controller.select(1) }
+            awaitPreview(1,2)
+            assertEquals("Old provider must still be blocked while real decoder delivers replacement",1L,closed.count)
+            assertEquals("Review does not save",1L,applied.count)
+            unblock.countDown()
+            assertTrue("Late provider stream was not closed",closed.await(10,TimeUnit.SECONDS))
+            awaitPreview(1,2)
+            instrumentation.runOnMainSync { controller.useFrame() }
+            assertTrue(applied.await(15,TimeUnit.SECONDS))
+            assertEquals("replacement-recording" to 2,committed)
+            assertFalse(root.listFiles()!!.any { it.name.startsWith("recording-frame-") })
+        } finally {
+            unblock.countDown()
+            instrumentation.runOnMainSync { controller.dismiss() }
+            try { store.collect().get(10,TimeUnit.SECONDS) } finally { root.deleteRecursively() }
         }
     }
 

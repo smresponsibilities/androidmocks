@@ -33,6 +33,10 @@ deleting anything. Saving another copy requires a separate confirmation.
 The handle is in memory for the current project only; it is not a scan of the
 album and does not survive process death.
 These checks use disposable API 36 rows and no path exposes user MP4 export.
+A fresh Studio task can restore the last paused review from a tiny private
+bookmark only when the committed scene and original media still match. The
+Library opens in edit mode; playback and export never restart from a bookmark.
+The on-disk bookmark leaves the project revision and export recipe unchanged.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.

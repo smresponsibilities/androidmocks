@@ -8,6 +8,7 @@ import com.androidmocks.model.StudioDevice
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.security.MessageDigest
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -66,7 +67,8 @@ internal class ProjectStore(
         storage.load(id)
     })
     internal class OpenProject(val document: ProjectDocument, val recovered: Boolean,
-        val bitmap: Bitmap?, val missingMedia: Boolean,val editorSession: ProjectEditorSession) {
+        val bitmap: Bitmap?, val missingMedia: Boolean,val editorSession: ProjectEditorSession,
+        val motionReview: MotionReviewResume.Review?) {
         val palette: List<Int> = bitmap?.let(::photoPalette).orEmpty()
     }
 
@@ -81,7 +83,8 @@ internal class ProjectStore(
     })
 
     /** Flush pending work on the serialized lane, but never create on a Library open. */
-    fun open(request: ProjectOpenRequest, previous: String? = null, remember: Boolean = false): Future<OpenProject> = io.submit(Callable {
+    fun open(request: ProjectOpenRequest, previous: String? = null, remember: Boolean = false,
+        restoreReview:Boolean=false): Future<OpenProject> = io.submit(Callable {
         previous?.let { saves.drain(it).getOrThrow() }
         val plan = if (request == ProjectOpenRequest.Restore) {
             val selected = try { storage.selectedIdOrNull() } catch (_: IOException) {
@@ -120,7 +123,13 @@ internal class ProjectStore(
         val floor=maxOf(document.revision,saves.committedRevision(document.projectId) ?: 0L)
         val session=ProjectEditorSession(document.projectId,floor)
         editorSessions[document.projectId]=session
-        OpenProject(document,opened.recovered,bitmap,document.screenMedia != null && bitmap == null,session)
+        val missingMedia=document.screenMedia!=null && bitmap==null
+        val review=if(restoreReview && !opened.recovered && !missingMedia && document.scene.motion!=null) runCatching {
+            storage.readMotionBookmark(document.projectId)?.let {
+                MotionReviewResume.restoreBookmark(document,it,motionBookmarkDigest(document))
+            }
+        }.getOrNull() else null
+        OpenProject(document,opened.recovered,bitmap,missingMedia,session,review)
     })
 
     private fun requireExisting(id: String): ProjectStorage.Loaded.Found<ProjectDocument> = when (val loaded=storage.load(id)) {
@@ -157,6 +166,22 @@ internal class ProjectStore(
         completed: (Result<Unit>) -> Unit = {}) = saves.enqueue(value,pin,accept={
             editorSessions[session.projectId]===session && session.hasNewEdit(value)
         },completed=completed)
+    /** Freeze view state on the same lane after accepted edits. A stale
+     * Activity, recovered project, or failed manifest write cannot install it. */
+    fun rememberMotionReview(session:ProjectEditorSession,source:ProjectDocument,review:MotionReviewResume?) {
+        io.execute {
+            runCatching {
+                if(editorSessions[source.projectId]!==session) return@runCatching
+                saves.drain(source.projectId).getOrThrow()
+                val bytes=review?.let { it.bookmark(source,motionBookmarkDigest(source)) ?: return@runCatching }
+                storage.saveMotionBookmark(source,bytes)
+            }
+        }
+    }
+
+    private fun motionBookmarkDigest(source:ProjectDocument):ByteArray =
+        MessageDigest.getInstance("SHA-256").digest(ProjectJson.encode(source))
+
     fun flush(id: String): Future<Result<Unit>> = saves.flush(id)
     fun delete(id: String): Future<Unit> = io.submit(Callable {
         saves.drain(id).getOrThrow()

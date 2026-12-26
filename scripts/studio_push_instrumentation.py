@@ -14,6 +14,7 @@ SUITES = {
             "contactShadowsKeepScreenAndTransparentExportAcrossDeviceReplacement",
             "timelineScrubUsesDisplayedPoseAndDoesNotPolluteUndo",
             "exactPausedMotionReviewSurvivesRecreationAndCannotFollowAnotherProject",
+            "freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt",
             "opticalFocusKeepsTransparentReadbackAndRetainedEngine",
             "launchSwitchZoomUndoWithoutRecreatingEngine",
         ),

@@ -343,7 +343,7 @@ class MainActivity : ComponentActivity() {
         saveEditor()
     }
 
-    internal fun openProject(request: ProjectOpenRequest) {
+    internal fun openProject(request: ProjectOpenRequest,resumeStartupReview:Boolean=false) {
         if (openingProject || projectsLoading || document != null && exportingOrImporting()) return
         motionExportAuthority.invalidate()
         val prior = document
@@ -359,7 +359,8 @@ class MainActivity : ComponentActivity() {
         projectLoading = true
         projectOpenMessage = null
         projectActionFailed = false
-        val future = projectStore.open(request,prior?.projectId,remember=!testProject)
+        val future = projectStore.open(request,prior?.projectId,remember=!testProject,
+            restoreReview=resumeStartupReview && resumeReview==null)
         photoWorker.execute {
             val opened = runCatching { future.get() }
             runOnUiThread {
@@ -391,7 +392,15 @@ class MainActivity : ComponentActivity() {
                 photoImportCancelled=false
                 val value = result.document
                 exportHolder.keepGalleryFor(value.projectId)
-                val review=resumeReview?.restore(value,!result.recovered && !result.missingMedia)
+                val cleanOpen=!result.recovered && !result.missingMedia
+                val review=when {
+                    resumeReview!=null -> resumeReview.restore(value,cleanOpen)
+                    resumeStartupReview -> result.motionReview
+                    else -> {
+                        if(cleanOpen) projectStore.rememberMotionReview(result.editorSession,value,null)
+                        null
+                    }
+                }
                 studioViewport?.dispose(); studioViewport = null
                 stillSurface=null
                 stillScreenPreparation=StillScreenPreparation.READY
@@ -892,7 +901,7 @@ class MainActivity : ComponentActivity() {
         // The persisted selection is authoritative for real projects, including a rotation during a switch.
         val restored = if(testProject) savedInstanceState?.getString("studio.projectId") ?: explicit else null
         startupRequest = restored?.let { ProjectOpenRequest.DebugFixture(it) } ?: ProjectOpenRequest.Restore
-        openProject(startupRequest)
+        openProject(startupRequest,resumeStartupReview=true)
         setContent { StudioTheme {
             LaunchedEffect(exportHolder.revision) { launchReadyExport() }
             ProjectDialogs()
@@ -1193,6 +1202,7 @@ class MainActivity : ComponentActivity() {
         pauseMotion()
         motionPreviewUs = null
         studioViewport?.showStudioScene(editor.scene)
+        rememberMotionReview()
     }
 
     internal fun selectDevice(device: StudioDevice) {
@@ -1269,17 +1279,34 @@ class MainActivity : ComponentActivity() {
         val freshRecordingRequest:Boolean,val motionReview:MotionReviewResume?)
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onRetainCustomNonConfigurationInstance(): Any {
-        // Do not retain an unsaved editor gesture or stale recovered resources.
-        val source=document?.takeIf { !projectLoading && !projectRecovered && !missingMedia &&
-            editor.activeGestureId==null && it.scene==editor.scene && it.motionIndex==motionIndex }
         val review=if(document==null && openingProject) initialMotionReview else
-            source?.let { MotionReviewResume.capture(it,motionPreviewUs,motionReviewScope,motionReviewRange,motionReviewRepeat) }
+            motionReviewDocument()?.let(::captureMotionReview)
         return RetainedStudioTasks(exportHolder,recordingRoute,freshRecordingRequest,review)
+    }
+
+    private fun motionReviewDocument()=document?.takeIf {
+        !projectLoading && !projectRecovered && !missingMedia && !projectSaveFailed &&
+            editor.activeGestureId==null && it.scene==editor.scene && it.motionIndex==motionIndex
+    }
+
+    private fun captureMotionReview(source:ProjectDocument)=
+        MotionReviewResume.capture(source,motionPreviewUs,motionReviewScope,motionReviewRange,motionReviewRepeat)
+
+    private fun rememberMotionReview() {
+        val source=motionReviewDocument() ?: return
+        val session=projectEditorSession ?: return
+        projectStore.rememberMotionReview(session,source,captureMotionReview(source))
     }
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
     override fun onPause() { resumed=false; pauseMotion(); super.onPause() }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
-    override fun onStop() { motionExportAuthority.invalidate(); recording.stopLoop(); pauseMotion(); touch.cancel(); saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onStop() {
+        motionExportAuthority.invalidate(); recording.stopLoop(); pauseMotion(); touch.cancel(); saveEditor(immediate=true)
+        rememberMotionReview()
+        started=false
+        studioViewport?.setActive(false)
+        super.onStop()
+    }
     override fun onDestroy() {
         motionExportAuthority.invalidate()
         pauseMotion()

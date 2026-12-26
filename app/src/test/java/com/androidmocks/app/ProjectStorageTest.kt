@@ -19,6 +19,37 @@ private object Codec:ProjectStorage.Codec<Doc> {
     }
 }
 class ProjectStorageTest {
+    @Test fun motionBookmarkCannotRewriteOrResurrectProjectAndIsolatedCorruptionDoesNotBreakOpen() {
+        val root=Files.createTempDirectory("motion-bookmark").toFile()
+        try {
+            val store=ProjectStorage(root,Codec)
+            val initial=Doc("review-lane",3,emptySet())
+            val other=Doc("other",2,emptySet())
+            val cursor=ByteArray(MotionReviewResume.BOOKMARK_BYTES) { 5 }
+            store.createNew(initial); store.createNew(other)
+            store.rememberSelection(other.id)
+            val manifest=File(root,"projects/review-lane/project.json")
+            val unchanged=manifest.readBytes()
+            store.saveMotionBookmark(initial.copy(label="different same-revision scene"),cursor)
+            check(store.readMotionBookmark(initial.id)==null)
+            store.saveMotionBookmark(initial,cursor)
+            check(cursor.contentEquals(ProjectStorage(root,Codec).readMotionBookmark(initial.id)))
+            check(store.readMotionBookmark(other.id)==null)
+            check(store.selectedId()==other.id && unchanged.contentEquals(manifest.readBytes()))
+            val sidecar=File(root,"projects/review-lane/motion-review-v1")
+            sidecar.writeBytes(cursor+0.toByte())
+            check(store.readMotionBookmark(initial.id)==null)
+            check(store.load(initial.id)==ProjectStorage.Loaded.Found(initial,false))
+            store.saveMotionBookmark(initial,cursor)
+            store.saveMotionBookmark(initial,null)
+            check(!sidecar.exists())
+            store.delete(initial.id)
+            store.saveMotionBookmark(initial,cursor)
+            check(store.load(initial.id)==ProjectStorage.Loaded.Missing)
+            check(store.selectedId()==other.id)
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun selectionIsAtomicValidatedAndSurvivesNewStore() {
         val root = Files.createTempDirectory("selection-check").toFile()
         try {

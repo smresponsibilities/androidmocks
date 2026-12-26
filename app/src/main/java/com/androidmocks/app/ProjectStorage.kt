@@ -115,6 +115,42 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
             Files.move(temp.toPath(),destination.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
         } finally { temp.delete() }
     }
+    /** Local view state never mutates, recovers, or creates a project. */
+    @Synchronized fun saveMotionBookmark(expected:T,bytes:ByteArray?) {
+        require(bytes==null || bytes.size==MotionReviewResume.BOOKMARK_BYTES)
+        val id=codec.id(expected)
+        val dir=path(id)
+        if(!Files.isDirectory(dir.toPath(),NOFOLLOW_LINKS)) return
+        val bookmark=File(dir,"motion-review-v1")
+        val exists=present(bookmark)
+        if(exists && !regular(bookmark) || bytes==null && !exists) return
+        val committed=load(id) as? Loaded.Found ?: return
+        if(committed.recovered || committed.value!=expected) return
+        if(bytes==null) {
+            Files.deleteIfExists(bookmark.toPath())
+        } else if(!bytes.contentEquals(readMotionBookmark(id))) atomicWrite(bookmark,bytes)
+    }
+
+    @Synchronized fun readMotionBookmark(id:String):ByteArray? {
+        val dir=path(id)
+        if(!Files.isDirectory(dir.toPath(),NOFOLLOW_LINKS)) return null
+        val bookmark=File(dir,"motion-review-v1")
+        val size=MotionReviewResume.BOOKMARK_BYTES
+        if(!regular(bookmark) || bookmark.length()!=size.toLong()) return null
+        // Off-canvas and bounded; refuse extra or incomplete bytes, even if
+        // the file changes between the metadata check and opening the input.
+        return bookmark.inputStream().use { input ->
+            val bytes=ByteArray(size)
+            var offset=0
+            while(offset<size) {
+                val count=input.read(bytes,offset,size-offset)
+                if(count<=0) return null
+                offset+=count
+            }
+            bytes.takeIf { input.read()==-1 }
+        }
+    }
+
     /** Selection is a UI pointer, not an authoritative media reference. */
     @Synchronized fun selectedId(): String = selectedIdOrNull() ?: "default"
 

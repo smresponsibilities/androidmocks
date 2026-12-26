@@ -629,6 +629,62 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        val id="test-motion-cold-"+java.util.UUID.randomUUID()
+        fun open()=ActivityScenario.launch<MainActivity>(android.content.Intent(context,MainActivity::class.java)
+            .putExtra("studio_test_project",id))
+        lateinit var saved:ProjectDocument
+        lateinit var initialActivity:MainActivity
+        val cursor=812_345L
+        try {
+            open().use { scenario ->
+                frame(scenario,0)
+                scenario.onActivity {
+                    initialActivity=it
+                    it.appendMotionPreset(com.androidmocks.model.StudioMotionPreset.ORBIT_REVEAL)
+                    saved=checkNotNull(it.activeDocument)
+                    it.scrubMotion(cursor)
+                    assertEquals(checkNotNull(saved.scene.motion).evaluate(cursor),it.studioViewport?.displayedStudioRig)
+                }
+            }
+            assertTrue(initialActivity.isDestroyed)
+            val authored=checkNotNull(saved.scene.motion)
+            val pose=authored.evaluate(cursor)
+            assertNotEquals(saved.scene.studioRig,pose)
+            assertEquals(saved,(store.load(id).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+            val manifest=java.io.File(context.filesDir,"studio/projects/$id/project.json")
+            val exactBefore=manifest.readBytes()
+            assertEquals(saved,ProjectJson.decode(exactBefore))
+            open().use { scenario ->
+                frame(scenario,0)
+                scenario.onActivity {
+                    assertNotSame(initialActivity,it)
+                    assertEquals(saved,it.activeDocument)
+                    assertNotSame(authored,it.activeDocument?.scene?.motion)
+                    assertEquals(pose,it.studioViewport?.displayedStudioRig)
+                }
+                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
+                verifiedStudioAction(R.string.motion_play,StudioActionId.PLAYBACK,tap=false)
+                scenario.onActivity { activity ->
+                    assertEquals(pose,activity.studioViewport?.displayedStudioRig)
+                    activity.exitMotionPreview()
+                    assertEquals(saved.scene.studioRig,activity.studioViewport?.displayedStudioRig)
+                }
+            }
+            open().use { scenario ->
+                frame(scenario,0)
+                scenario.onActivity {
+                    assertEquals(saved,it.activeDocument)
+                    assertEquals(saved.scene.studioRig,it.studioViewport?.displayedStudioRig)
+                }
+            }
+            assertArrayEquals(exactBefore,manifest.readBytes())
+            assertFalse(java.io.File(manifest.parentFile,"motion-review-v1").exists())
+        } finally { store.delete(id).get(15,TimeUnit.SECONDS) }
+    }
+
     @Test fun opticalFocusKeepsTransparentReadbackAndRetainedEngine() {
         launchProject().use { scenario ->
             val before = frame(scenario,0)

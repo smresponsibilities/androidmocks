@@ -45,6 +45,13 @@ internal fun checkProjectJson(root: File) {
         val recipe = StillExportRecipe(StillAspect.STORY,2048,StillFormat.JPEG,false)
         val withRecipe = snapshot.edit(stillExport=recipe)
         assertEquals(withRecipe,ProjectJson.decode(ProjectJson.encode(withRecipe)))
+        val v6=JSONObject(String(ProjectJson.encode(withRecipe),Charsets.UTF_8)).put("schemaVersion",6)
+        assertEquals(withRecipe,ProjectJson.decode(v6.toString().toByteArray()))
+        val anchored=withRecipe.edit(screenFit="COVER_END")
+        assertEquals(anchored,ProjectJson.decode(ProjectJson.encode(anchored)))
+        assertTrue(runCatching {
+            ProjectJson.decode(v6.put("screenFit","COVER_END").toString().toByteArray())
+        }.isFailure)
         val fork = withRecipe.fork("fresh-layout",false)
         assertEquals(recipe,ProjectJson.decode(ProjectJson.encode(fork)).stillExport)
         assertTrue(fork.mediaHashes.isEmpty())

@@ -19,13 +19,15 @@ class StillExportRecipeTest {
         assertThrows(IllegalArgumentException::class.java) { initial.copy(longEdge=1081) }
     }
 
-    @Test fun editAndForkRetainOutputSettingsWithoutAlteringSceneOrMedia() {
+    @Test fun editAndForkRetainOutputSettingsWithoutAlteringSceneGeometryOrMedia() {
         val base = ProjectDocument.empty("source")
         val studio = base.stillExport.copy(aspect=StillAspect.STORY,longEdge=2048).chooseFormat(StillFormat.JPEG)
         val saved = base.edit(stillExport=studio)
         assertEquals(1L,saved.revision)
         assertSame(saved,saved.edit(stillExport=studio))
-        assertSame(base.scene,saved.scene)
+        assertEquals(base.scene.copy(stillExport=studio),saved.scene)
+        assertSame(base.scene.camera,saved.scene.camera)
+        assertSame(base.scene.studioRig,saved.scene.studioRig)
         assertNull(saved.screenMedia)
         val copy = saved.fork("copy",includeImage=false)
         assertEquals(studio,copy.stillExport)

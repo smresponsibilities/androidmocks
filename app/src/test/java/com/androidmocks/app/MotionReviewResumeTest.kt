@@ -49,7 +49,7 @@ class MotionReviewResumeTest {
         val receipt=checkNotNull(MotionReviewResume.capture(authored,733_333,MotionReviewScope.WHOLE,null,false))
         assertNull(receipt.restore(authored.fork("other",false),cleanOpen=true))
         assertNull(receipt.restore(authored.copy(revision=authored.revision+1),cleanOpen=true))
-        assertNull(receipt.restore(authored.copy(screenFit="COVER"),cleanOpen=true))
+        assertNull(receipt.restore(authored.copy(scene=authored.scene.copy(screenFit=ScreenFit.COVER)),cleanOpen=true))
         assertNull(receipt.restore(authored.copy(screenMedia=ProjectMedia("ab".repeat(32),"image/png",10,10,40)),cleanOpen=true))
         val timeline=checkNotNull(authored.scene.motion)
         val changed=timeline.replace(0,timeline.keyframes[0].copy(holdUs=210_000,transitionUs=790_000))

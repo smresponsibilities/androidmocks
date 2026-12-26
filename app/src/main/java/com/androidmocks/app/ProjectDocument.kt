@@ -21,12 +21,10 @@ internal data class OriginalPhotoRequest(val projectId: String,val media: Projec
 
 /** Studio v1 project contract. Render and export jobs use immutable snapshots. */
 internal data class ProjectDocument(val projectId: String, val revision: Long,
-    val scene: Scene, val screenMedia: ProjectMedia?, val screenFit: String,
-    val motionIndex: Int = 0, val stillExport: StillExportRecipe = StillExportRecipe()) {
+    val scene: Scene, val screenMedia: ProjectMedia?, val motionIndex: Int = 0) {
     init {
         require(projectId.matches(Regex("[A-Za-z0-9_-]{1,64}")))
         require(revision in 0..MAX_REVISION)
-        require(screenFit in setOf("CONTAIN", "COVER"))
         val rig = requireNotNull(scene.studioRig)
         require(scene == scene.withStudioRig(rig)) { "Studio camera and rig must agree" }
         require(scene.durationUs in 0..MotionTimeline.MAX_DURATION_US)
@@ -35,11 +33,14 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
         require((scene.motion?.keyframes?.size ?: 0) <= MotionTimeline.MAX_KEYFRAMES)
     }
     val mediaHashes: Set<String> get() = setOfNotNull(screenMedia?.sha256)
+    val screenFit:String get()=scene.screenFit.name
+    val stillExport:StillExportRecipe get()=scene.stillExport
 
     fun edit(scene: Scene = this.scene, screenMedia: ProjectMedia? = this.screenMedia,
-        screenFit: String = this.screenFit, motionIndex: Int = this.motionIndex,
-        stillExport: StillExportRecipe = this.stillExport): ProjectDocument {
-        val next = copy(scene=scene,screenMedia=screenMedia,screenFit=screenFit,motionIndex=motionIndex,stillExport=stillExport)
+        screenFit: String = scene.screenFit.name, motionIndex: Int = this.motionIndex,
+        stillExport: StillExportRecipe = scene.stillExport): ProjectDocument {
+        val next = copy(scene=scene.copy(screenFit=ScreenFit.valueOf(screenFit),stillExport=stillExport),
+            screenMedia=screenMedia,motionIndex=motionIndex)
         return if (next == this) this else next.copy(revision = Math.addExact(revision, 1))
     }
 
@@ -57,6 +58,6 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
     companion object {
         const val MAX_REVISION=Long.MAX_VALUE-1
         fun empty(id: String) = ProjectDocument(id, 0,
-            Scene().withStudioRig(StudioDevice.PHONE.homeRig()), null, "CONTAIN")
+            Scene().withStudioRig(StudioDevice.PHONE.homeRig()), null)
     }
 }

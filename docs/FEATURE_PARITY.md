@@ -38,6 +38,10 @@ A further **Share image** action rechecks the reviewed Gallery item without
 rendering or saving it again. It stages a private read-only copy of those exact
 bytes. Leaving Studio or dismissing the review revokes a pending handoff.
 The test intercepts the Android chooser request before a recipient can open.
+Cover alignment can pin either overflowing edge of the original to the device.
+Screen crop and still dimensions/format are undoable in the same order as
+camera and scene edits. Changing either keeps an already-paused motion pose.
+Existing Contain and centered Cover projects keep their wire meaning.
 A different, test-only Gallery route measures camera-motion MP4 encoding and
 verified visibility. Public MP4 remains off. Neither guest measurement is a
 physical-device or timed PoseKit comparison.

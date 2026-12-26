@@ -102,9 +102,9 @@ class CompactStillJourneyTest(unittest.TestCase):
     GOOD = (
         "motionExportUserActions=5\ncompactNoScroll=true\nexactVisiblePlayheadPng=true\n"
         "originalSceneUnchanged=true\nsyntheticImageRemoved=true\nexactGalleryReviewUserActions=1\n"
+        "compactInput=foreground-tagged-touch\ncompactMinimumTargetDp=48\ncompactUiState=foreground-tagged-fresh\n"
         "exactGalleryShareUserActions=1\nexactGalleryShare=read-only-private-copy\n"
         "galleryShareRecipientStarted=false\n"
-        "compactInput=foreground-tagged-touch\ncompactMinimumTargetDp=48\ncompactUiState=foreground-tagged-fresh\n"
         "motionTabToOrbitMs=299\nendToPlayheadMs=51\nexportToGalleryActionMs=311\nsaveToConfirmedGalleryMs=767\n"
         "reviewToVerifiedPreviewMs=93\nshareToChooserRequestMs=82\n"
     )
@@ -123,6 +123,18 @@ class CompactStillJourneyTest(unittest.TestCase):
         self.assertEqual(1, result["galleryShareActions"])
         self.assertFalse(result["shareRecipientStarted"])
         self.assertEqual(82, result["observedMs"]["shareToChooserRequestMs"])
+
+    def test_canonical_milestone_order_is_the_android_order(self):
+        source = (Path(__file__).resolve().parents[1] /
+            "app/src/androidTest/java/com/androidmocks/app/RecordingSystemPickerTest.kt").read_text()
+        # Exercise the producer's string literals rather than letting two
+        # hand-authored Python copies agree on the wrong order.
+        prefix = source.index('return "motionExportUserActions=5')
+        end = source.index("steps.entries.joinToString", prefix)
+        markers = "".join(re.findall(r'"([^"\n]*)"', source[prefix:end])).replace(r"\n", "\n")
+        self.assertEqual(self.GOOD.splitlines()[:len(markers.splitlines())], markers.splitlines())
+        durations = "\n".join(self.GOOD.splitlines()[len(markers.splitlines()):]) + "\n"
+        self.assertEqual(1, verify_compact_still_journey(markers+durations)["galleryShareActions"])
 
     def test_needs_a_visible_exact_png_unchanged_project_and_cleanup(self):
         for variant in (

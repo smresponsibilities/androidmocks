@@ -7,11 +7,11 @@ import org.json.JSONTokener
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-/** Strict schema v1–v6. Android's built-in JSON reader; no external dependencies.
+/** Strict schema v1–v7. Android's built-in JSON reader; no external dependencies.
  * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
  */
 internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
-    const val VERSION = 6
+    const val VERSION = 7
     override fun id(value: ProjectDocument) = value.projectId
     override fun revision(value: ProjectDocument) = value.revision
     override fun media(value: ProjectDocument) = value.mediaHashes
@@ -119,7 +119,10 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             StillExportRecipe(StillAspect.valueOf(string(ro,"aspect")),integer(ro,"longEdge",1080,2048).toInt(),
                 StillFormat.valueOf(string(ro,"format")),ro.get("transparent") as? Boolean ?: error("Expected transparency boolean"))
         }
-        return ProjectDocument(string(o,"projectId"),integer(o,"revision",0,ProjectDocument.MAX_REVISION),s,m,
-            string(o,"screenFit"),integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt(),recipe)
+        val fit=ScreenFit.valueOf(string(o,"screenFit"))
+        require(version>=7 || fit==ScreenFit.COVER || fit==ScreenFit.CONTAIN)
+        return ProjectDocument(string(o,"projectId"),integer(o,"revision",0,ProjectDocument.MAX_REVISION),
+            s.copy(screenFit=fit,stillExport=recipe),m,
+            integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt())
     }
 }

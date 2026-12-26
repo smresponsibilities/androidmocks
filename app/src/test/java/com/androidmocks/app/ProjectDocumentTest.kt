@@ -32,7 +32,7 @@ class ProjectDocumentTest {
     val edited=next.edit(scene=scene,motionIndex=1)
     ok(edited.revision==2L); ok(edited.scene.motion==motion); ok(edited.scene.studioRig==rig); ok(edited.motionIndex==1)
     ok(edited.edit(screenMedia=null).mediaHashes.isEmpty())
-    rejects{d.copy(projectId="../escape")}; rejects{d.copy(revision=-1)}; rejects{d.copy(screenFit="content://secret")}
+    rejects{d.copy(projectId="../escape")}; rejects{d.copy(revision=-1)}; rejects{d.edit(screenFit="content://secret")}
     rejects{d.copy(motionIndex=1)}; rejects{d.copy(scene=Scene())}; rejects{d.copy(scene=d.scene.copy(camera=Camera()))}
     rejects{m.copy(mimeType="content://provider")}; rejects{m.copy(sha256="B".repeat(64))}; rejects{m.copy(width=2049)}
     rejects{m.copy(byteSize=0)}; rejects{m.copy(byteSize=50L*1024*1024+1)}

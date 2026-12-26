@@ -222,6 +222,10 @@
     <string name="photo_relink_preview_retry">Original image restored. Reopen the project to reload the preview.</string>
     <string name="photo_contain">Contain</string>
     <string name="photo_cover">Cover</string>
+    <string name="photo_crop_alignment">Align cropped image</string>
+    <string name="photo_crop_start">Top / left</string>
+    <string name="photo_crop_center">Center</string>
+    <string name="photo_crop_end">Bottom / right</string>
     <string name="studio_black">Onyx</string>
     <string name="studio_sage">Sage</string>
     <string name="studio_sand">Sand</string>

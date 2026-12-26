@@ -138,7 +138,7 @@ internal object PhotoImport {
     }
 }
 
-internal enum class ScreenFit { CONTAIN, COVER }
+internal typealias ScreenFit = com.androidmocks.model.ScreenFit
 
 internal data class ScreenPixels(val width: Int, val height: Int, val rgba: ByteBuffer)
 
@@ -146,15 +146,13 @@ internal fun screenPixels(photo: Bitmap, device: com.androidmocks.model.StudioDe
     val aspect = device.screenAspect
     val h = 1536
     val w = (h*aspect).roundToInt()
-    val scale = if (fit == ScreenFit.CONTAIN) min(w.toFloat()/photo.width,h.toFloat()/photo.height)
-        else max(w.toFloat()/photo.width,h.toFloat()/photo.height)
-    val dw = photo.width*scale
-    val dh = photo.height*scale
+    val placement=fit.placement(photo.width,photo.height,w,h)
     val fitted = createBitmap(w,h,Bitmap.Config.ARGB_8888,false,ColorSpace.get(ColorSpace.Named.SRGB))
     try {
         Canvas(fitted).apply {
             drawColor(Color.BLACK)
-            drawBitmap(photo,null,RectF((w-dw)/2,(h-dh)/2,(w+dw)/2,(h+dh)/2),Paint(Paint.FILTER_BITMAP_FLAG))
+            drawBitmap(photo,null,RectF(placement.left,placement.top,placement.right,placement.bottom),
+                Paint(Paint.FILTER_BITMAP_FLAG))
         }
         val rgba = ByteBuffer.allocateDirect(w*h*4)
         // Android ARGB_8888 native pixel packing is RGBA on little-endian targets.

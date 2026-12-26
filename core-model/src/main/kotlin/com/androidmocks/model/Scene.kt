@@ -49,6 +49,8 @@ data class Scene(
     val customBackgroundRgb: Int? = null,
     val glare: StudioGlare = StudioGlare.OFF,
     val poses: PoseShelf = PoseShelf.Empty,
+    val screenFit:ScreenFit = ScreenFit.CONTAIN,
+    val stillExport:StillExportRecipe = StillExportRecipe(),
 ) {
     init {
         require(durationUs >= 0)

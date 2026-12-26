@@ -126,8 +126,8 @@ class MainActivity : ComponentActivity() {
     private var originalPhotoRequest by mutableStateOf<OriginalPhotoRequest?>(null)
     private var restoringOriginal by mutableStateOf(false)
     private var originalRestoreMessage by mutableStateOf<Int?>(null)
-    private var screenFit by mutableStateOf(ScreenFit.CONTAIN)
-    private var stillExport by mutableStateOf(StillExportRecipe())
+    private val screenFit get()=editor.scene.screenFit
+    private val stillExport get()=editor.scene.stillExport
     private var stillSurface by mutableStateOf<StudioSurfaceSize?>(null)
     private var stillScreenPreparation by mutableStateOf(StillScreenPreparation.READY)
     private var recordingRoute=RecordingPickerRoute<Uri>()
@@ -320,8 +320,8 @@ class MainActivity : ComponentActivity() {
     private fun saveEditor(immediate: Boolean = false) {
         val current = document ?: return
         if (editor.activeGestureId != null || projectLoading) return
-        val next = editOpenProject(current) { base -> base.edit(scene=editor.scene,screenFit=screenFit.name,
-            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0),stillExport=stillExport) } ?: return
+        val next = editOpenProject(current) { base -> base.edit(scene=editor.scene,
+            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0)) } ?: return
         if (next != current) { document = next; enqueueProject(next,immediate=immediate) }
         else if (immediate && projectEditorSession?.hasNewEdit(current)==true) enqueueProject(current,immediate=true)
     }
@@ -339,8 +339,7 @@ class MainActivity : ComponentActivity() {
     internal fun changeStillExport(value: StillExportRecipe) {
         if (document==null || projectLoading || exportingOrImporting() ||
             editor.activeGestureId!=null || stillExport==value) return
-        stillExport=value
-        saveEditor()
+        dispatch(EditorAction.Edit(editor.scene.copy(stillExport=value)))
     }
 
     internal fun openProject(request: ProjectOpenRequest,resumeStartupReview:Boolean=false) {
@@ -415,8 +414,6 @@ class MainActivity : ComponentActivity() {
                 motionReviewRange = review?.range
                 motionReviewRepeat = review?.repeat ?: false
                 motionReuse = null
-                screenFit = ScreenFit.valueOf(value.screenFit)
-                stillExport = value.stillExport
                 hasPhoto = value.screenMedia != null
                 photoPalette = result.palette
                 missingMedia = result.missingMedia
@@ -480,8 +477,8 @@ class MainActivity : ComponentActivity() {
         val current = document ?: return
         val includeImage = projectCreation == ProjectCreation.WITH_IMAGE
         if (includeImage && (missingMedia || current.screenMedia == null)) return
-        val live = current.copy(scene=editor.scene,screenFit=screenFit.name,
-            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0),stillExport=stillExport)
+        val live = current.copy(scene=editor.scene,
+            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0))
         val clip=projectForkRange
         val source=if (clip==null) live else
             clip.takeIf { it===motionReviewRange && motionReviewScope==MotionReviewScope.CUSTOM }
@@ -876,9 +873,9 @@ class MainActivity : ComponentActivity() {
         }
     }
     internal fun changeFit(mode: ScreenFit) {
-        screenFit = mode
-        studioViewport?.changeScreenFit(mode)
-        saveEditor()
+        if(document==null || projectLoading || exportingOrImporting() ||
+            editor.activeGestureId!=null || mode==screenFit) return
+        dispatch(EditorAction.Edit(editor.scene.copy(screenFit=mode)))
     }
     private fun clearPhoto() {
         if (exportingOrImporting() || restoringOriginal) return
@@ -997,9 +994,12 @@ class MainActivity : ComponentActivity() {
 
     private fun dispatch(action: EditorAction) {
         pauseMotion()
-        motionPreviewUs = null
         val previous = editor.scene
         editor = editor.reduce(action)
+        val edited=editor.scene
+        val framingOnly=previous!=edited &&
+            previous.copy(screenFit=edited.screenFit,stillExport=edited.stillExport)==edited
+        if(!framingOnly) motionPreviewUs=null
         if (previous.motion != editor.scene.motion) {
             motionIndex = motionIndex.coerceIn(0,(editor.scene.motion?.keyframes?.lastIndex ?: 0))
         }
@@ -1007,7 +1007,8 @@ class MainActivity : ComponentActivity() {
             motionReviewRange=null
             if (motionReviewScope==MotionReviewScope.CUSTOM) motionReviewScope=MotionReviewScope.WHOLE
         }
-        studioViewport?.showStudioScene(editor.scene)
+        studioViewport?.showStudioScene(displayScene())
+        if(previous.screenFit!=edited.screenFit) studioViewport?.changeScreenFit(edited.screenFit)
         if (editor.activeGestureId == null) saveEditor()
     }
 
@@ -1567,11 +1568,24 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         if (device.photoImportCancelled) Text(stringResource(R.string.photo_read_cancelled),
                             modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
                         if (device.photoError) Text(stringResource(R.string.photo_error))
-                        if (device.hasPhoto) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = device.fit == ScreenFit.CONTAIN, onClick = { device.changeFit(ScreenFit.CONTAIN) },
-                                label = { Text(stringResource(R.string.photo_contain)) })
-                            FilterChip(selected = device.fit == ScreenFit.COVER, onClick = { device.changeFit(ScreenFit.COVER) },
-                                label = { Text(stringResource(R.string.photo_cover)) })
+                        if (device.hasPhoto) {
+                            val enabled=!device.importing && !device.photoPickerWaiting && !device.recordingPickerWaiting &&
+                                !device.originalBusy && !output.exportBusy && state.activeGestureId==null
+                            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected=!device.fit.fills,onClick={device.changeFit(ScreenFit.CONTAIN)},enabled=enabled,
+                                    modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.photo_contain))})
+                                FilterChip(selected=device.fit.fills,onClick={device.changeFit(ScreenFit.COVER)},enabled=enabled,
+                                    modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.photo_cover))})
+                            }
+                            if(device.fit.fills) {
+                                Text(stringResource(R.string.photo_crop_alignment),style=MaterialTheme.typography.labelMedium)
+                                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    val placements=listOf(ScreenFit.COVER_START to R.string.photo_crop_start,
+                                        ScreenFit.COVER to R.string.photo_crop_center,ScreenFit.COVER_END to R.string.photo_crop_end)
+                                    for((fit,label) in placements) FilterChip(selected=device.fit==fit,onClick={device.changeFit(fit)},
+                                        enabled=enabled,modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(label))})
+                                }
+                            }
                         }
                     }
                     1 -> {

@@ -685,6 +685,115 @@ class StudioIntegrationTest {
         } finally { store.delete(id).get(15,TimeUnit.SECONDS) }
     }
 
+    @Test fun screenCropAndStillFramingUndoTogetherWithoutLosingThePausedPose() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        var project:String?=null
+        try {
+            launchProject().use { scenario ->
+                frame(scenario,0)
+                scenario.onActivity { project=checkNotNull(it.activeDocument).projectId }
+                val bitmap=Bitmap.createBitmap(160,800,Bitmap.Config.ARGB_8888)
+                val encoded=try {
+                    val canvas=android.graphics.Canvas(bitmap)
+                    val paint=android.graphics.Paint()
+                    for((index,color) in listOf(Color.RED,Color.GREEN,Color.BLUE).withIndex()) {
+                        paint.color=color
+                        canvas.drawRect(0f,index*800f/3,160f,(index+1)*800f/3,paint)
+                    }
+                    java.io.ByteArrayOutputStream().use { out ->
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG,100,out))
+                        out.toByteArray()
+                    }
+                } finally { bitmap.recycle() }
+                val photo=store.importPhotoStream { encoded.inputStream() }.get(15,TimeUnit.SECONDS)
+                var adopted=false
+                lateinit var motion:com.androidmocks.model.MotionTimeline
+                val time=733_333L
+                try {
+                    scenario.onActivity {
+                        adopted=true
+                        it.acceptImported(photo)
+                        it.appendMotionPreset(com.androidmocks.model.StudioMotionPreset.ORBIT_REVEAL)
+                        motion=checkNotNull(it.activeDocument?.scene?.motion)
+                        it.scrubMotion(time)
+                        it.changeFit(ScreenFit.COVER_START)
+                        assertEquals(motion.evaluate(time),it.studioViewport?.displayedStudioRig)
+                    }
+                } finally { if(!adopted) store.release(photo) }
+                val original=photo.media
+                val default=StillExportRecipe()
+                val recipe=StillExportRecipe(com.androidmocks.model.StillAspect.SQUARE,1080,StillFormat.PNG,true)
+                fun stillColors():Pair<Int,Int> {
+                    val deadline=SystemClock.elapsedRealtime()+15_000
+                    var ready=false
+                    do {
+                        scenario.onActivity { a ->
+                            val view=checkNotNull(a.studioViewport)
+                            ready=!view.screenPreparationPending && !view.screenPreparationFailed
+                        }
+                        if(!ready) SystemClock.sleep(20)
+                    } while(!ready && SystemClock.elapsedRealtime()<deadline)
+                    assertTrue("The latest original-screen texture must be ready",ready)
+                    val result=java.util.concurrent.atomic.AtomicReference<Pair<Int,Int>>()
+                    val done=CountDownLatch(1)
+                    scenario.onActivity { a ->
+                        val view=checkNotNull(a.studioViewport)
+                        assertTrue(view.captureStill(true,320) { size,rgba ->
+                            val row=IntArray(size.width)
+                            var red=0
+                            var blue=0
+                            for(y in 0 until size.height) {
+                                com.androidmocks.model.StillPixels.rowToStraightArgb(rgba,size,y,row)
+                                for(pixel in row) {
+                                    val r=Color.red(pixel); val g=Color.green(pixel); val b=Color.blue(pixel)
+                                    if(r>=160 && r>=g+70 && r>=b+70) red++
+                                    if(b>=160 && b>=g+70 && b>=r+70) blue++
+                                }
+                            }
+                            result.set(red to blue)
+                            done.countDown()
+                        })
+                    }
+                    assertTrue("Filament still readback",done.await(12,TimeUnit.SECONDS))
+                    return checkNotNull(result.get())
+                }
+                scenario.onActivity {
+                    it.changeStillExport(recipe)
+                    it.changeFit(ScreenFit.COVER_END)
+                    assertEquals(recipe,it.activeDocument?.stillExport)
+                    assertEquals(ScreenFit.COVER_END.name,it.activeDocument?.screenFit)
+                    assertEquals(motion.evaluate(time),it.studioViewport?.displayedStudioRig)
+                }
+                val end=stillColors()
+                scenario.onActivity {
+                    it.undo()
+                    assertEquals(ScreenFit.COVER_START.name,it.activeDocument?.screenFit)
+                    assertEquals(recipe,it.activeDocument?.stillExport)
+                    assertEquals(motion.evaluate(time),it.studioViewport?.displayedStudioRig)
+                }
+                val start=stillColors()
+                assertTrue("The chosen original edge must change exported pixels: $start vs $end",
+                    start.first>start.second+50 && end.second>end.first+50)
+                lateinit var saved:ProjectDocument
+                scenario.onActivity {
+                    it.undo()
+                    assertEquals(default,it.activeDocument?.stillExport)
+                    assertEquals(ScreenFit.COVER_START.name,it.activeDocument?.screenFit)
+                    it.redo(); it.redo()
+                    saved=checkNotNull(it.activeDocument)
+                    assertEquals(recipe,saved.stillExport)
+                    assertEquals(ScreenFit.COVER_END.name,saved.screenFit)
+                    assertEquals(original,saved.screenMedia)
+                    assertEquals(motion,saved.scene.motion)
+                    assertEquals(motion.evaluate(time),it.studioViewport?.displayedStudioRig)
+                }
+                val committed=store.load(saved.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found
+                assertEquals(saved,committed.value)
+            }
+        } finally { project?.let { store.delete(it).get(15,TimeUnit.SECONDS) } }
+    }
+
     @Test fun opticalFocusKeepsTransparentReadbackAndRetainedEngine() {
         launchProject().use { scenario ->
             val before = frame(scenario,0)

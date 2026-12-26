@@ -148,6 +148,7 @@
     <string name="still_destination_error">Could not write a complete image. Try another destination.</string>
     <string name="still_incomplete_output">Could not finish the export or confirm cleanup. Check the destination for an incomplete file.</string>
     <string name="still_gallery_publish_unconfirmed">Gallery didn’t confirm the save. Check the AndroidMocks album before retrying.</string>
+    <string name="still_files_expired_selection">The earlier Files selection expired. No image was written. Export again and choose a destination.</string>
     <string name="still_project_unavailable">Wait for the project to open before exporting.</string>
     <string name="still_missing_original">Restore, replace, or clear the missing screen image before exporting.</string>
     <string name="still_media_active">Wait for the screen image to finish preparing.</string>

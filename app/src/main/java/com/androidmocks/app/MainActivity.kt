@@ -470,12 +470,14 @@ class MainActivity : ComponentActivity() {
     private var resumed = false
     private val exportBusy: Boolean get() { exportHolder.revision; return exportHolder.session.stage != StillExportSession.Stage.IDLE }
     private val exportMessage: Int get() = exportHolder.message
-    private val savePngDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.PNG.mimeType)) { uri ->
-        onStillDocument(StillFormat.PNG,uri)
-    }
-    private val saveJpegDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.JPEG.mimeType)) { uri ->
-        onStillDocument(StillFormat.JPEG,uri)
-    }
+    private val documentPickerHandler=Handler(Looper.getMainLooper())
+    private val documentLaunchers=mutableMapOf<String,ActivityResultLauncher<String>>()
+    private val retiredDocumentPickers=linkedSetOf<String>()
+    // Keep the old slots for Android restored state; neither carries authorization.
+    @Suppress("unused")
+    private val retiredPngSlot = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.PNG.mimeType),::retiredDocumentReturned)
+    @Suppress("unused")
+    private val retiredJpegSlot = registerForActivityResult(ActivityResultContracts.CreateDocument(StillFormat.JPEG.mimeType),::retiredDocumentReturned)
     // Register after the existing picker/export contracts so their keys stay in order.
     private val originalPhotoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val request = originalPhotoRequest
@@ -536,29 +538,57 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun onStillDocument(format: StillFormat, uri: android.net.Uri?) {
-        val holder = exportHolder
-        if (holder.session.stage != StillExportSession.Stage.PICKER || holder.session.format != format) {
-            // No matching retained bytes after process death or an unrelated result.
-            if (uri != null && holder.session.stage == StillExportSession.Stage.IDLE) {
-                holder.message=R.string.still_error
+    private fun retiredDocumentReturned(uri: Uri?) {
+        if(uri!=null && !isDestroyed && exportHolder.session.stage==StillExportSession.Stage.IDLE) {
+            exportHolder.message=R.string.still_files_expired_selection
+        }
+    }
+
+    private fun forgetDocumentPicker(key:String) {
+        retiredDocumentPickers.remove(key)
+        // AndroidX drops its launch record after dispatch returns.
+        documentPickerHandler.post { documentLaunchers.remove(key)?.unregister() }
+    }
+
+    private fun registerDocumentPicker(request:StillFilesRequest): ActivityResultLauncher<String> {
+        val launcher=activityResultRegistry.register(request.key,ActivityResultContracts.CreateDocument(request.format.mimeType)) { uri ->
+            forgetDocumentPicker(request.key)
+            onStillDocument(request,uri)
+        }
+        documentLaunchers[request.key]=launcher
+        return launcher
+    }
+
+    private fun restoreDocumentPickers(prior: List<String>?) {
+        val active=exportHolder.session.filesRequest
+        for (key in StillFilesRequest.restorableKeys(prior,null)) {
+            if(key==active?.key) continue
+            retiredDocumentPickers.add(key)
+            // Parsing CreateDocument results does not depend on the MIME type.
+            documentLaunchers[key]=activityResultRegistry.register(key,ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+                forgetDocumentPicker(key)
+                retiredDocumentReturned(uri)
             }
+        }
+        // Only real in-memory configuration retention can keep an authorization.
+        active?.let(::registerDocumentPicker)
+    }
+
+    private fun onStillDocument(request: StillFilesRequest,uri: Uri?) {
+        val holder=exportHolder
+        if (isDestroyed || !holder.session.ownsDocument(request)) { retiredDocumentReturned(uri); return }
+        if (uri==null || uri.scheme!="content") {
+            holder.finish(request.generation,if(uri==null) 0 else R.string.still_error)
             return
         }
-        val token = holder.session.generation
-        val bytes = holder.session.documentBytes(format)
-        if (uri == null || bytes == null) {
-            holder.finish(token,if(uri==null) 0 else R.string.still_error)
-            if(bytes==null && uri!=null) holder.message=R.string.still_error
-        } else {
-            holder.message=R.string.still_finishing
-            holder.changed()
-            val context = applicationContext
-            val handler = exportHandler
-            holder.worker.execute {
-                val receipt=runCatching { StillPng.writeDocument(context,uri,bytes) }.getOrDefault(StillPublication.Result.FAILED)
-                handler.post { holder.finish(token,receipt.message()) }
-            }
+        val bytes=holder.session.documentBytes(request) ?: return
+        holder.message=R.string.still_finishing
+        holder.changed()
+        val context=applicationContext
+        val handler=exportHandler
+        holder.worker.execute {
+            val receipt=runCatching { StillPng.writeDocument(context,uri,bytes) }.getOrDefault(StillPublication.Result.FAILED)
+            handler.post { holder.finish(request.generation,receipt.message()) }
         }
     }
     private fun launchReadyExport() {
@@ -593,15 +623,13 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        if (!holder.session.launchPicker()) return
+        val request=holder.session.launchPicker() ?: return
         holder.changed()
-        try {
-            when(holder.session.format) {
-                StillFormat.PNG -> savePngDocument.launch(holder.session.name)
-                StillFormat.JPEG -> saveJpegDocument.launch(holder.session.name)
-            }
+        try { registerDocumentPicker(request).launch(request.name) }
+        catch (_: RuntimeException) {
+            forgetDocumentPicker(request.key)
+            holder.finish(request.generation,R.string.still_error)
         }
-        catch (_: RuntimeException) { holder.finish(holder.session.generation,R.string.still_error) }
     }
     private fun stillExportBlock(): StillExportBlock? = StillExportPreflight.block(
         projectReady=document!=null && !projectLoading,missingMedia=missingMedia,
@@ -715,6 +743,7 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         val retained = lastCustomNonConfigurationInstance as? StillExportRetainer
         if(retained!=null) { exportHolder.dispose(); exportHolder=retained }
+        restoreDocumentPickers(savedInstanceState?.getStringArrayList("studio.retiredStillFilesKeys"))
         // The persisted selection is authoritative for real projects, including a rotation during a switch.
         val restored = if(testProject) savedInstanceState?.getString("studio.projectId") ?: explicit else null
         startupRequest = restored?.let { ProjectOpenRequest.DebugFixture(it) } ?: ProjectOpenRequest.Restore
@@ -1080,6 +1109,8 @@ class MainActivity : ComponentActivity() {
         outState.putString("studio.projectId",projectId)
         outState.putStringArrayList("studio.retiredScreenshotKeys",
             ArrayList(ScreenshotPickerSession.restorableKeys(retiredPhotoPickers.toList(),photoPickTransaction.waitingKey)))
+        outState.putStringArrayList("studio.retiredStillFilesKeys",ArrayList(
+            StillFilesRequest.restorableKeys(retiredDocumentPickers.toList(),exportHolder.session.filesRequest?.key)))
         super.onSaveInstanceState(outState)
     }
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -1097,6 +1128,9 @@ class MainActivity : ComponentActivity() {
         photoPickLaunchers.values.forEach { it.unregister() }
         photoPickLaunchers.clear()
         photoPickerHandler.removeCallbacksAndMessages(null)
+        documentLaunchers.values.forEach { it.unregister() }
+        documentLaunchers.clear()
+        documentPickerHandler.removeCallbacksAndMessages(null)
         recording.dismiss()
         // Pending imports/restores still own results; let their stale callbacks dispose safely.
         photoWorker.shutdown()

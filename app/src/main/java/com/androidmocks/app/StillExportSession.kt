@@ -1,6 +1,21 @@
 package com.androidmocks.app
 
+import java.util.UUID
+
 internal enum class StillDestination { DOCUMENT, GALLERY, SHARE }
+
+/** A single Files handoff, not just a MIME type or a process-local generation. */
+internal class StillFilesRequest(val generation: Long,val format: StillFormat,val name: String) {
+    val key = PREFIX+UUID.randomUUID()
+
+    companion object {
+        private const val PREFIX="studio.still.files."
+        private val KEY=Regex("studio\\.still\\.files\\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+        /** Saved state contains only bounded registry keys, not destinations or encoded pixels. */
+        fun restorableKeys(prior: List<String>?,active: String?): List<String> =
+            (prior.orEmpty().filterNot { it==active }+listOfNotNull(active)).filter(KEY::matches).distinct().takeLast(8)
+    }
+}
 
 /** Main-thread export transitions. Native capture is tied to its viewport; encoded bytes are not. */
 internal class StillExportSession {
@@ -16,6 +31,8 @@ internal class StillExportSession {
         (stage == Stage.CAPTURING || stage == Stage.ENCODING || stage == Stage.READY)
     private var payload: ByteArray? = null
     private var share: PreparedStillShare? = null
+    var filesRequest: StillFilesRequest? = null
+        private set
     var name: String = ""
         private set
     var format: StillFormat = StillFormat.PNG
@@ -79,13 +96,17 @@ internal class StillExportSession {
         if (stage != Stage.READY || destination != StillDestination.GALLERY) return null
         return takeBytes()
     }
-    fun launchPicker(): Boolean {
-        if(stage != Stage.READY || destination != StillDestination.DOCUMENT) return false
+    fun launchPicker(): StillFilesRequest? {
+        if(stage != Stage.READY || destination != StillDestination.DOCUMENT) return null
         stage = Stage.PICKER
-        return true
+        return StillFilesRequest(generation,format,name).also { filesRequest=it }
     }
-    fun documentBytes(expectedFormat: StillFormat = StillFormat.PNG): ByteArray? {
-        if(stage != Stage.PICKER || format != expectedFormat) return null
+    fun ownsDocument(request: StillFilesRequest): Boolean =
+        stage==Stage.PICKER && filesRequest===request && request.generation==generation && request.format==format
+
+    fun documentBytes(request: StillFilesRequest): ByteArray? {
+        if (!ownsDocument(request)) return null
+        filesRequest=null
         return takeBytes()
     }
     private fun takeBytes(): ByteArray {
@@ -97,6 +118,7 @@ internal class StillExportSession {
     fun finish(token: Long): Boolean {
         if(token != generation || stage == Stage.IDLE) return false
         payload=null
+        filesRequest=null
         val abandoned = share
         share = null
         name=""

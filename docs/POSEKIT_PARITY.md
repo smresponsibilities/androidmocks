@@ -275,3 +275,15 @@ AndroidMocks album before retrying. An unconfirmed pending row is left to
 MediaStore's normal expiration; this is not an app startup journal. Files
 export keeps its independent provider handling. The Android provider test is
 built but does not constitute native device acceptance unless run.
+
+
+### Keep a Files destination bound to the still that opened it
+
+Files export ties each [CreateDocument result](https://developer.android.com/reference/androidx/activity/result/contract/ActivityResultContracts.CreateDocument)
+to one opaque ticket and its exact encoded still. Configuration changes can
+retain that in-memory request; after process death, restored results are
+discarded rather than offered to a newer export with the same format.
+AndroidMocks saves no destination URI or encoded pixels in its export state.
+An expired selection
+cannot write or remove a file, including an empty placeholder created by a
+provider; issue a fresh export. Gallery and Sharesheet behavior are unchanged.

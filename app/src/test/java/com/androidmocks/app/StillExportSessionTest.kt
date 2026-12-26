@@ -9,8 +9,11 @@ class StillExportSessionTest {
         val token=state.begin("new.png")
         assertTrue(state.captured(token)); assertFalse(state.cancelCapture())
         assertTrue(state.ready(token,byteArrayOf(1,2,3))); assertFalse(state.cancelCapture())
-        assertTrue(state.launchPicker()); assertFalse(state.launchPicker()); assertFalse(state.cancelCapture())
-        assertArrayEquals(byteArrayOf(1,2,3),state.documentBytes()); assertNull(state.documentBytes())
+        val request=checkNotNull(state.launchPicker())
+        assertNull(state.launchPicker()); assertFalse(state.cancelCapture())
+        assertArrayEquals(byteArrayOf(1,2,3),state.documentBytes(request))
+        assertNull(state.documentBytes(request))
+        assertNull(state.filesRequest)
         assertFalse(state.finish(old)); assertTrue(state.finish(token)); assertEquals(StillExportSession.Stage.IDLE,state.stage)
     }
     @Test fun jpegIdentitySurvivesRetainedPickerAndRejectsWrongFormat() {
@@ -21,13 +24,57 @@ class StillExportSessionTest {
         assertEquals(StillFormat.JPEG,state.format)
         assertTrue(state.captured(token))
         assertTrue(state.ready(token,byteArrayOf(4,5,6)))
-        assertTrue(state.launchPicker())
-        assertNull(state.documentBytes(StillFormat.PNG))
+        val request=checkNotNull(state.launchPicker())
+        assertEquals(StillFormat.JPEG,request.format)
+        assertEquals("image.jpg",request.name)
+        assertNull(state.documentBytes(StillFilesRequest(token,StillFormat.PNG,"wrong.png")))
         assertEquals(StillExportSession.Stage.PICKER,state.stage)
-        assertArrayEquals(byteArrayOf(4,5,6),state.documentBytes(StillFormat.JPEG))
+        assertSame(request,state.filesRequest)
+        assertArrayEquals(byteArrayOf(4,5,6),state.documentBytes(request))
         assertTrue(state.finish(token))
         assertEquals(StillFormat.PNG,state.format)
     }
+    @Test fun oldFilesResultCannotConsumeANewSameFormatPayload() {
+        fun picker(b: Byte): Pair<StillExportSession,StillFilesRequest> {
+            val s=StillExportSession()
+            val token=s.begin("mockup.png")
+            assertTrue(s.captured(token))
+            assertTrue(s.ready(token,byteArrayOf(b)))
+            return s to checkNotNull(s.launchPicker())
+        }
+        val (retired,olderRequest)=picker(1)
+        val (current,newRequest)=picker(2)
+        assertEquals(retired.generation,current.generation)
+        assertEquals(olderRequest.format,newRequest.format)
+        assertNotEquals(olderRequest.key,newRequest.key)
+        assertNull("Format and generation do not authorize another request",current.documentBytes(olderRequest))
+        assertEquals(StillExportSession.Stage.PICKER,current.stage)
+        assertArrayEquals(byteArrayOf(2),current.documentBytes(newRequest))
+        assertNull(current.documentBytes(newRequest))
+    }
+
+    @Test fun onlyConfigurationRetentionKeepsTheTicketAndSavedKeysContainNoPayloadOrUri() {
+        val retained=StillExportSession()
+        val output=retained.begin("mock.png")
+        assertTrue(retained.captured(output))
+        assertTrue(retained.ready(output,byteArrayOf(71,82)))
+        val ticket=checkNotNull(retained.launchPicker())
+        assertSame(ticket,retained.filesRequest)
+        val forged=StillFilesRequest(ticket.generation,ticket.format,ticket.name)
+        assertFalse(retained.ownsDocument(forged))
+        val older=List(12) { StillFilesRequest(output,StillFormat.PNG,"older.png").key }
+        val keys=StillFilesRequest.restorableKeys(listOf(ticket.key,"content://fixture/untrusted")+older,ticket.key)
+        assertEquals(8,keys.size)
+        assertEquals(ticket.key,keys.last())
+        assertTrue(keys.none { it.contains("content:") || it.contains("mock.png") })
+        val afterProcessDeath=StillExportSession()
+        assertNull(afterProcessDeath.filesRequest)
+        assertNull(afterProcessDeath.documentBytes(ticket))
+        assertSame(ticket,retained.filesRequest)
+        assertArrayEquals(byteArrayOf(71,82),retained.documentBytes(ticket))
+        assertNull(retained.filesRequest)
+    }
+
     @Test fun jpegCannotRequestTransparentCapture() {
         assertFalse(StillFormat.JPEG.allowsTransparency(true))
         assertFalse(StillFormat.JPEG.allowsTransparency(false))
@@ -45,8 +92,8 @@ class StillExportSessionTest {
         assertFalse(state.readyShare(token-1,prepared))
         assertTrue(state.readyShare(token,prepared))
         assertFalse(state.cancelCapture()) // retained on recreation
-        assertFalse(state.launchPicker())
-        assertNull(state.documentBytes(StillFormat.JPEG))
+        assertNull(state.launchPicker())
+        assertNull(state.documentBytes(StillFilesRequest(token,StillFormat.JPEG,"not-a-doc.jpg")))
         assertSame(prepared,state.takeShare())
         assertNull(state.takeShare())
         assertTrue(state.finish(token))
@@ -73,7 +120,7 @@ class StillExportSessionTest {
         val gallery=state.begin("next.png",StillFormat.PNG,StillDestination.GALLERY)
         assertTrue(state.captured(gallery))
         assertFalse(state.readyShare(gallery,ticket))
-        assertFalse(state.launchPicker())
+        assertNull(state.launchPicker())
         assertNull(state.takeShare())
         assertEquals(1,discarded)
     }
@@ -108,7 +155,7 @@ class StillExportSessionTest {
             assertFalse(state.readyShare(token,prepared))
             assertNull(state.galleryBytes())
             assertNull(state.takeShare())
-            assertFalse(state.launchPicker())
+            assertNull(state.launchPicker())
             assertTrue(state.finish(token))
         }
     }
@@ -120,7 +167,7 @@ class StillExportSessionTest {
         assertNull(state.galleryBytes())
         val bytes=byteArrayOf(7,8,9)
         assertTrue(state.ready(abandoned,bytes))
-        assertFalse(state.launchPicker())
+        assertNull(state.launchPicker())
         assertNull(state.takeShare())
         assertEquals(StillExportSession.Cancel.DISCARDED,state.cancelPreparation())
         assertNull(state.galleryBytes())
@@ -149,9 +196,9 @@ class StillExportSessionTest {
         val document=state.begin("document.png")
         assertTrue(state.captured(document))
         assertTrue(state.ready(document,byteArrayOf(1)))
-        assertTrue(state.launchPicker())
+        val files=checkNotNull(state.launchPicker())
         assertEquals(StillExportSession.Cancel.REFUSED,state.cancelPreparation())
-        assertNotNull(state.documentBytes())
+        assertNotNull(state.documentBytes(files))
         assertEquals(StillExportSession.Cancel.REFUSED,state.cancelPreparation())
         assertTrue(state.finish(document))
     }

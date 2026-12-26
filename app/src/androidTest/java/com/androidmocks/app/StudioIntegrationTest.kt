@@ -726,6 +726,8 @@ class StudioIntegrationTest {
         val targetTab=tabIds.indexOf(labelId)
         var scrolls=0
         var inspectorScrolls=0
+        var inspectorForward=true
+        var revealAttempts=0
         var lastScrollAt=0L
         val packageName=instrumentation.targetContext.packageName
         val service=requireNotNull(automation.serviceInfo)
@@ -734,7 +736,7 @@ class StudioIntegrationTest {
         automation.serviceInfo=service
         val seen=linkedSetOf<String>()
         try {
-            val deadline=SystemClock.elapsedRealtime()+8_000L
+            val deadline=SystemClock.elapsedRealtime()+(if(scrollInspector) 14_000L else 8_000L)
             while(SystemClock.elapsedRealtime()<deadline) {
                 val active=automation.rootInActiveWindow
                 val root=active?.takeIf { it.packageName?.toString()==packageName }
@@ -746,6 +748,7 @@ class StudioIntegrationTest {
                 var visited=0
                 var strip:android.view.accessibility.AccessibilityNodeInfo?=null
                 var inspector:android.view.accessibility.AccessibilityNodeInfo?=null
+                var requestedReveal=false
                 val visibleTabs=mutableSetOf<Int>()
                 while(queue.isNotEmpty() && visited++<512) {
                     val node=queue.removeFirst()
@@ -775,7 +778,11 @@ class StudioIntegrationTest {
                                 val minimum=(48*density).toInt()-1
                                 if(bounds.height()<minimum || bounds.width()<minimum) {
                                     if(seen.size<40) seen.add("$label clipped: ${bounds.width()}x${bounds.height()} px; required $minimum")
-                                    if(performClick) candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                                    if(performClick && !requestedReveal && revealAttempts<2) {
+                                        revealAttempts++
+                                        requestedReveal=candidate.performAction(
+                                            android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                                    }
                                     return@repeat
                                 }
                                 assertTrue("$label touch target: ${bounds.width()}x${bounds.height()} px",bounds.height()>=minimum && bounds.width()>=minimum)
@@ -784,7 +791,11 @@ class StudioIntegrationTest {
                                     instrumentation.waitForIdleSync()
                                     return
                                 }
-                            } else if(performClick) candidate.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                            } else if(performClick && !requestedReveal && revealAttempts<2) {
+                                revealAttempts++
+                                requestedReveal=candidate.performAction(
+                                    android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                            }
                             item=candidate.parent
                         }
                     }
@@ -812,19 +823,31 @@ class StudioIntegrationTest {
                         }
                     }
                 }
-                // Precision actions are in order in the real, vertical Motion inspector.
-                // Scroll only that identified container, never a background window or slider.
-                if (performClick && scrollInspector && inspectorScrolls<8 &&
-                    SystemClock.elapsedRealtime()-lastScrollAt>=250) {
+                // A whole accessibility page can jump over the clamped view of
+                // a 48dp control, particularly at 320dp. Search using overlapping
+                // short vertical strokes inside the named app inspector instead.
+                if(requestedReveal) {
+                    lastScrollAt=SystemClock.elapsedRealtime()
+                    instrumentation.waitForIdleSync()
+                }
+                if (performClick && scrollInspector && !requestedReveal && inspectorScrolls<14 &&
+                    SystemClock.elapsedRealtime()-lastScrollAt>=220) {
                     val node=inspector
-                    val forward=android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                    val down=android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id
-                    val action=node?.actionList?.firstOrNull { it.id==down }
-                        ?: node?.actionList?.firstOrNull { it.id==forward }
-                    if (action!=null && node?.performAction(action.id)==true) {
-                        inspectorScrolls++
-                        lastScrollAt=SystemClock.elapsedRealtime()
-                        instrumentation.waitForIdleSync()
+                    val actions=node?.actionList?.map { it.id }.orEmpty()
+                    val canForward=android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD in actions ||
+                        android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id in actions
+                    val canBackward=android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD in actions ||
+                        android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id in actions
+                    if(inspectorForward && !canForward && canBackward) inspectorForward=false
+                    if(!inspectorForward && !canBackward && canForward) inspectorForward=true
+                    if(node!=null && (if(inspectorForward) canForward else canBackward)) {
+                        val bounds=android.graphics.Rect().also(node::getBoundsInScreen)
+                        val density=instrumentation.targetContext.resources.displayMetrics.density
+                        if(shortInspectorStroke(automation,bounds,density,inspectorForward)) {
+                            inspectorScrolls++
+                            lastScrollAt=SystemClock.elapsedRealtime()
+                            instrumentation.waitForIdleSync()
+                        }
                     }
                 }
                 SystemClock.sleep(100)
@@ -833,6 +856,37 @@ class StudioIntegrationTest {
         } finally {
             service.flags=previousFlags
             automation.serviceInfo=service
+        }
+    }
+
+    private fun shortInspectorStroke(automation:android.app.UiAutomation,bounds:android.graphics.Rect,
+        density:Float,forward:Boolean):Boolean {
+        if(bounds.width()<48*density || bounds.height()<52*density) return false
+        val x=bounds.right-7*density // In the vertical inspector's side padding, not on a slider.
+        val low=bounds.top+bounds.height()*.34f
+        val high=bounds.top+bounds.height()*.72f
+        val from=if(forward) high else low
+        val to=if(forward) low else high
+        val started=SystemClock.uptimeMillis()
+        fun motion(action:Int,y:Float):Boolean {
+            val event=android.view.MotionEvent.obtain(started,SystemClock.uptimeMillis(),action,x,y,0).apply {
+                source=android.view.InputDevice.SOURCE_TOUCHSCREEN
+            }
+            return try { automation.injectInputEvent(event,true) } finally { event.recycle() }
+        }
+        if(!motion(android.view.MotionEvent.ACTION_DOWN,from)) return false
+        var ended=false
+        try {
+            for(i in 1..8) {
+                SystemClock.sleep(26)
+                if(!motion(android.view.MotionEvent.ACTION_MOVE,from+(to-from)*i/8f)) return false
+            }
+            // End at rest rather than coasting past the next viewport.
+            SystemClock.sleep(115)
+            ended=motion(android.view.MotionEvent.ACTION_UP,to)
+            return ended
+        } finally {
+            if(!ended) motion(android.view.MotionEvent.ACTION_CANCEL,to)
         }
     }
 

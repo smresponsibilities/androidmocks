@@ -1,12 +1,16 @@
 package com.androidmocks.app
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.Application
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,6 +21,7 @@ import org.junit.runner.RunWith
 import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Actual application Activity, OS video picker and accessible Compose review.
  * Runs only on the isolated API 36 guest with one disposable synthetic video.
@@ -26,7 +31,12 @@ class RecordingSystemPickerTest {
     private val instrument=InstrumentationRegistry.getInstrumentation()
     private val context=instrument.targetContext
     private val ui get()=instrument.uiAutomation
-    private val pickerPackage=Regex("com(\\.google)?\\.android\\.providers\\.media(\\.module)?")
+    private val viewPickerPackages=Regex("com(\\.google)?\\.android\\.providers\\.media(\\.module)?")
+    private val composePickerPackages=setOf("com.android.photopicker","com.google.android.photopicker")
+    // AOSP Compose MediaGrid exposes the localized video content description,
+    // not the legacy MediaProvider icon_thumbnail resource. This guest is en-US.
+    private val videoDescription=Regex("Video taken on .+ with duration [0-9:]+")
+    private fun isPicker(pkg:String)=pkg in composePickerPackages || viewPickerPackages.matches(pkg)
     private val studioPackage get()=context.packageName
 
     @Test fun heldVideoSelectionSurvivesRecreateAndOnlyReviewedFrameIsSaved() {
@@ -35,6 +45,19 @@ class RecordingSystemPickerTest {
         val store=ProjectStore.get(context)
         val resolver=context.contentResolver
         val previousFlags=ui.serviceInfo.flags
+        val application=context.applicationContext as Application
+        val creations=AtomicInteger()
+        val lifecycle=object:Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(a:Activity,state:Bundle?) {
+                if(a is MainActivity && a.intent.getStringExtra("studio_test_project")==id) creations.incrementAndGet()
+            }
+            override fun onActivityStarted(a:Activity) = Unit
+            override fun onActivityResumed(a:Activity) = Unit
+            override fun onActivityPaused(a:Activity) = Unit
+            override fun onActivityStopped(a:Activity) = Unit
+            override fun onActivitySaveInstanceState(a:Activity,state:Bundle) = Unit
+            override fun onActivityDestroyed(a:Activity) = Unit
+        }
         val row=checkNotNull(resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
             ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME,"androidmocks-picker-${UUID.randomUUID()}.mp4")
@@ -42,6 +65,7 @@ class RecordingSystemPickerTest {
                 put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/AndroidMocksTest")
                 put(MediaStore.Video.Media.IS_PENDING,1)
             }))
+        application.registerActivityLifecycleCallbacks(lifecycle)
         try {
             checkNotNull(resolver.openOutputStream(row,"wt")).use { dest ->
                 instrument.context.assets.open("recording-vfr.mp4").use { it.copyTo(dest) }
@@ -53,33 +77,28 @@ class RecordingSystemPickerTest {
             }
             val launch=Intent(context,MainActivity::class.java).putExtra("studio_test_project",id)
             ActivityScenario.launch<MainActivity>(launch).use { scenario ->
-                var before:MainActivity?=null
                 var authored:ProjectDocument?=null
                 waitFor("Studio viewport",25_000) {
                     scenario.onActivity {
                         val doc=it.activeDocument
-                        if(doc?.projectId==id && (it.studioViewport?.submittedFrameCount ?: 0L)>0L) {
-                            authored=doc
-                            before=it
-                        }
+                        if(doc?.projectId==id && (it.studioViewport?.submittedFrameCount ?: 0L)>0L) authored=doc
                     }
-                    before!=null
+                    authored!=null
                 }
                 assertNull(authored?.screenMedia)
+                assertEquals(1,creations.get())
                 scenario.onActivity { it.pickRecording() }
-                awaitSystemVideo()
-                scenario.onActivity {
-                    assertSame(before,it)
-                    it.recreate()
-                }
-                // ActivityScenario tracks the recreated Studio while Android retains
-                // the real picker. Do not use a fabricated Activity result.
-                waitFor("recreated Studio Activity",20_000) {
-                    var replaced=false
-                    scenario.onActivity { replaced=it!==before }
-                    replaced
-                }
+                val initialVideo=awaitSystemVideo()
+                val pickerOwner=checkNotNull(initialVideo.packageName?.toString())
+                Log.i("AndroidMocksPickerProbe","verifiedPickerOwner=$pickerOwner")
+                // Use Android's recreation, not ActivityScenario polling a destroyed
+                // instance or a fabricated registry result while the OS picker owns focus.
+                scenario.onActivity { it.recreate() }
+                waitFor("recreated Studio Activity",20_000) { creations.get()>=2 }
+                assertEquals(2,creations.get())
                 val selected=awaitSystemVideo()
+                assertEquals(pickerOwner,selected.packageName?.toString())
+                Log.i("AndroidMocksPickerProbe","recreatedStudio=true samePickerOwner=true")
                 assertTrue("Could not select the sole synthetic OS video",checkNotNull(clickable(selected)).performAction(
                     AccessibilityNodeInfo.ACTION_CLICK))
                 val initial=context.getString(R.string.recording_time,0.0,1,5)
@@ -107,8 +126,10 @@ class RecordingSystemPickerTest {
                     assertTrue("Confirmed stage must contain the 80ms green marker",
                         Color.green(color)>180 && Color.red(color)<100 && Color.blue(color)<100)
                 } finally { saved.recycle() }
+                Log.i("AndroidMocksPickerProbe","confirmedSyntheticFrameAt80ms=true")
             }
         } finally {
+            application.unregisterActivityLifecycleCallbacks(lifecycle)
             ui.serviceInfo=ui.serviceInfo.apply { flags=previousFlags }
             store.delete(id).get(15,TimeUnit.SECONDS)
             assertEquals(1,resolver.delete(row,null,null))
@@ -118,8 +139,16 @@ class RecordingSystemPickerTest {
     private fun awaitSystemVideo():AccessibilityNodeInfo {
         var known:AccessibilityNodeInfo?=null
         waitFor("one video from real OS photo picker",25_000) {
-            val nodes=nodes { pkg -> pickerPackage.matches(pkg) }.filter {
-                it.viewIdResourceName?.substringAfterLast('/')=="icon_thumbnail" && it.isVisibleToUser && clickable(it)!=null
+            val foreground=(ui.rootInActiveWindow?.packageName?.toString()
+                ?: ui.windows.filter { it.isActive || it.isFocused }.mapNotNull { it.root?.packageName?.toString() }
+                    .distinct().singleOrNull())?.takeIf(::isPicker) ?: return@waitFor false
+            val nodes=nodes { it==foreground }.filter { node ->
+                val isVideo=if(foreground in composePickerPackages) {
+                    videoDescription.matches(node.contentDescription?.toString().orEmpty())
+                } else {
+                    node.viewIdResourceName?.substringAfterLast('/')=="icon_thumbnail"
+                }
+                isVideo && node.packageName?.toString()==foreground && node.isVisibleToUser && clickable(node)!=null
             }
             assertTrue("Unexpected additional system picker videos; no selection made",nodes.size<=1)
             known=nodes.singleOrNull()
@@ -178,8 +207,11 @@ class RecordingSystemPickerTest {
             SystemClock.sleep(100L)
         } while(SystemClock.elapsedRealtime()<deadline)
         val foreground=ui.rootInActiveWindow?.packageName?.toString()
-        val pickerIds=nodes { pickerPackage.matches(it) }.mapNotNull { it.viewIdResourceName }
-            .distinct().take(24)
-        throw AssertionError("Timed out waiting for $stage; foreground=$foreground pickerResourceIds=$pickerIds")
+        val pickerNodes=nodes(::isPicker)
+        val pickerIds=pickerNodes.mapNotNull { it.viewIdResourceName }.distinct().take(24)
+        val videoLike=pickerNodes.count { it.contentDescription?.toString()?.startsWith("Video ")==true }
+        val clickableCount=pickerNodes.count { it.isVisibleToUser && it.isClickable }
+        throw AssertionError("Timed out waiting for $stage; foreground=$foreground pickerResourceIds=$pickerIds " +
+            "videoSemanticNodes=$videoLike visibleClickableNodes=$clickableCount")
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -21,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
@@ -56,7 +59,7 @@ internal const val STUDIO_INSPECTOR_CONTENT="studio_inspector_content"
                     // Keep all five mode switches visible at ordinary text size on 320dp
                     // phones; use a scrollable strip rather than shrinking enlarged text.
                     val compact=maxWidth in 300.dp..399.dp && fontScale<=1.1f
-                    val strip=Modifier.fillMaxWidth().heightIn(min=56.dp)
+                    val strip=Modifier.fillMaxWidth().heightIn(min=56.dp).selectableGroup()
                         .semantics { testTagsAsResourceId=true }.testTag(STUDIO_INSPECTOR_TAB_STRIP)
                     Row(if (compact) strip else strip.horizontalScroll(rememberScrollState()),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -66,7 +69,7 @@ internal const val STUDIO_INSPECTOR_CONTENT="studio_inspector_content"
                                 val selected=tab==index
                                 Surface(selected=selected,onClick={changeTab(index)},
                                     modifier=Modifier.weight(1f).heightIn(min=48.dp)
-                                        .semantics { contentDescription=name },
+                                        .semantics { contentDescription=name; role=Role.Tab },
                                     shape=RoundedCornerShape(10.dp),
                                     color=if (selected) MaterialTheme.colorScheme.secondaryContainer else StudioDock,
                                     contentColor=if (selected) MaterialTheme.colorScheme.onSecondaryContainer
@@ -77,7 +80,7 @@ internal const val STUDIO_INSPECTOR_CONTENT="studio_inspector_content"
                                     }
                                 }
                             } else FilterChip(selected=tab==index,onClick={changeTab(index)},
-                                modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=name },
+                                modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=name; role=Role.Tab },
                                 label={Text(name,maxLines=1)})
                         }
                     }

@@ -100,7 +100,15 @@ python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion.
   | tee "$out/studio-motion-native/decoded-report.json" || failed=1
 python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion-gallery.mp4" \
   | tee "$out/studio-motion-native/gallery-decoded-report.json" || failed=1
-run_suite system-recording-picker || failed=1
+if ! run_suite system-recording-picker; then
+  failed=1
+  # Optional diagnosis, never a replacement for the exact native receipts.
+  compact_failure="$out/compact-still-failure.png"
+  if ! adb_cmd exec-out run-as com.androidmocks.app cat cache/compact-still-failure.png > "$compact_failure" 2>/dev/null ||
+     ! /usr/bin/python3 -c 'import sys; from PIL import Image; Image.open(sys.argv[1]).verify()' "$compact_failure" 2>/dev/null; then
+    rm -f "$compact_failure"
+  fi
+fi
 # Archive the test-owned receipt before switching to the Files suite. A bounded
 # logcat tail can lose an already-proven picker marker during unrelated activity.
 picker_receipt="$out/system-recording-picker-milestones.txt"

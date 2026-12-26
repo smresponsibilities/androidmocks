@@ -6,8 +6,10 @@ import android.app.Application
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -53,7 +55,8 @@ class RecordingSystemPickerTest {
         val evidence=File(context.cacheDir,"recording-picker-receipt.txt")
         val exportEvidence=File(context.cacheDir,"compact-still-export-receipt.txt")
         val pngEvidence=File(context.cacheDir,"compact-still-gallery.png")
-        listOf(evidence,exportEvidence,pngEvidence).forEach { if(it.exists()) check(it.delete()) }
+        val failureEvidence=File(context.cacheDir,"compact-still-failure.png")
+        listOf(evidence,exportEvidence,pngEvidence,failureEvidence).forEach { if(it.exists()) check(it.delete()) }
         val id="test-video-picker-"+UUID.randomUUID()
         val store=ProjectStore.get(context)
         val resolver=context.contentResolver
@@ -62,6 +65,7 @@ class RecordingSystemPickerTest {
         val creations=AtomicInteger()
         val steps=LinkedHashMap<String,Long>()
         var exportJourney:String?=null
+        var originalFixtureRemoved=false
         val lifecycle=object:Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(a:Activity,state:Bundle?) {
                 if(a is MainActivity && a.intent.getStringExtra("studio_test_project")==id) creations.incrementAndGet()
@@ -150,20 +154,34 @@ class RecordingSystemPickerTest {
                         Color.green(color)>180 && Color.red(color)<100 && Color.blue(color)<100)
                 } finally { saved.recycle() }
                 Log.i("AndroidMocksPickerProbe","confirmedSyntheticFrameAt80ms=true")
-                exportJourney=verifyCompactMotionStill(scenario,store,persisted,pngEvidence)
+                // Close the independently proven import receipt before testing the next
+                // UI. Removing the provider fixture also proves the committed project
+                // screen can stand on its private pixels for the following export.
+                assertEquals(1,resolver.delete(row,null,null))
+                originalFixtureRemoved=true
+                assertEquals(4,steps.size)
+                evidence.writeText("realPickerOwnerVerified=true\nrecreatedStudio=true\nconfirmedSyntheticFrameAt80ms=true\n" +
+                    "accessibleEntryWithoutScroll=true\nuserActions=4\n" +
+                    steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" })
+                try {
+                    exportJourney=verifyCompactMotionStill(scenario,store,persisted,pngEvidence)
+                } catch(failure:Throwable) {
+                    // Record only the active synthetic Studio on the disposable guest.
+                    if(ui.rootInActiveWindow?.packageName?.toString()==studioPackage) runCatching {
+                        ui.takeScreenshot()?.let { frame ->
+                            try { failureEvidence.outputStream().use { frame.compress(Bitmap.CompressFormat.PNG,100,it) } }
+                            finally { frame.recycle() }
+                        }
+                    }
+                    throw failure
+                }
             }
         } finally {
             application.unregisterActivityLifecycleCallbacks(lifecycle)
             ui.serviceInfo=ui.serviceInfo.apply { flags=previousFlags }
             store.delete(id).get(15,TimeUnit.SECONDS)
-            assertEquals(1,resolver.delete(row,null,null))
+            if(!originalFixtureRemoved) assertEquals(1,resolver.delete(row,null,null))
         }
-        // This receipt is produced only after the restored project, the
-        // exact persisted 80 ms frame, and synthetic fixture cleanup all pass.
-        assertEquals(4,steps.size)
-        evidence.writeText("realPickerOwnerVerified=true\nrecreatedStudio=true\nconfirmedSyntheticFrameAt80ms=true\n" +
-            "accessibleEntryWithoutScroll=true\nuserActions=4\n" +
-            steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" })
         exportEvidence.writeText(checkNotNull(exportJourney))
     }
 
@@ -173,8 +191,12 @@ class RecordingSystemPickerTest {
     private fun verifyCompactMotionStill(scenario:ActivityScenario<MainActivity>,store:ProjectStore,
         imported:ProjectDocument,pngEvidence:File):String {
         val steps=LinkedHashMap<String,Long>()
-        val motionAt=pressStudio(R.string.studio_motion)
-        val authorAt=pressStudio(R.string.motion_orbit)
+        val motionAt=pressStudio(R.string.studio_motion,require48dp=true)
+        val tabLabel=context.getString(R.string.studio_motion)
+        awaitStudio("selected foreground Motion tab",foregroundOnly=true) { node ->
+            labelMatches(node,tabLabel) && clickable(node)?.let { it.isSelected || it.isChecked } == true
+        }
+        val authorAt=pressStudio(R.string.motion_orbit,require48dp=true)
         steps["motionTabToOrbitMs"]=authorAt-motionAt
         lateinit var authored:ProjectDocument
         scenario.onActivity { authored=checkNotNull(it.activeDocument) }
@@ -184,7 +206,7 @@ class RecordingSystemPickerTest {
         assertEquals(imported.screenMedia,authored.screenMedia)
         assertEquals(StillExportRecipe(),authored.stillExport)
         val initial=referenceMask(scenario,authored.stillExport.longEdge)
-        val endAt=pressStudio(R.string.motion_end_frame)
+        val endAt=pressStudio(R.string.motion_end_frame,require48dp=true)
         val position=MotionSeconds.format(timeline.durationUs)
         val timelineText=context.getString(R.string.motion_time,position,position)
         awaitStudio { it.isVisibleToUser && it.text?.toString()==timelineText }
@@ -195,10 +217,10 @@ class RecordingSystemPickerTest {
         assertTrue("Selected scene must contain its green recording frame",selected.mask.count { it==2 }>=12)
 
         val before=ownedGalleryPngs()
-        val sheetAt=pressStudio(R.string.studio_export)
+        val sheetAt=pressStudio(R.string.studio_export,require48dp=true)
         val sheetPosition=context.getString(R.string.motion_export_frame,position)
         awaitStudio { it.isVisibleToUser && it.text?.toString()==sheetPosition }
-        val publishAt=pressStudio(R.string.still_gallery)
+        val publishAt=pressStudio(R.string.still_gallery,require48dp=true)
         steps["exportToGalleryActionMs"]=publishAt-sheetAt
         val savedMessage=context.getString(R.string.still_saved)
         var output:Uri?=null
@@ -314,32 +336,57 @@ class RecordingSystemPickerTest {
         return checkNotNull(known)
     }
 
-    private fun pressStudio(id:Int):Long {
+    private fun labelMatches(node:AccessibilityNodeInfo,label:String):Boolean =
+        node.text?.toString()==label || node.contentDescription?.toString()==label
+
+    private fun pressStudio(id:Int,require48dp:Boolean=false):Long {
         val label=context.getString(id)
-        val found=awaitStudio {
-            (it.text?.toString()==label || it.contentDescription?.toString()==label) && clickable(it)!=null
+        // A recording dialog and its editor share the same package. Never
+        // send a click to a matching background node while the dialog closes.
+        val found=awaitStudio("foreground Studio action '$label'",foregroundOnly=true) {
+            labelMatches(it,label) && clickable(it)?.let { candidate ->
+                if(!require48dp) true else {
+                    val bounds=Rect().also(candidate::getBoundsInScreen)
+                    val minimum=kotlin.math.round(48*context.resources.displayMetrics.density).toInt()
+                    bounds.width()>=minimum && bounds.height()>=minimum
+                }
+            } == true
         }
+        val target=checkNotNull(clickable(found))
+        assertEquals(studioPackage,target.packageName?.toString())
+        assertTrue("Could not verify real foreground window for $label",
+            foregroundStudioRoots().any { it.windowId==target.windowId })
         val activatedAt=SystemClock.elapsedRealtime()
-        assertTrue("Could not activate Studio control: $label",checkNotNull(clickable(found)).performAction(
-            AccessibilityNodeInfo.ACTION_CLICK))
+        assertTrue("Could not activate Studio control: $label",target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         return activatedAt
     }
 
-    private fun awaitStudio(predicate:(AccessibilityNodeInfo)->Boolean):AccessibilityNodeInfo {
+    private fun awaitStudio(description:String="Studio recording review control",foregroundOnly:Boolean=false,
+        predicate:(AccessibilityNodeInfo)->Boolean):AccessibilityNodeInfo {
         var match:AccessibilityNodeInfo?=null
-        waitFor("Studio recording review control",22_000) {
-            match=nodes { it==studioPackage }.firstOrNull(predicate)
+        waitFor(description,22_000) {
+            val current=if(foregroundOnly) nodesIn(foregroundStudioRoots()) else nodes { it==studioPackage }
+            match=current.firstOrNull(predicate)
             match!=null
         }
         return checkNotNull(match)
     }
 
-    private fun nodes(packageAllowed:(String)->Boolean):List<AccessibilityNodeInfo> {
+    private fun foregroundStudioRoots():List<AccessibilityNodeInfo> {
+        val active=ui.rootInActiveWindow
+        if(active!=null) return listOf(active).filter { it.packageName?.toString()==studioPackage }
+        return ui.windows.filter { it.isActive || it.isFocused }.mapNotNull { it.root }.filter {
+            it.packageName?.toString()==studioPackage
+        }.distinctBy { it.windowId }.takeIf { it.size==1 }.orEmpty()
+    }
+
+    private fun nodes(packageAllowed:(String)->Boolean):List<AccessibilityNodeInfo> =
+        nodesIn((listOfNotNull(ui.rootInActiveWindow)+ui.windows.mapNotNull { it.root })
+            .filter { packageAllowed(it.packageName?.toString().orEmpty()) })
+
+    private fun nodesIn(roots:List<AccessibilityNodeInfo>):List<AccessibilityNodeInfo> {
         val pending=ArrayDeque<AccessibilityNodeInfo>()
-        // Window ids deduplicate the active window and the windows list on API 36.
-        (listOfNotNull(ui.rootInActiveWindow)+ui.windows.mapNotNull { it.root })
-            .filter { packageAllowed(it.packageName?.toString().orEmpty()) }.distinctBy { it.windowId }
-            .forEach(pending::add)
+        roots.distinctBy { it.windowId }.forEach(pending::add)
         val result=ArrayList<AccessibilityNodeInfo>()
         while(pending.isNotEmpty() && result.size<600) {
             val node=pending.removeFirst()

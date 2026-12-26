@@ -25,7 +25,10 @@ receipt times opening, recreation, first review and durable save separately,
 and accepts only the persisted green frame at 80 ms. User-action count does not
 include recreation or project launch. Then tap **Motion → Orbit reveal → End
 pose → Export → Save to Gallery** without scrolling or opening image settings.
-The test waits for an app-owned visible PNG and compares its sampled mask to
+Clicks must land on a foreground Studio control with at least a 48 dp visible
+target; Motion must be reported selected. The import receipt is recorded before
+this second phase, after removing the test-only recording so export uses only
+the committed local still. The test waits for a visible app-owned PNG and compares its sampled mask to
 the exact native playhead and to a different initial pose. It times the visible
 controls and durable save separately from renderer reference captures.
 A different, test-only Gallery route measures camera-motion MP4 encoding and

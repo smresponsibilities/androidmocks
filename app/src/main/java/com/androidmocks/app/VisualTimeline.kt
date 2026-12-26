@@ -61,24 +61,20 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         timeline?.let { review.scope.window(it,index,review.custom) }
     }
     val scopedRange = reviewWindow.takeUnless { review.scope==MotionReviewScope.WHOLE }
-    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        Button(onClick=toggle,enabled=enabled && (playing || reviewWindow!=null),modifier=Modifier.heightIn(min=48.dp)) {
-            Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
+    if (timeline==null) {
+        // Start at the first visible row. An empty timeline has nothing to
+        // play, scrub, or return from; do not render disabled transport above it.
+        MotionStarters(preset,enabled && organizeReady,fullWidth=true)
+        TextButton(onClick=add,enabled=enabled && organizeReady,modifier=Modifier.heightIn(min=48.dp)) {
+            Text(stringResource(R.string.motion_add))
         }
-        TextButton(onClick=exit,enabled=enabled && time!=null,modifier=Modifier.heightIn(min=48.dp)) {
-            Text(stringResource(R.string.motion_edit))
-        }
-        TextButton(onClick=add,enabled=enabled && time==null && keys.size<MotionTimeline.MAX_KEYFRAMES,
-            modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_add)) }
-    }
-    if(timeline==null) MotionStarters(preset,enabled && organizeReady)
-    if (timeline!=null) {
-        Text(stringResource(R.string.motion_time,MotionSeconds.format(time ?: 0L),MotionSeconds.format(duration)))
+    } else {
         val cursor = time ?: 0L
         val seek = enabled && !playing && duration>0
+        // At the top of the authored editor, before anything that can wrap a
+        // whole row at enlarged text, keep the exact review controls reachable.
+        Text(stringResource(R.string.motion_time,MotionSeconds.format(cursor),MotionSeconds.format(duration)))
         if (duration>0) {
-            // Precision stepping must be discoverable on a narrow dock. Keep the
-            // common actions before review settings and let large text wrap.
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick={scrub(duration)},enabled=seek && cursor<duration,
                     modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_end_frame)) }
@@ -87,15 +83,24 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                     Text(stringResource(R.string.motion_next_frame))
                 }
             }
-            if (time!=null) {
-                FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor),
-                        modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_insert_at_playhead)) }
-                    OutlinedButton(onClick={takePreviewCamera(timeline,time)},enabled=seek && organizeReady,
-                        modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_take_camera)) }
-                }
-                Text(stringResource(R.string.motion_take_camera_note),style=MaterialTheme.typography.bodySmall)
+        }
+        FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            Button(onClick=toggle,enabled=enabled && (playing || reviewWindow!=null),modifier=Modifier.heightIn(min=48.dp)) {
+                Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
             }
+            if (time!=null) TextButton(onClick=exit,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
+                Text(stringResource(R.string.motion_edit))
+            } else TextButton(onClick=add,enabled=enabled && keys.size<MotionTimeline.MAX_KEYFRAMES,
+                modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_add)) }
+        }
+        if (duration>0 && time!=null) {
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor),
+                    modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_insert_at_playhead)) }
+                OutlinedButton(onClick={takePreviewCamera(timeline,time)},enabled=seek && organizeReady,
+                    modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_take_camera)) }
+            }
+            Text(stringResource(R.string.motion_take_camera_note),style=MaterialTheme.typography.bodySmall)
         }
         val native=LocalView.current
         TimelineTrack(timeline,cursor,index,enabled,select,move,scopedRange)
@@ -173,12 +178,17 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     Text(stringResource(R.string.motion_help),style=MaterialTheme.typography.bodySmall)
 }
 
-@Composable private fun MotionStarters(preset:(StudioMotionPreset)->Unit,enabled:Boolean) {
-    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+@Composable private fun MotionStarters(preset:(StudioMotionPreset)->Unit,enabled:Boolean,fullWidth:Boolean=false) {
+    val controls: @Composable (Modifier)->Unit = { button ->
         OutlinedButton(onClick={preset(StudioMotionPreset.ORBIT_REVEAL)},enabled=enabled,
-            modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_orbit)) }
+            modifier=button) { Text(stringResource(R.string.motion_orbit)) }
         OutlinedButton(onClick={preset(StudioMotionPreset.PUSH_IN)},enabled=enabled,
-            modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_push)) }
+            modifier=button) { Text(stringResource(R.string.motion_push)) }
+    }
+    if (fullWidth) Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        controls(Modifier.fillMaxWidth().heightIn(min=48.dp))
+    } else FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        controls(Modifier.heightIn(min=48.dp))
     }
 }
 

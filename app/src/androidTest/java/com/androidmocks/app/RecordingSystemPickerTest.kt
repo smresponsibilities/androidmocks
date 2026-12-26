@@ -236,7 +236,9 @@ class RecordingSystemPickerTest {
         val sheetAt=tapCompactControl(R.string.studio_export,StudioActionId.EXPORT)
         val sheetPosition=context.getString(R.string.motion_export_frame,position)
         VerifiedStudioTouch(ui,context).awaitVisibleLabel(StudioActionId.EXPORT_PLAYHEAD,sheetPosition)
-        val publishAt=tapCompactControl(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
+        val exportControls=VerifiedStudioTouch(ui,context)
+        val saveTap=exportControls.tapInWindow(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
+        val publishAt=saveTap.atMs
         steps["exportToGalleryActionMs"]=publishAt-sheetAt
         val savedMessage=context.getString(R.string.still_saved)
         var output:Uri?=null
@@ -267,14 +269,15 @@ class RecordingSystemPickerTest {
 
             // A sixth, optional action reviews the provider bytes in Studio.
             // The original five-action save is timed independently.
-            val reviewAt=tapCompactControl(R.string.still_gallery_review,StudioActionId.REVIEW_GALLERY)
+            val reviewTap=exportControls.tapInWindow(
+                R.string.still_gallery_review,StudioActionId.REVIEW_GALLERY,saveTap.windowId)
             val exactDimensions=context.getString(R.string.still_gallery_review_size,actual.size.width,actual.size.height)
             val description=context.getString(R.string.still_gallery_review_preview)
-            VerifiedStudioTouch(ui,context).awaitVisibleLabel(StudioActionId.REVIEW_IMAGE,description)
-            VerifiedStudioTouch(ui,context).awaitVisibleLabel(StudioActionId.REVIEW_DIMENSIONS,exactDimensions)
-            steps["reviewToVerifiedPreviewMs"]=SystemClock.elapsedRealtime()-reviewAt
-            steps["shareToChooserRequestMs"]=shareReviewedGalleryStill(item,pngEvidence.readBytes())
-            tapCompactControl(R.string.still_gallery_review_close,StudioActionId.CLOSE_REVIEW)
+            exportControls.awaitVisibleLabel(StudioActionId.REVIEW_IMAGE,description,reviewTap.windowId)
+            exportControls.awaitVisibleLabel(StudioActionId.REVIEW_DIMENSIONS,exactDimensions,reviewTap.windowId)
+            steps["reviewToVerifiedPreviewMs"]=SystemClock.elapsedRealtime()-reviewTap.atMs
+            steps["shareToChooserRequestMs"]=shareReviewedGalleryStill(item,pngEvidence.readBytes(),reviewTap.windowId)
+            exportControls.tapInWindow(R.string.still_gallery_review_close,StudioActionId.CLOSE_REVIEW,reviewTap.windowId)
             assertEquals(setOf(item),ownedGalleryPngs()-before)
             assertArrayEquals(pngEvidence.readBytes(),checkNotNull(context.contentResolver.openInputStream(item)).use { it.readBytes() })
             scenario.onActivity { assertEquals(authored,it.activeDocument) }
@@ -290,12 +293,12 @@ class RecordingSystemPickerTest {
             "compactInput=foreground-tagged-touch\ncompactMinimumTargetDp=48\n" +
             "compactUiState=foreground-tagged-fresh\n" +
             "exactGalleryShareUserActions=1\nexactGalleryShare=read-only-private-copy\n" +
-            "galleryShareRecipientStarted=false\n" +
+            "galleryShareRecipientStarted=false\ngalleryReviewKeepsExportWindow=true\n" +
             steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" }
     }
 
     @Suppress("DEPRECATION")
-    private fun shareReviewedGalleryStill(galleryItem:Uri,bytes:ByteArray):Long {
+    private fun shareReviewedGalleryStill(galleryItem:Uri,bytes:ByteArray,windowId:Int):Long {
         val invoked=CountDownLatch(1)
         val outgoing=AtomicReference<Intent>()
         val monitor=object:Instrumentation.ActivityMonitor() {
@@ -311,9 +314,10 @@ class RecordingSystemPickerTest {
         var staged:File?=null
         instrument.addMonitor(monitor)
         try {
-            val tapped=tapCompactControl(R.string.still_gallery_share,StudioActionId.SHARE_REVIEW)
+            val tapped=VerifiedStudioTouch(ui,context).tapInWindow(
+                R.string.still_gallery_share,StudioActionId.SHARE_REVIEW,windowId)
             assertTrue("One real Share touch must request the Android chooser",invoked.await(10,TimeUnit.SECONDS))
-            val elapsed=SystemClock.elapsedRealtime()-tapped
+            val elapsed=SystemClock.elapsedRealtime()-tapped.atMs
             instrument.waitForIdleSync()
             assertEquals(1,monitor.hits)
             val chooser=checkNotNull(outgoing.get())

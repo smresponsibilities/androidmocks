@@ -940,10 +940,11 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(review.state) {
                 if(review.state is GalleryStillReview.State.ShareReady) dispatchGalleryShare()
             }
-            if(hasOpenProject && !projectLoading && exportHolder.galleryCheckFor(document?.projectId)!=null)
-                review.state?.let { GalleryStillReviewDialog(it,exportMessage==R.string.still_gallery_publish_unconfirmed,
-                    review.canShare && exportHolder.galleryShareFor(document?.projectId)!=null,
-                    review::dismiss,::requestGalleryShare) }
+            val galleryPanel=review.state?.takeIf {
+                hasOpenProject && !projectLoading && exportHolder.galleryCheckFor(document?.projectId)!=null
+            }?.let { GalleryReviewPanel(it,exportMessage==R.string.still_gallery_publish_unconfirmed,
+                review.canShare && exportHolder.galleryShareFor(document?.projectId)!=null,
+                review::dismiss,::requestGalleryShare,{review.revokeShare(galleryShareOwner)}) }
             if (!hasOpenProject) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
@@ -970,7 +971,8 @@ class MainActivity : ComponentActivity() {
                     ::pauseMotion,::chooseSavedMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.canCancelExport,exportHolder::cancelExport,exportHolder::cancelPreparation,::changeStillExport,::exportStill,
-                    if(exportHolder.galleryCheckFor(document?.projectId)!=null && !projectLoading) ::reviewSavedGallery else null),
+                    if(exportHolder.galleryCheckFor(document?.projectId)!=null && !projectLoading) ::reviewSavedGallery else null,
+                    galleryPanel),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
 
@@ -1495,7 +1497,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
     val block:StillExportBlock?,val surface:StudioSurfaceSize?,val canCancel:Boolean,val cancelExport:()->Unit,val cancelPreparation:()->Unit,
     val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit,
-    val reviewGallery:(()->Unit)?)
+    val reviewGallery:(()->Unit)?,val galleryPanel:GalleryReviewPanel?)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
@@ -1668,14 +1670,17 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         state.activeGestureId==null,motion.review,motion.reuseMotion)
             }
     }
-    if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,output.block,
+    if(showExport || output.galleryPanel!=null) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,output.block,
         StillExportPreflight.dimensions(aspect,longEdge,output.surface),motion.motionTime,state.scene.focus,output.exportMessage,
-        output.canCancel,output.cancelExport,
-        output.reviewGallery?.let { open -> { showExport=false; open() } },
+        output.canCancel,output.cancelExport,output.reviewGallery,output.galleryPanel,
         {output.changeRecipe(recipe.copy(aspect=it))},{output.changeRecipe(recipe.copy(longEdge=it))},
         {output.changeRecipe(recipe.copy(transparent=format.allowsTransparency(it)))},
         {output.changeRecipe(recipe.chooseFormat(it))},
-        {output.cancelPreparation(); showExport=false},
+        {
+            if(output.galleryPanel!=null) output.galleryPanel.dismiss()
+            else output.cancelPreparation()
+            showExport=false
+        },
         {showExport=false; tab.intValue=0},
         {destination -> output.exportStill(transparent,destination,aspect,longEdge,format)})
 }

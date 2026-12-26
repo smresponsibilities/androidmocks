@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -154,9 +156,12 @@ internal class GalleryStillReview {
     }
 }
 
+internal data class GalleryReviewPanel(val state:GalleryStillReview.State,val checking:Boolean,
+    val canShare:Boolean,val dismiss:()->Unit,val share:()->Unit,val revokeShare:()->Unit)
+
 @Composable
-internal fun GalleryStillReviewDialog(state:GalleryStillReview.State,checking:Boolean,canShare:Boolean,
-    dismiss:()->Unit,share:()->Unit) {
+internal fun GalleryStillReviewContent(panel:GalleryReviewPanel,dismiss:()->Unit) {
+    val state=panel.state
     val shown=when(state) {
         is GalleryStillReview.State.Ready -> state
         is GalleryStillReview.State.PreparingShare -> state.current
@@ -172,29 +177,26 @@ internal fun GalleryStillReviewDialog(state:GalleryStillReview.State,checking:Bo
         is GalleryStillReview.State.ShareFailed -> R.string.still_share_error
         is GalleryStillReview.State.Ready -> 0
     }
-    val close:@Composable ()->Unit = {
-        TextButton(onClick=dismiss,modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_REVIEW)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
+        verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(if(panel.checking) R.string.still_gallery_check else R.string.still_gallery_review_title),
+            style=MaterialTheme.typography.headlineSmall)
+        if(status!=0) Text(stringResource(status),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+        if(shown!=null) {
+            Text(shown.name)
+            Text(stringResource(R.string.still_gallery_review_size,shown.preview.size.width,shown.preview.size.height),
+                modifier=Modifier.studioActionId(StudioActionId.REVIEW_DIMENSIONS))
+            val image=remember(shown.preview.bitmap) { shown.preview.bitmap.asImageBitmap() }
+            Image(image,stringResource(R.string.still_gallery_review_preview),
+                Modifier.fillMaxWidth().heightIn(max=220.dp).studioActionId(StudioActionId.REVIEW_IMAGE))
+            if(!panel.checking) Button(onClick=panel.share,enabled=panel.canShare,
+                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).studioActionId(StudioActionId.SHARE_REVIEW)) {
+                Text(stringResource(R.string.still_gallery_share))
+            }
+        }
+        OutlinedButton(onClick=dismiss,
+            modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_REVIEW)) {
             Text(stringResource(R.string.still_gallery_review_close))
         }
     }
-    AlertDialog(onDismissRequest=dismiss,
-        title={ Text(stringResource(if(checking) R.string.still_gallery_check else R.string.still_gallery_review_title)) },
-        text={ Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            if(status!=0) Text(stringResource(status),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
-            if(shown!=null) {
-                Text(shown.name)
-                Text(stringResource(R.string.still_gallery_review_size,shown.preview.size.width,shown.preview.size.height),
-                    modifier=Modifier.studioActionId(StudioActionId.REVIEW_DIMENSIONS))
-                val image=remember(shown.preview.bitmap) { shown.preview.bitmap.asImageBitmap() }
-                Image(image,stringResource(R.string.still_gallery_review_preview),
-                    Modifier.fillMaxWidth().heightIn(max=260.dp).studioActionId(StudioActionId.REVIEW_IMAGE))
-            }
-        } },
-        dismissButton=if(shown!=null && !checking) close else null,
-        confirmButton={
-            if(shown!=null && !checking) TextButton(onClick=share,enabled=canShare,
-                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.SHARE_REVIEW)) {
-                Text(stringResource(R.string.still_gallery_share))
-            } else close()
-        })
 }

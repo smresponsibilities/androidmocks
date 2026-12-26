@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,16 +31,30 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ExportSheet(aspect:StillAspect,longEdge:Int,transparent:Boolean,format:StillFormat,busy:Boolean,block:StillExportBlock?,dimensions:StillSize?,
     motionTime:Long?,focus:StudioFocus,message:Int,canCancel:Boolean,cancelPreparation:()->Unit,
-    reviewGallery:(()->Unit)?,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
+    reviewGallery:(()->Unit)?,galleryPanel:GalleryReviewPanel?,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
     chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,showDevice:()->Unit,save:(StillDestination)->Unit) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var confirmAnotherGalleryImage by remember { mutableStateOf(false) }
     val uncertainGallery=reviewGallery!=null && message==R.string.still_gallery_publish_unconfirmed
     val optionsEnabled = !busy && block!=StillExportBlock.PROJECT_UNAVAILABLE &&
         block!=StillExportBlock.MEDIA_ACTIVE && block!=StillExportBlock.CAMERA_ACTIVE
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=StudioDock,
-        sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
+    val activeReview=rememberUpdatedState(galleryPanel)
+    // Keep the state factory's callback identity unchanged across the content
+    // swap. Back or swipe can animate before onDismissRequest, so revoke at
+    // the start of dismissal rather than when the window finally disappears.
+    val confirmSheetChange=remember {
+        { next:SheetValue ->
+            if(next==SheetValue.Hidden) activeReview.value?.revokeShare?.invoke()
+            true
+        }
+    }
+    val sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true,confirmValueChange=confirmSheetChange)
+    ModalBottomSheet(onDismissRequest=dismiss,containerColor=StudioDock,sheetState=sheetState) {
+        // Keep the same Android window while replacing export controls with
+        // review. A retired window must not receive the one-shot Share touch.
+        if(galleryPanel!=null) GalleryStillReviewContent(
+            galleryPanel.copy(canShare=galleryPanel.canShare && sheetState.targetValue!=SheetValue.Hidden),dismiss)
+        else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
             verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.still_export_title),style=MaterialTheme.typography.headlineSmall)
             if (message!=0 && (busy || message!=block?.label))
@@ -112,7 +127,7 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             }
         }
     }
-    if(uncertainGallery && confirmAnotherGalleryImage) {
+    if(galleryPanel==null && uncertainGallery && confirmAnotherGalleryImage) {
         AlertDialog(onDismissRequest={confirmAnotherGalleryImage=false},
             title={Text(stringResource(R.string.still_gallery_another))},
             text={Text(stringResource(R.string.still_gallery_another_note))},

@@ -64,7 +64,21 @@ internal class MotionGalleryDestination private constructor(
                 beforePendingDelete(uri)
                 // The advisory state can change before the provider mutates it.
                 // Never fall back to an unfiltered delete if the predicate fails.
-                val deleted=resolver.delete(uri,PENDING_ITEM,arrayOf("1",displayName))
+                val deleted=try {
+                    resolver.delete(uri,PENDING_ITEM,arrayOf("1",displayName))
+                } catch(denied:SecurityException) {
+                    // Some MediaProvider builds report a predicate mismatch as
+                    // denial rather than zero updated rows. Recheck the exact
+                    // identity read-only; never retry the destructive operation.
+                    val remaining=try { pendingState() } catch (unverified:Exception) {
+                        throw IOException("Could not confirm pending video removal",denied).apply {
+                            addSuppressed(unverified)
+                        }
+                    }
+                    val message=if(remaining==0) "Refusing to remove a visible video"
+                        else "Could not confirm pending video removal"
+                    throw IOException(message,denied)
+                }
                 val remaining=pendingState()
                 if(remaining==0) throw IOException("Refusing to remove a visible video")
                 if(deleted !in 0..1 || remaining!=null) throw IOException("Could not confirm pending video removal")

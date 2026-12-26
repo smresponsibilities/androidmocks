@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 internal class VerifiedStudioTouch(private val ui:UiAutomation,private val context:Context) {
     private val studioPackage get()=context.packageName
     private data class CompactTapTarget(val windowId:Int,val bounds:Rect)
+    data class TouchReceipt(val atMs:Long,val windowId:Int)
 
     /** A real screen touch in the exact labelled Android action, not a click
      * on a stale virtual node or coordinates inferred from the screenshot.
@@ -86,7 +87,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
      * The foreground canvas can visibly change before Android's cached virtual
      * descendants update. An internal renderer getter is not a display assertion.
      */
-    fun awaitVisibleLabel(tag:String,label:String) {
+    fun awaitVisibleLabel(tag:String,label:String,windowId:Int?=null) {
         var last="no foreground Studio window"
         var lastClear=Long.MIN_VALUE
         val deadline=SystemClock.elapsedRealtime()+22_000L
@@ -97,7 +98,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
                 lastClear=now
             }
             val owner=foregroundStudioRoots().singleOrNull()
-            if(owner!=null) {
+            if(owner!=null && (windowId==null || owner.windowId==windowId)) {
                 val nodes=nodesIn(listOf(owner)).filter { it.viewIdResourceName?.substringAfterLast('/')==tag }
                 val current=nodes.singleOrNull()
                 val fresh=current?.refresh()==true
@@ -108,14 +109,17 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
                 val exact=fresh && current?.let { labelMatches(it,label) }==true
                 last="tagged=${nodes.size} refreshed=$fresh owner=$sameOwner visible=$visible exactLabel=$exact"
                 if(visible && exact) return
-            } else last="no unique foreground Studio window"
+            } else last="no matching foreground Studio window"
             SystemClock.sleep(100L)
         } while(SystemClock.elapsedRealtime()<deadline)
         throw AssertionError("Compact Studio state '$tag' did not expose the expected visible label: $last")
     }
 
-    fun tap(id:Int,tag:String):Long {
+    fun tap(id:Int,tag:String):Long=tapInWindow(id,tag).atMs
+
+    fun tapInWindow(id:Int,tag:String,windowId:Int?=null):TouchReceipt {
         val target=target(id,tag)
+        if(windowId!=null) assertEquals("Export review must keep the original input window: $tag",windowId,target.windowId)
         val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()
         assertTrue("Touch window lost foreground: $tag",foregroundStudioRoots().any { it.windowId==target.windowId })
         val started=SystemClock.uptimeMillis()
@@ -135,7 +139,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             assertTrue("Touch up rejected by Android: $tag",released)
         } finally { if(!released) inject(MotionEvent.ACTION_CANCEL) }
         Log.i("AndroidMocksPickerProbe","compactTouch=$tag widthPx=${target.bounds.width()} heightPx=${target.bounds.height()} minimumPx=$minimum")
-        return observed
+        return TouchReceipt(observed,target.windowId)
     }
 
     private fun labelMatches(node:AccessibilityNodeInfo,label:String):Boolean =

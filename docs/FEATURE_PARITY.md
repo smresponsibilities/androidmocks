@@ -34,10 +34,13 @@ the exact native playhead and to a different initial pose. Production likewise
 requires a visible row with exact byte readback, even on an acknowledged
 MediaStore update. Only the attempt's still-pending row can be rolled back. It times the visible
 controls and durable save separately from renderer reference captures.
-A further **Share image** action rechecks the reviewed Gallery item without
-rendering or saving it again. It stages a private read-only copy of those exact
-bytes. Leaving Studio or dismissing the review revokes a pending handoff.
-The test intercepts the Android chooser request before a recipient can open.
+Gallery review replaces the export controls without opening a second Android
+window. The guest test requires the Gallery save, verified preview, **Share
+image** touch and Close action to use that same window. Share rechecks the
+reviewed item without rendering or saving it again, then stages a private
+read-only copy of those exact bytes. Leaving Studio or beginning to dismiss
+the review revokes a pending handoff. The test intercepts the Android chooser
+request before a recipient can open.
 Cover alignment can pin either overflowing edge of the original to the device.
 Screen crop and still dimensions/format are undoable in the same order as
 camera and scene edits. Changing either keeps an already-paused motion pose.

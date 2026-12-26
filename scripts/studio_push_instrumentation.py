@@ -61,6 +61,11 @@ SUITES = {
             "cancelAfterNativeOutputAndRetryTheExact720pMarkerSequence",
         ),
     },
+    "studio-motion-native": {
+        "NativeMotionCandidateTest": (
+            "studioMotionCancelsBeforePublicationAndRetriesExact720pWithItsScreen",
+        ),
+    },
 }
 PREFIX = "com.androidmocks.app."
 

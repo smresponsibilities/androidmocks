@@ -33,3 +33,19 @@ Exact 0c87d3d logs: API26 and API36 each passed the existing encoder probe and a
 ## Slice 6C — shared staged-file verification candidate (B11)
 
 Move the existing MediaExtractor timestamp oracle into production StagedAvcVerifier and reuse it in both native encoder experiments. Require one AVC track, exact dimensions, no unexpected rotation, first sync sample, no encrypted/partial samples, exact sample PTS/count, positive duration within one frame of the requested duration, and unchanged staged file length. Cancellation is checked before extraction, per sample and before success; caller owns the closed private file exclusively. Native probes retain all prior exact PTS/count assertions and add wrong-dimension, wrong-duration and cancelled-verification negative checks. This is container verification only, not decoding or transactional publication; independent FFmpeg marker gate remains mandatory. No new dependency or workflow. Source: https://developer.android.com/reference/android/media/MediaExtractor and https://developer.android.com/reference/android/media/MediaFormat . Rollback: revert this commit. Native evidence pending.
+
+## Studio-authored 720p candidate gate
+
+The normal Studio push suite launches the installed app and prepares a private
+project with an imported screen and a continuous one-second camera move. Its
+test-only Filament/AVC adapter asserts the prepared RGBA identity, cancels
+after an actual muxed sample, verifies cleanup with no destination allocated,
+and retries the same scene. The closed stage must pass Android sample
+verification before atomic publication to the test's private cache. The host
+then verifies exact container ticks, 30 distinct independently decoded screen masks (not RGB-byte differences),
+both authored screen colors in all samples, and a visible change in framing.
+
+This is a bounded single-scene Android API 36 gate, not arbitrary scene
+parity, an OEM output-provider test, a physical GPU matrix, or release
+approval. The encoder adapter and private sink are instrumentation-only;
+no public MP4 control or file destination is enabled.

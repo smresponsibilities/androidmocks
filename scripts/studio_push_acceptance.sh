@@ -65,8 +65,22 @@ grep -Fxq retryFrames=30 "$out/encoder-720-cancel/cancellation.txt" || failed=1
 adb_cmd exec-out run-as com.androidmocks.app cat cache/encoder-720-markers/route-a.mp4 > "$out/encoder-720-markers/route-a.mp4" || failed=1
 python3 -m scripts.video_surface_markers "$out/encoder-720-markers/route-a.mp4" --width 1280 --height 720 \
   | tee "$out/encoder-720-markers/decoded-report.json" || failed=1
+# App-level test-only gate: author the real Studio scene, cancel after
+# muxing, then verify the privately published exact-head retry independently.
+run_suite studio-motion-native || failed=1
+mkdir -p "$out/studio-motion-native"
+for name in studio-motion.mp4 receipt.txt; do
+  adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-motion-native/$name" > "$out/studio-motion-native/$name" || failed=1
+  test -s "$out/studio-motion-native/$name" || failed=1
+done
+grep -Fxq cancelledOutputAbsent=true "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq privateScratchClean=true "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq studioDocumentUnchanged=true "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq retryFrames=30 "$out/studio-motion-native/receipt.txt" || failed=1
+python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion.mp4" \
+  | tee "$out/studio-motion-native/decoded-report.json" || failed=1
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$2/live-logcat.txt" || failed=1
 [[ "$failed" == 0 ]]
-echo 'PASS: API 36 Studio, persistence, VFR decode, and isolated 320px/720p encoder probes (MP4 export not certified)'
+echo 'PASS: API 36 Studio/persistence, VFR decode, isolated encoder probes, and private Studio motion export gate (public MP4 disabled)'

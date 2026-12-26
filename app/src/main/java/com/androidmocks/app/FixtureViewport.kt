@@ -226,6 +226,13 @@ internal class FixtureViewport(
     internal var submittedFrameCount = 0L
         private set
     internal val redrawPending: Boolean get() = redraw.pending || scheduled
+    // Numeric/lifecycle state only. No user content or shader internals.
+    internal fun presentationState():String =
+        "view=${width}x$height buffer=${w}x$h active=$active disposed=$disposed " +
+            "attached=$isAttachedToWindow surfaceValid=${holder.surface.isValid} sessionBound=$surfaceBound " +
+            "engines=$engineOpenCount attaches=$surfaceAttachCount submitted=$submittedFrameCount " +
+            "screenPreparing=$screenPreparationPending screenFailed=$screenPreparationFailed " +
+            redraw.diagnostics(SystemClock.elapsedRealtimeNanos())
     internal var pose = FixturePose.DEFAULT
         private set
     private val drag = FixtureDrag()

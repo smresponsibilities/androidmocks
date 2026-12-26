@@ -26,18 +26,65 @@ class StudioIntegrationTest {
         return ActivityScenario.launch(intent)
     }
 
+    // Block the real serial project executor with a save callback from an isolated
+    // throwaway fixture; no fixture delay, fake store or new app entry point is needed.
+    private fun withProjectLoadBlocked(store: ProjectStore, action: () -> Unit) {
+        val id="test-load-gate-"+java.util.UUID.randomUUID()
+        val fixture=store.open(ProjectOpenRequest.DebugFixture(id)).get(10,TimeUnit.SECONDS)
+        val entered=CountDownLatch(1)
+        val release=CountDownLatch(1)
+        val completed=AtomicBoolean(false)
+        val held=AtomicBoolean(false)
+        try {
+            val edit=requireNotNull(fixture.editorSession.edit(fixture.document) {
+                it.edit(screenFit=ScreenFit.COVER.name)
+            })
+            assertTrue(edit.revision>fixture.document.revision)
+            store.enqueueSave(fixture.editorSession,edit) { result ->
+                completed.set(result.isSuccess)
+                entered.countDown()
+                held.set(release.await(30,TimeUnit.SECONDS))
+            }
+            val flush=store.flush(id)
+            try {
+                assertTrue("Delayed project-open fixture did not enter the save lane",entered.await(10,TimeUnit.SECONDS))
+                assertTrue("Delayed project-open fixture could not save",completed.get())
+                action()
+            } finally { release.countDown() }
+            flush.get(15,TimeUnit.SECONDS).getOrThrow()
+            assertTrue("Delayed project-open fixture timed out before testing the loading screen",held.get())
+        } finally {
+            release.countDown()
+            store.delete(id).get(15,TimeUnit.SECONDS)
+        }
+    }
+
     private fun frame(scenario: ActivityScenario<MainActivity>, after: Long): Long {
         val end = SystemClock.elapsedRealtime() + 15000
+        val observations=linkedMapOf<String,Int>()
+        var last="no observation"
+        fun observe(kind:String,detail:String) {
+            observations[kind]=(observations[kind] ?: 0) + 1
+            last=detail
+        }
         while (SystemClock.elapsedRealtime() < end) {
             val latch = CountDownLatch(1)
             val valid = AtomicBoolean(false)
             var count = 0L
             scenario.onActivity { activity ->
                 val view = activity.studioViewport
-                if (view == null || view.screenPreparationPending || view.screenPreparationFailed ||
-                    !view.holder.surface.isValid || view.submittedFrameCount <= after) {
+                val reason=when {
+                    view==null -> "no-viewport"
+                    view.screenPreparationPending -> "screen-preparing"
+                    view.screenPreparationFailed -> "screen-failed"
+                    !view.holder.surface.isValid -> "surface-invalid"
+                    view.submittedFrameCount<=after -> "no-new-submission"
+                    else -> null
+                }
+                if (reason!=null) {
+                    observe(reason,"reason=$reason after=$after projectOpen=${activity.activeDocument!=null} state=${view?.presentationState()}")
                     latch.countDown()
-                } else {
+                } else if (view!=null) {
                     count = view.submittedFrameCount
                     val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
                     PixelCopy.request(view, bitmap, { code ->
@@ -56,7 +103,9 @@ class StudioIntegrationTest {
                                     }
                                 }
                                 valid.set(groups.all { it > 30 })
-                            }
+                                if(!valid.get()) observe("marker-colors",
+                                    "copy=$code groups=${groups.joinToString(",")} after=$after state=${view.presentationState()}")
+                            } else observe("pixel-copy-$code","copy=$code after=$after state=${view.presentationState()}")
                         } finally { bitmap.recycle(); latch.countDown() }
                     }, Handler(Looper.getMainLooper()))
                 }
@@ -65,7 +114,7 @@ class StudioIntegrationTest {
             if (valid.get()) return count
             SystemClock.sleep(100)
         }
-        throw AssertionError("Studio device did not render")
+        throw AssertionError("Studio frame was not accepted: $observations; last={$last}")
     }
 
     @Test fun boundedPhotoDecodeFitAndLiveReplacement() {
@@ -177,7 +226,16 @@ class StudioIntegrationTest {
                         store.delete(layoutId).get(15,TimeUnit.SECONDS)
                         store.delete(imageId).get(15,TimeUnit.SECONDS)
                     }
-                    scenario.recreate()
+                    // Force the loading branch to compose while the previous Activity is
+                    // being recreated, then demand the real restored GLB, not just model state.
+                    withProjectLoadBlocked(store) {
+                        scenario.recreate()
+                        clickStudioText(R.string.project_loading,performClick=false,visibleTextOnly=true)
+                        scenario.onActivity {
+                            assertNull(it.activeDocument)
+                            assertNull(it.studioViewport)
+                        }
+                    }
                     count=frame(scenario,0)
                     scenario.onActivity {
                         assertEquals(saved,it.activeDocument)
@@ -657,10 +715,16 @@ class StudioIntegrationTest {
      * Android's provider text-search shortcut need not enumerate all virtual descendants.
      * Walk the current application window explicitly, keeping touch size and action assertions.
      */
-    private fun clickStudioText(labelId: Int, performClick: Boolean=true) {
+    private fun clickStudioText(labelId: Int, performClick: Boolean=true, visibleTextOnly: Boolean=false) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=instrumentation.uiAutomation
         val label=instrumentation.targetContext.getString(labelId)
+        val tabIds=listOf(R.string.studio_device,R.string.studio_camera,R.string.studio_lighting,
+            R.string.studio_background,R.string.studio_motion)
+        val tabLabels=tabIds.map(instrumentation.targetContext::getString)
+        val targetTab=tabIds.indexOf(labelId)
+        var scrolls=0
+        var lastScrollAt=0L
         val packageName=instrumentation.targetContext.packageName
         val service=requireNotNull(automation.serviceInfo)
         val previousFlags=service.flags
@@ -678,14 +742,22 @@ class StudioIntegrationTest {
                 val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
                 root?.let(queue::add)
                 var visited=0
+                var strip:android.view.accessibility.AccessibilityNodeInfo?=null
+                val visibleTabs=mutableSetOf<Int>()
                 while(queue.isNotEmpty() && visited++<512) {
                     val node=queue.removeFirst()
                     val name=node.text?.toString()
                     val description=node.contentDescription?.toString()
+                    if (node.viewIdResourceName==STUDIO_INSPECTOR_TAB_STRIP && node.isVisibleToUser) strip=node
+                    if (targetTab>=0 && node.isVisibleToUser) {
+                        val index=tabLabels.indexOf(description ?: name)
+                        if(index>=0) visibleTabs.add(index)
+                    }
                     if(seen.size<40 && (name!=null || description!=null)) {
                         seen.add("${name ?: ""}/${description ?: ""} visible=${node.isVisibleToUser} clickable=${node.isClickable}")
                     }
                     if(name==label || description==label) {
+                        if (visibleTextOnly && node.isVisibleToUser) return
                         var item:android.view.accessibility.AccessibilityNodeInfo?=node
                         repeat(4) {
                             val candidate=item ?: return@repeat
@@ -714,9 +786,31 @@ class StudioIntegrationTest {
                     }
                     for(index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
                 }
+                // Off-screen Compose children may be absent from the accessibility tree.
+                // Scroll the live, identified tab strip, never a different inspector list.
+                if (performClick && targetTab>=0 && scrolls<5 && visibleTabs.isNotEmpty() &&
+                    SystemClock.elapsedRealtime()-lastScrollAt>=200) {
+                    val forward=targetTab>=visibleTabs.max()
+                    val backward=targetTab<=visibleTabs.min()
+                    val node=strip
+                    if (node!=null && (forward || backward)) {
+                        val relative=if(forward) android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                            else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                        val rtl=instrumentation.targetContext.resources.configuration.layoutDirection==android.view.View.LAYOUT_DIRECTION_RTL
+                        val physical=if(forward!=rtl) android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id
+                            else android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id
+                        val actions=node.actionList.map { it.id }
+                        val action=when { relative in actions -> relative; physical in actions -> physical; else -> 0 }
+                        if(action!=0 && node.performAction(action)) {
+                            scrolls++
+                            lastScrollAt=SystemClock.elapsedRealtime()
+                            instrumentation.waitForIdleSync()
+                        }
+                    }
+                }
                 SystemClock.sleep(100)
             }
-            throw AssertionError("Accessible editor action unavailable: $label; nodes=$seen")
+            throw AssertionError("Accessible editor action unavailable: $label; tabStripScrolls=$scrolls; nodes=$seen")
         } finally {
             service.flags=previousFlags
             automation.serviceInfo=service

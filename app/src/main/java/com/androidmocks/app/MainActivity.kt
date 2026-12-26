@@ -73,7 +73,10 @@ class MainActivity : ComponentActivity() {
     private val photoWorker = Executors.newSingleThreadExecutor()
     private var photoGeneration = 0L
     private val projectStore by lazy { ProjectStore.get(applicationContext) }
-    private var document: ProjectDocument? = null
+    private var document by mutableStateOf<ProjectDocument?>(null)
+    // Observe the async open in the branch that mounts Studio, not only inside the
+    // loading panel's child composition. Editing a loaded document does not switch routes.
+    private val hasOpenProject by derivedStateOf(structuralEqualityPolicy()) { document != null }
     private var projectEditorSession: ProjectEditorSession? = null
     private var projectId by mutableStateOf("default")
     private var testProject = false
@@ -782,7 +785,7 @@ class MainActivity : ComponentActivity() {
                     {reuseSavedMotion(ui)})
             }
             RecordingFrameDialog(recording)
-            if (document == null) {
+            if (!hasOpenProject) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
                         if (projectLoading) { CircularProgressIndicator(); Text(stringResource(R.string.project_loading)) }

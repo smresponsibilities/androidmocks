@@ -15,16 +15,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import com.androidmocks.model.StillAspect
+
+internal const val STUDIO_INSPECTOR_TAB_STRIP="studio_inspector_tab_strip"
 
 /** The editor canvas is independent of tools, warnings and the export sheet. */
 @Composable internal fun StudioChrome(tab: Int, changeTab: (Int)->Unit, aspect: StillAspect, dragging: Boolean,
@@ -34,7 +39,8 @@ import com.androidmocks.model.StillAspect
     tools:@Composable ColumnScope.()->Unit) {
     val tabs=listOf(R.string.studio_device,R.string.studio_camera,R.string.studio_lighting,R.string.studio_background,R.string.studio_motion)
     val aspectLabel=stringResource(AspectLabels[aspect.ordinal])
-    val largeText=LocalDensity.current.fontScale>=1.5f
+    val fontScale=LocalDensity.current.fontScale
+    val largeText=fontScale>=1.5f
     var actionsOpen by remember { mutableStateOf(false) }
     val dock: @Composable (Modifier)->Unit = { modifier ->
         Surface(modifier.alpha(if(dragging) .2f else 1f),color=StudioDock) {
@@ -43,13 +49,34 @@ import com.androidmocks.model.StillAspect
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(14.dp),
                     verticalArrangement=Arrangement.spacedBy(10.dp),content=tools)
                 HorizontalDivider(color=StudioStroke)
-                Row(Modifier.fillMaxWidth().heightIn(min=56.dp).horizontalScroll(rememberScrollState()),
-                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                    tabs.forEachIndexed { index,label ->
-                        val name=stringResource(label)
-                        FilterChip(selected=tab==index,onClick={changeTab(index)},
-                            modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=name },
-                            label={Text(name,maxLines=1)})
+                BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min=56.dp)) {
+                    // Keep all five mode switches visible at ordinary text size on 320dp
+                    // phones; use a scrollable strip rather than shrinking enlarged text.
+                    val compact=maxWidth in 300.dp..399.dp && fontScale<=1.1f
+                    val strip=Modifier.fillMaxWidth().heightIn(min=56.dp)
+                        .semantics { testTagsAsResourceId=true }.testTag(STUDIO_INSPECTOR_TAB_STRIP)
+                    Row(if (compact) strip else strip.horizontalScroll(rememberScrollState()),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        tabs.forEachIndexed { index,label ->
+                            val name=stringResource(label)
+                            if (compact) {
+                                val selected=tab==index
+                                Surface(selected=selected,onClick={changeTab(index)},
+                                    modifier=Modifier.weight(1f).heightIn(min=48.dp)
+                                        .semantics { contentDescription=name },
+                                    shape=RoundedCornerShape(10.dp),
+                                    color=if (selected) MaterialTheme.colorScheme.secondaryContainer else StudioDock,
+                                    contentColor=if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                                        else MaterialTheme.colorScheme.onSurface) {
+                                    Box(Modifier.padding(horizontal=2.dp),contentAlignment=Alignment.Center) {
+                                        Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,
+                                            style=MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            } else FilterChip(selected=tab==index,onClick={changeTab(index)},
+                                modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=name },
+                                label={Text(name,maxLines=1)})
+                        }
                     }
                 }
             }

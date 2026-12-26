@@ -86,6 +86,7 @@ grep -Fxq mediaStoreUnconfirmedDidNotDelete=true "$out/studio-motion-native/rece
 python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion.mp4" \
   | tee "$out/studio-motion-native/decoded-report.json" || failed=1
 run_suite system-recording-picker || failed=1
+run_suite system-files-destination || failed=1
 adb_cmd logcat -d -t 4000 -v brief 'AndroidMocksPickerProbe:I' '*:S' > "$out/system-recording-picker-milestones.txt" || failed=1
 grep -Fq 'confirmedSyntheticFrameAt80ms=true' "$out/system-recording-picker-milestones.txt" || failed=1
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1

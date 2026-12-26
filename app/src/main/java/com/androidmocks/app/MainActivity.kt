@@ -1358,6 +1358,10 @@ private fun StillPublication.Result.message(): Int = when (this) {
     StillPublication.Result.FAILED -> R.string.still_destination_error
     StillPublication.Result.CLEANUP_UNCONFIRMED -> R.string.still_incomplete_output
     StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED -> R.string.still_gallery_publish_unconfirmed
+    StillPublication.Result.DOCUMENT_EXISTING -> R.string.still_files_existing
+    StillPublication.Result.DOCUMENT_UNSUPPORTED -> R.string.still_files_unsupported
+    StillPublication.Result.DOCUMENT_INCOMPLETE -> R.string.still_files_incomplete
+    StillPublication.Result.DOCUMENT_WRITE_UNCONFIRMED -> R.string.still_files_write_unconfirmed
 }
 
 private const val MOTION_INSPECTOR_TAB=4

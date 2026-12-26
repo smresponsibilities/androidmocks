@@ -78,4 +78,11 @@ confirm exact visible bytes instead, or report publication unconfirmed (not
 "No file saved"). The disposable API 36 MediaStore probe uses the dormant app storage adapter
 with the exact authored 720p retry. It checks partial-write and pending-cancel
 rollback and an unconfirmed visibility reply, then removes only its synthetic
-rows. It does not certify OEM Gallery/Files or expose export in the shipping app.
+rows. It does not certify OEM Gallery/Files or expose export in the shipping app. Still export's
+Files safety gate refuses existing files and uncertain non-regular destinations and never
+deletes a picker-selected URI, even if write acknowledgement is lost. SAF does not have
+MediaStore's pending visibility or owned rollback. A future MP4 Files route must verify
+that destination's exact bytes and distinguish incomplete or ambiguous outputs without
+assuming ownership; it cannot reuse the pending Gallery adapter. The Files descriptor
+gate exercises Android's scoped Downloads provider and seeks a real DocumentsUI grant
+on the API 36 runner; it does not cover the Compose export button, all OEM or cloud pickers.

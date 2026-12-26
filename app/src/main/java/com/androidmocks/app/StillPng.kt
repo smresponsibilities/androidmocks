@@ -46,12 +46,30 @@ internal object StillPng {
     fun writeDocument(context: Context, uri: Uri, bytes: ByteArray): StillPublication.Result {
         require(uri.scheme == "content")
         val resolver=context.contentResolver
-        return StillPublication.saveDocument(bytes,StillOutputTarget(
-            write={resolver.openOutputStream(uri,"wt")},
+        return StillPublication.saveDocument(bytes,
+            open={openEmptyDocument { resolver.openFileDescriptor(uri,"rw") }},
             read={openReadback(resolver,uri)},
-            publish={true}, // SAF owns visibility; it has no pending-row equivalent.
-            discard={resolver.delete(uri,null,null)>0},
-        ))
+        )
+    }
+
+    /** ACTION_CREATE_DOCUMENT can also return a picker-selected existing document.
+     * Inspect the same non-truncating read-write descriptor handed to the writer.
+     * Unknown-size outputs are not safe empty-file destinations.
+     */
+    internal fun openEmptyDocument(open:()->ParcelFileDescriptor?):StillDocumentOpen {
+        val descriptor=open() ?: return StillDocumentOpen.Unsupported
+        var transferred=false
+        try {
+            val size=descriptor.statSize
+            return when {
+                size>0L -> StillDocumentOpen.Existing
+                size<0L -> StillDocumentOpen.Unsupported
+                else -> StillDocumentOpen.Empty(ParcelFileDescriptor.AutoCloseOutputStream(descriptor))
+                    .also { transferred=true }
+            }
+        } finally {
+            if(!transferred) descriptor.close()
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)

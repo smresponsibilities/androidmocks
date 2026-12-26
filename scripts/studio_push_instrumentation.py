@@ -43,6 +43,9 @@ SUITES = {
         "ScreenshotRegistryContractTest": (
             "restoredAndFreshPhotoResultsAreDispatchedToTheirOwnKey",
         ),
+        "StillFilesProviderTest": (
+            "emptyDownloadAcceptsExactPngButExistingBytesAndPipeArePreserved",
+        ),
         "StillFilesRegistryTest": (
             "delayedRetiredSelectionCannotClaimTheNewSameFormatBytes",
         ),
@@ -64,6 +67,11 @@ SUITES = {
     "system-recording-picker": {
         "RecordingSystemPickerTest": (
             "heldVideoSelectionSurvivesRecreateAndOnlyReviewedFrameIsSaved",
+        ),
+    },
+    "system-files-destination": {
+        "StillSystemFilesTest": (
+            "systemFilesCancelAndScopedCreateNeverOverwriteTheReturnedDocument",
         ),
     },
     "studio-motion-native": {

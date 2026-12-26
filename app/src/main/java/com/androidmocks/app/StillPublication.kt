@@ -5,61 +5,81 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 import java.io.OutputStream
 
-/** A freshly created, user-authorized output. Never pass a pre-existing project or source here. */
+/** A fresh pending MediaStore row owned by this app. */
 internal class StillOutputTarget(val write: ()->OutputStream?,val read: ()->InputStream?,
     val publish: ()->Boolean,val discard: ()->Boolean)
 
+/** Files has no owned pending row. Never truncate or delete the URI returned by its picker. */
+internal sealed interface StillDocumentOpen {
+    data class Empty(val output:OutputStream):StillDocumentOpen
+    data object Existing:StillDocumentOpen
+    data object Unsupported:StillDocumentOpen
+}
+
 internal object StillPublication {
-    enum class Result { VERIFIED, WRITTEN_UNVERIFIED, FAILED, CLEANUP_UNCONFIRMED, GALLERY_PUBLISH_UNCONFIRMED }
+    enum class Result {
+        VERIFIED, WRITTEN_UNVERIFIED, FAILED, CLEANUP_UNCONFIRMED, GALLERY_PUBLISH_UNCONFIRMED,
+        DOCUMENT_EXISTING, DOCUMENT_UNSUPPORTED, DOCUMENT_INCOMPLETE, DOCUMENT_WRITE_UNCONFIRMED,
+    }
     private enum class Readback { MATCH, DIFFERENT, UNAVAILABLE }
     private const val CHUNK_BYTES=64*1024
     private const val MAX_BYTES=20*1024*1024 // 2048px still output; do not accept an arbitrary stream.
 
     fun validate(bytes: ByteArray) { require(bytes.size in 1..MAX_BYTES) }
 
-    fun saveDocument(bytes: ByteArray,target: StillOutputTarget): Result =
-        save(bytes,target,confirmGalleryVisible=null)
+    fun saveDocument(bytes:ByteArray,open:()->StillDocumentOpen,read:()->InputStream?):Result {
+        if(bytes.size !in 1..MAX_BYTES) return Result.FAILED
+        val target=try {
+            checkInterrupted()
+            open()
+        } catch (_:Exception) { StillDocumentOpen.Unsupported }
+        val output=when(target) {
+            StillDocumentOpen.Existing -> return Result.DOCUMENT_EXISTING
+            StillDocumentOpen.Unsupported -> return Result.DOCUMENT_UNSUPPORTED
+            is StillDocumentOpen.Empty -> target.output
+        }
+        // Returning an error (notably on close) doesn't prove the provider
+        // discarded any bytes. Resolve using the exact document, never retry or delete it.
+        val writerClosed=try { copy(bytes,output); true } catch (_:Exception) { false }
+        return when(verify(bytes,read)) {
+            Readback.MATCH -> Result.VERIFIED
+            Readback.DIFFERENT -> Result.DOCUMENT_INCOMPLETE
+            Readback.UNAVAILABLE ->
+                if(writerClosed) Result.WRITTEN_UNVERIFIED else Result.DOCUMENT_WRITE_UNCONFIRMED
+        }
+    }
 
     /** A MediaStore reply can fail after visibility changed. After invoking the
      * update, this transaction will never delete the row, even if confirmation
      * fails. Exact visible readback can resolve a lost acknowledgement safely.
      */
-    fun saveGallery(bytes: ByteArray,target: StillOutputTarget,confirmVisible: ()->Boolean): Result =
-        save(bytes,target,confirmGalleryVisible=confirmVisible)
-
-    private fun save(bytes: ByteArray,target: StillOutputTarget,confirmGalleryVisible: (() -> Boolean)?): Result {
-        val verified=try {
+    fun saveGallery(bytes:ByteArray,target:StillOutputTarget,confirmVisible:()->Boolean):Result {
+        try {
             validate(bytes)
-            requireNotNull(target.write()).use { stream ->
-                var offset=0
-                while (offset<bytes.size) {
-                    checkInterrupted()
-                    val n=minOf(CHUNK_BYTES,bytes.size-offset)
-                    stream.write(bytes,offset,n)
-                    offset+=n
-                }
-            }
             checkInterrupted()
-            val receipt=when (verify(bytes,target)) {
-                Readback.MATCH -> Result.VERIFIED
-                Readback.DIFFERENT -> return failed(target)
-                Readback.UNAVAILABLE -> if (confirmGalleryVisible==null) Result.WRITTEN_UNVERIFIED else return failed(target)
-            }
+            copy(bytes,requireNotNull(target.write()))
             checkInterrupted()
-            receipt
-        } catch (_: Exception) { return failed(target) }
+            if (verify(bytes,target.read)!=Readback.MATCH) return failed(target)
+            checkInterrupted()
+        } catch (_:Exception) { return failed(target) }
 
-        val acknowledged=try { target.publish() } catch (_: Exception) { false }
-        if (acknowledged) return verified
-        if (confirmGalleryVisible==null) return failed(target)
-        // Never roll back after a Gallery publish was attempted. We no longer
-        // know whether this URI refers to a pending resource or a visible image.
+        val acknowledged=try { target.publish() } catch (_:Exception) { false }
+        if (acknowledged) return Result.VERIFIED
+        // The update may already have moved this exact row out of pending state.
         val visible=if (Thread.currentThread().isInterrupted) false else
-            try { confirmGalleryVisible() } catch (_: Exception) { false }
-        if (visible && verify(bytes,target)==Readback.MATCH) {
-            return Result.VERIFIED
+            try { confirmVisible() } catch (_:Exception) { false }
+        return if (visible && verify(bytes,target.read)==Readback.MATCH) Result.VERIFIED
+            else Result.GALLERY_PUBLISH_UNCONFIRMED
+    }
+
+    private fun copy(bytes:ByteArray,output:OutputStream) = output.use { stream ->
+        var offset=0
+        while (offset<bytes.size) {
+            checkInterrupted()
+            val n=minOf(CHUNK_BYTES,bytes.size-offset)
+            stream.write(bytes,offset,n)
+            offset+=n
         }
-        return Result.GALLERY_PUBLISH_UNCONFIRMED
     }
 
     private fun failed(target: StillOutputTarget): Result =
@@ -70,9 +90,12 @@ internal object StillPublication {
     }
 
     /** Compare a bounded byte stream including EOF, without a second full image allocation. */
-    private fun verify(bytes: ByteArray,target: StillOutputTarget): Readback {
+    private fun verify(bytes: ByteArray,read: ()->InputStream?): Readback {
         var result=Readback.UNAVAILABLE
-        try { target.read()?.use { stream -> result=compare(bytes,stream) } }
+        try {
+            checkInterrupted()
+            read()?.use { stream -> result=compare(bytes,stream) }
+        }
         catch (_: Exception) {
             // A close error cannot turn a proven mismatch into an unchecked success.
             if (result!=Readback.DIFFERENT) result=Readback.UNAVAILABLE

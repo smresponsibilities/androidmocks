@@ -9,7 +9,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -196,7 +195,7 @@ class RecordingSystemPickerTest {
         // Query current Android semantics, not an accessibility-client cache
         // entry left from the action or Android's preceding picker window.
         // Selected Tab need not expose ACTION_CLICK: only the actual inactive
-        // target used by pressStudio must prove that action and its 48dp bounds.
+        // target pressed by the user must prove that action and its 48dp bounds.
         fun tabState(node:AccessibilityNodeInfo,tag:String,selected:Boolean):Boolean =
             node.viewIdResourceName?.substringAfterLast('/')==tag && node.refresh() &&
                 node.viewIdResourceName?.substringAfterLast('/')==tag && node.isVisibleToUser &&
@@ -204,11 +203,11 @@ class RecordingSystemPickerTest {
         // The actual Device tab must start selected, then lose selection;
         // visible Motion content alone previously missed a stale indicator.
         awaitStudio("initial selected Device tab",foregroundOnly=true) { tabState(it,deviceTag,true) }
-        val motionAt=pressStudio(R.string.studio_motion,require48dp=true,tag=motionTag)
+        val motionAt=tapCompactControl(R.string.studio_motion,motionTag)
         if(Build.VERSION.SDK_INT>=33) ui.clearCache()
         awaitStudio("selected foreground Motion tab",foregroundOnly=true) { tabState(it,motionTag,true) }
         awaitStudio("previous Device tab cleared",foregroundOnly=true) { tabState(it,deviceTag,false) }
-        val authorAt=pressStudio(R.string.motion_orbit,require48dp=true)
+        val authorAt=tapCompactControl(R.string.motion_orbit,StudioActionId.ORBIT_REVEAL)
         steps["motionTabToOrbitMs"]=authorAt-motionAt
         lateinit var authored:ProjectDocument
         scenario.onActivity { authored=checkNotNull(it.activeDocument) }
@@ -218,21 +217,25 @@ class RecordingSystemPickerTest {
         assertEquals(imported.screenMedia,authored.screenMedia)
         assertEquals(StillExportRecipe(),authored.stillExport)
         val initial=referenceMask(scenario,authored.stillExport.longEdge)
-        val endAt=pressStudio(R.string.motion_end_frame,require48dp=true)
+        val endAt=tapCompactControl(R.string.motion_end_frame,StudioActionId.END_POSE)
         val position=MotionSeconds.format(timeline.durationUs)
         val timelineText=context.getString(R.string.motion_time,position,position)
         awaitStudio { it.isVisibleToUser && it.text?.toString()==timelineText }
         steps["endToPlayheadMs"]=SystemClock.elapsedRealtime()-endAt
+        scenario.onActivity { activity ->
+            assertEquals("Reviewing the endpoint must not write the authoring camera",authored,activity.activeDocument)
+            assertEquals(timeline.evaluate(timeline.durationUs),checkNotNull(activity.studioViewport).displayedStudioRig)
+        }
         val selected=referenceMask(scenario,authored.stillExport.longEdge)
         val baselineDistance=initial.distance(selected)
         assertTrue("The last pose must visibly differ from the initial camera",baselineDistance>=12)
         assertTrue("Selected scene must contain its green recording frame",selected.mask.count { it==2 }>=12)
 
         val before=ownedGalleryPngs()
-        val sheetAt=pressStudio(R.string.studio_export,require48dp=true)
+        val sheetAt=tapCompactControl(R.string.studio_export,StudioActionId.EXPORT)
         val sheetPosition=context.getString(R.string.motion_export_frame,position)
         awaitStudio { it.isVisibleToUser && it.text?.toString()==sheetPosition }
-        val publishAt=pressStudio(R.string.still_gallery,require48dp=true)
+        val publishAt=tapCompactControl(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
         steps["exportToGalleryActionMs"]=publishAt-sheetAt
         val savedMessage=context.getString(R.string.still_saved)
         var output:Uri?=null
@@ -263,7 +266,7 @@ class RecordingSystemPickerTest {
 
             // A sixth, optional action reviews the provider bytes in Studio.
             // The original five-action save is timed independently.
-            val reviewAt=pressStudio(R.string.still_gallery_review,require48dp=true)
+            val reviewAt=tapCompactControl(R.string.still_gallery_review,StudioActionId.REVIEW_GALLERY)
             val exactDimensions=context.getString(R.string.still_gallery_review_size,actual.size.width,actual.size.height)
             val description=context.getString(R.string.still_gallery_review_preview)
             awaitStudio("saved image review shows a decoded preview",foregroundOnly=true) {
@@ -273,7 +276,7 @@ class RecordingSystemPickerTest {
                 it.isVisibleToUser && it.text?.toString()==exactDimensions
             }
             steps["reviewToVerifiedPreviewMs"]=SystemClock.elapsedRealtime()-reviewAt
-            pressStudio(R.string.still_gallery_review_close,require48dp=true)
+            tapCompactControl(R.string.still_gallery_review_close,StudioActionId.CLOSE_REVIEW)
             assertEquals(setOf(item),ownedGalleryPngs()-before)
             assertArrayEquals(pngEvidence.readBytes(),checkNotNull(context.contentResolver.openInputStream(item)).use { it.readBytes() })
             scenario.onActivity { assertEquals(authored,it.activeDocument) }
@@ -286,6 +289,7 @@ class RecordingSystemPickerTest {
         assertTrue("Test-owned Gallery image should be removed",(ownedGalleryPngs()-before).isEmpty())
         return "motionExportUserActions=5\ncompactNoScroll=true\nexactVisiblePlayheadPng=true\n" +
             "originalSceneUnchanged=true\nsyntheticImageRemoved=true\nexactGalleryReviewUserActions=1\n" +
+            "compactInput=foreground-tagged-touch\ncompactMinimumTargetDp=48\n" +
             steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" }
     }
 
@@ -368,19 +372,15 @@ class RecordingSystemPickerTest {
     private fun labelMatches(node:AccessibilityNodeInfo,label:String):Boolean =
         node.text?.toString()==label || node.contentDescription?.toString()==label
 
-    private fun pressStudio(id:Int,require48dp:Boolean=false,tag:String?=null):Long {
+    private fun tapCompactControl(id:Int,tag:String):Long =
+        VerifiedStudioTouch(ui,context).tap(id,tag)
+
+    private fun pressStudio(id:Int):Long {
         val label=context.getString(id)
         // A recording dialog and its editor share the same package. Never
         // send a click to a matching background node while the dialog closes.
         val found=awaitStudio("foreground Studio action '$label'",foregroundOnly=true) {
-            labelMatches(it,label) && clickable(it)?.let { candidate ->
-                if(tag!=null && candidate.viewIdResourceName?.substringAfterLast('/')!=tag) false
-                else if(!require48dp) true else {
-                    val bounds=Rect().also(candidate::getBoundsInScreen)
-                    val minimum=kotlin.math.round(48*context.resources.displayMetrics.density).toInt()
-                    bounds.width()>=minimum && bounds.height()>=minimum
-                }
-            } == true
+            labelMatches(it,label) && clickable(it)!=null
         }
         val target=checkNotNull(clickable(found))
         assertEquals(studioPackage,target.packageName?.toString())

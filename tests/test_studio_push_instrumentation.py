@@ -102,6 +102,7 @@ class CompactStillJourneyTest(unittest.TestCase):
     GOOD = (
         "motionExportUserActions=5\ncompactNoScroll=true\nexactVisiblePlayheadPng=true\n"
         "originalSceneUnchanged=true\nsyntheticImageRemoved=true\nexactGalleryReviewUserActions=1\n"
+        "compactInput=foreground-tagged-touch\ncompactMinimumTargetDp=48\n"
         "motionTabToOrbitMs=299\nendToPlayheadMs=51\nexportToGalleryActionMs=311\nsaveToConfirmedGalleryMs=767\n"
         "reviewToVerifiedPreviewMs=93\n"
     )
@@ -113,6 +114,8 @@ class CompactStillJourneyTest(unittest.TestCase):
         self.assertFalse(result["scrolled"])
         self.assertEqual(767, result["observedMs"]["saveToConfirmedGalleryMs"])
         self.assertEqual(1, result["galleryReviewActions"])
+        self.assertEqual("foreground-tagged-touch", result["input"])
+        self.assertEqual(48, result["minimumTargetDp"])
         self.assertEqual(93, result["observedMs"]["reviewToVerifiedPreviewMs"])
 
     def test_needs_a_visible_exact_png_unchanged_project_and_cleanup(self):
@@ -122,6 +125,8 @@ class CompactStillJourneyTest(unittest.TestCase):
             self.GOOD.replace("originalSceneUnchanged=true\n", ""),
             self.GOOD.replace("syntheticImageRemoved=true\n", ""),
             self.GOOD.replace("exactGalleryReviewUserActions=1\n", ""),
+            self.GOOD.replace("foreground-tagged-touch", "unverified-coordinates"),
+            self.GOOD.replace("compactMinimumTargetDp=48", "compactMinimumTargetDp=47"),
             self.GOOD.replace("reviewToVerifiedPreviewMs=93\n", ""),
             self.GOOD.replace("endToPlayheadMs=51", "endToPlayheadMs=-1"),
             self.GOOD.replace("endToPlayheadMs=51", "motionTabToOrbitMs=51"),

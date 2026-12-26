@@ -156,10 +156,13 @@ def verify_compact_still_journey(receipt: str) -> dict:
         "originalSceneUnchanged=true",
         "syntheticImageRemoved=true",
         "exactGalleryReviewUserActions=1",
+        "compactInput=foreground-tagged-touch",
+        "compactMinimumTargetDp=48",
     ], ("motionTabToOrbitMs", "endToPlayheadMs", "exportToGalleryActionMs", "saveToConfirmedGalleryMs",
         "reviewToVerifiedPreviewMs"))
     return {"guestActions": 5, "scrolled": False, "matchesSelectedPlayhead": True,
-            "galleryReviewActions": 1, "observedMs": durations}
+            "galleryReviewActions": 1, "input": "foreground-tagged-touch", "minimumTargetDp": 48,
+            "observedMs": durations}
 
 
 def main() -> None:

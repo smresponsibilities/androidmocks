@@ -71,6 +71,16 @@ row shows a failure instead of substituting another photo. Closing review does n
 block another export or change the project. The receipt ends with a new export,
 project switch or process exit; no Gallery item is opened or shared automatically.
 
+Play/Pause stays beside the time so a reviewed pose does not push the primary
+playback control below the compact dock. The compact Android acceptance test
+uses real screen touches on freshly
+identified, enabled and labelled controls in the foreground Studio window.
+Each touch target must be at least 48 dp and expose its accessibility action.
+It tests the saved Gallery image against the selected render and checks that
+reviewing it leaves the source scene and saved bytes unchanged. The screenshot
+and labelled-target diagnostics are evidence on failure, never alternate
+pass conditions.
+
 Files uses the user-authorized [Create Document](https://developer.android.com/training/data-storage/shared/documents-files#create-file)
 result and explicit truncating write mode. Some providers grant only a write
 or return a readability stream without stable file size. In that case Studio

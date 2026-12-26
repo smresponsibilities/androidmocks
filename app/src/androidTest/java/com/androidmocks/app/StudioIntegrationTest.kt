@@ -510,15 +510,15 @@ class StudioIntegrationTest {
                 activity.scrubMotion(700_000)
                 assertSame(original,activity.activeDocument)
             }
-            clickStudioText(R.string.studio_motion)
-            clickStudioText(R.string.motion_next_frame,scrollInspector=true)
+            verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
+            verifiedStudioAction(R.string.motion_next_frame,StudioActionId.NEXT_FRAME)
             val source = requireNotNull(original.scene.motion)
             val keyedRig = source.evaluate(733_333)
             scenario.onActivity {
                 assertEquals(keyedRig,requireNotNull(it.studioViewport).displayedStudioRig)
                 assertSame(original,it.activeDocument)
             }
-            clickStudioText(R.string.motion_insert_at_playhead,scrollInspector=true)
+            verifiedStudioAction(R.string.motion_insert_at_playhead,StudioActionId.INSERT_POSE)
             scenario.onActivity {
                 val keyed = requireNotNull(it.activeDocument)
                 assertEquals(original.revision+1,keyed.revision)
@@ -553,7 +553,7 @@ class StudioIntegrationTest {
         try {
             launchProject().use { scenario ->
                 val started=frame(scenario,0)
-                clickStudioText(R.string.studio_motion)
+                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
                 lateinit var saved:ProjectDocument
                 val reviewUs=733_333L
                 val inUs=600_000L
@@ -592,11 +592,11 @@ class StudioIntegrationTest {
                 }
                 // Use real controls to prove playback stayed paused and the
                 // rebound range belongs to the fresh editable timeline.
-                clickStudioText(R.string.motion_play,performClick=false,scrollInspector=true)
+                verifiedStudioAction(R.string.motion_play,StudioActionId.PLAYBACK,tap=false)
                 scenario.onActivity { activity ->
                     assertEquals(originalTimeline.evaluate(reviewUs),checkNotNull(activity.studioViewport).displayedStudioRig)
                 }
-                clickStudioText(R.string.motion_review_jump_in,scrollInspector=true)
+                clickStudioText(R.string.motion_review_jump_in,scrollInspector=true,fresh=true)
                 frame(scenario,recreated)
                 scenario.onActivity { activity ->
                     assertEquals(originalTimeline.evaluate(inUs),checkNotNull(activity.studioViewport).displayedStudioRig)
@@ -795,12 +795,30 @@ class StudioIntegrationTest {
         java.io.File(java.io.File(context.cacheDir,"studio-visual").apply { mkdirs() },name).writeBytes(bytes)
     }
 
+    private fun verifiedStudioAction(id:Int,tag:String,tap:Boolean=true) {
+        val instrument=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val ui=instrument.uiAutomation
+        val service=requireNotNull(ui.serviceInfo)
+        val oldFlags=service.flags
+        service.flags=oldFlags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+            android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        ui.serviceInfo=service
+        try {
+            val action=VerifiedStudioTouch(ui,instrument.targetContext)
+            if(tap) { action.tap(id,tag); instrument.waitForIdleSync() }
+            else action.assertActionable(id,tag)
+        } finally {
+            service.flags=oldFlags
+            ui.serviceInfo=service
+        }
+    }
+
     /** Real accessibility actions against Compose virtual nodes, not direct calls to editor state.
      * Android's provider text-search shortcut need not enumerate all virtual descendants.
      * Walk the current application window explicitly, keeping touch size and action assertions.
      */
     private fun clickStudioText(labelId: Int, performClick: Boolean=true, visibleTextOnly: Boolean=false,
-        scrollInspector: Boolean=false) {
+        scrollInspector: Boolean=false,fresh:Boolean=false) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=instrumentation.uiAutomation
         val label=instrumentation.targetContext.getString(labelId)
@@ -817,11 +835,19 @@ class StudioIntegrationTest {
         val service=requireNotNull(automation.serviceInfo)
         val previousFlags=service.flags
         service.flags=previousFlags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        if(fresh) service.flags=service.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         automation.serviceInfo=service
         val seen=linkedSetOf<String>()
         try {
             val deadline=SystemClock.elapsedRealtime()+(if(scrollInspector) 14_000L else 8_000L)
+            var refreshedAt=Long.MIN_VALUE
             while(SystemClock.elapsedRealtime()<deadline) {
+                val now=SystemClock.elapsedRealtime()
+                if(fresh && android.os.Build.VERSION.SDK_INT>=33 &&
+                    (refreshedAt==Long.MIN_VALUE || now-refreshedAt>=400L)) {
+                    automation.clearCache()
+                    refreshedAt=now
+                }
                 val active=automation.rootInActiveWindow
                 val root=active?.takeIf { it.packageName?.toString()==packageName }
                     ?: automation.windows.sortedByDescending { it.isActive || it.isFocused }

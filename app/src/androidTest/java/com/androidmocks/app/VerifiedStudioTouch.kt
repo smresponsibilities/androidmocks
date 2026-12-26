@@ -1,0 +1,131 @@
+package com.androidmocks.app
+
+import android.app.UiAutomation
+import android.content.Context
+import android.graphics.Rect
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+
+/** Native guest input. Match one fresh, full-size Android control in the active
+ * Studio window before sending touch input; there is no guessed-coordinate fallback.
+ */
+internal class VerifiedStudioTouch(private val ui:UiAutomation,private val context:Context) {
+    private val studioPackage get()=context.packageName
+    private data class CompactTapTarget(val windowId:Int,val bounds:Rect)
+
+    /** A real screen touch in the exact labelled Android action, not a click
+     * on a stale virtual node or coordinates inferred from the screenshot.
+     */
+    private fun target(id:Int,tag:String):CompactTapTarget {
+        val label=context.getString(id)
+        val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()
+        var last="no foreground Studio window"
+        fun tagged(node:AccessibilityNodeInfo):Boolean=node.viewIdResourceName?.substringAfterLast('/')==tag
+        fun inspect():CompactTapTarget? {
+            val owner=foregroundStudioRoots().singleOrNull() ?: run { last="no unique foreground Studio window"; return null }
+            val rootBounds=Rect().also(owner::getBoundsInScreen)
+            val nodes=nodesIn(listOf(owner))
+            val matches=nodes.filter(::tagged)
+            val candidate=matches.singleOrNull() ?: run {
+                last="tagged=${matches.size} matchingLabel=${nodes.count { labelMatches(it,label) }}"
+                return null
+            }
+            if(!candidate.refresh() || !tagged(candidate)) {
+                last="obsolete tagged node"
+                return null
+            }
+            val bounds=Rect().also(candidate::getBoundsInScreen)
+            val directLabel=labelMatches(candidate,label)
+            val labelled=directLabel || nodesIn(listOf(candidate)).take(12).any {
+                it.windowId==owner.windowId && it.isVisibleToUser && labelMatches(it,label)
+            }
+            val canClick=candidate.actionList.any { it.id==AccessibilityNodeInfo.ACTION_CLICK }
+            val contained=rootBounds.contains(bounds)
+            last="labelled=$labelled directLabel=$directLabel visible=${candidate.isVisibleToUser} " +
+                "enabled=${candidate.isEnabled} clickable=${candidate.isClickable} clickAction=$canClick " +
+                "inForegroundBounds=$contained widthPx=${bounds.width()} heightPx=${bounds.height()} minimumPx=$minimum"
+            if(candidate.windowId!=owner.windowId || candidate.packageName?.toString()!=studioPackage ||
+                !contained || !labelled || !candidate.isVisibleToUser || !candidate.isEnabled ||
+                !candidate.isClickable || !canClick || bounds.width()<minimum || bounds.height()<minimum) return null
+            return CompactTapTarget(owner.windowId,bounds)
+        }
+
+        var previous:CompactTapTarget?=null
+        var accepted:CompactTapTarget?=null
+        var lastClear=Long.MIN_VALUE
+        val deadline=SystemClock.elapsedRealtime()+22_000L
+        do {
+            // Compose replaces the Orbit starters as a whole after authoring;
+            // do not reuse cached child identities from the outgoing tree.
+            val now=SystemClock.elapsedRealtime()
+            if(Build.VERSION.SDK_INT>=33 && (lastClear==Long.MIN_VALUE || now-lastClear>=400)) {
+                ui.clearCache()
+                lastClear=now
+            }
+            val current=inspect()
+            if(current!=null && current==previous && inspect()==current) accepted=current
+            previous=current
+            if(accepted!=null) break
+            SystemClock.sleep(100L)
+        } while(SystemClock.elapsedRealtime()<deadline)
+
+        val target=accepted ?: throw AssertionError("Compact action '$label' ($tag) not attested: $last")
+        assertEquals("Foreground control changed just before touch: $tag",target,inspect())
+        return target
+    }
+
+    fun assertActionable(id:Int,tag:String) { target(id,tag) }
+
+    fun tap(id:Int,tag:String):Long {
+        val target=target(id,tag)
+        val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()
+        assertTrue("Touch window lost foreground: $tag",foregroundStudioRoots().any { it.windowId==target.windowId })
+        val started=SystemClock.uptimeMillis()
+        val observed=SystemClock.elapsedRealtime()
+        fun inject(kind:Int):Boolean {
+            val e=MotionEvent.obtain(started,SystemClock.uptimeMillis(),kind,
+                target.bounds.exactCenterX(),target.bounds.exactCenterY(),0).apply {
+                source=InputDevice.SOURCE_TOUCHSCREEN
+            }
+            return try { ui.injectInputEvent(e,true) } finally { e.recycle() }
+        }
+        assertTrue("Touch down rejected by Android: $tag",inject(MotionEvent.ACTION_DOWN))
+        var released=false
+        try {
+            SystemClock.sleep(32)
+            released=inject(MotionEvent.ACTION_UP)
+            assertTrue("Touch up rejected by Android: $tag",released)
+        } finally { if(!released) inject(MotionEvent.ACTION_CANCEL) }
+        Log.i("AndroidMocksPickerProbe","compactTouch=$tag widthPx=${target.bounds.width()} heightPx=${target.bounds.height()} minimumPx=$minimum")
+        return observed
+    }
+
+    private fun labelMatches(node:AccessibilityNodeInfo,label:String):Boolean =
+        node.text?.toString()==label || node.contentDescription?.toString()==label
+
+    private fun foregroundStudioRoots():List<AccessibilityNodeInfo> {
+        val active=ui.rootInActiveWindow
+        if(active!=null) return listOf(active).filter { it.packageName?.toString()==studioPackage }
+        return ui.windows.filter { it.isActive || it.isFocused }.mapNotNull { it.root }.filter {
+            it.packageName?.toString()==studioPackage
+        }.distinctBy { it.windowId }.takeIf { it.size==1 }.orEmpty()
+    }
+
+    private fun nodesIn(roots:List<AccessibilityNodeInfo>):List<AccessibilityNodeInfo> {
+        val pending=ArrayDeque<AccessibilityNodeInfo>()
+        roots.forEach(pending::add)
+        val result=ArrayList<AccessibilityNodeInfo>()
+        while(pending.isNotEmpty() && result.size<600) {
+            val node=pending.removeFirst()
+            result.add(node)
+            repeat(node.childCount) { node.getChild(it)?.let(pending::add) }
+        }
+        return result
+    }
+}

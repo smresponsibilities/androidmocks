@@ -44,7 +44,8 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             if (canCancel) OutlinedButton(onClick=cancelPreparation,modifier=Modifier.heightIn(min=48.dp)) {
                 Text(stringResource(R.string.still_cancel_preparation))
             }
-            if(reviewGallery!=null) OutlinedButton(onClick=reviewGallery,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+            if(reviewGallery!=null) OutlinedButton(onClick=reviewGallery,
+                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).studioActionId(StudioActionId.REVIEW_GALLERY)) {
                 Text(stringResource(R.string.still_gallery_review))
             }
             val fileType=stringResource(if(format==StillFormat.PNG) R.string.still_format_png else R.string.still_format_jpeg)
@@ -95,7 +96,9 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             // through aspect/size/alpha controls on a compact or large-text screen.
             Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) Button(onClick={save(StillDestination.GALLERY)},enabled=block==null,
-                    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_gallery)) }
+                    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).studioActionId(StudioActionId.SAVE_GALLERY)) {
+                    Text(stringResource(R.string.still_gallery))
+                }
                 OutlinedButton(onClick={save(StillDestination.DOCUMENT)},enabled=block==null,
                     modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_save_to_files)) }
                 OutlinedButton(onClick={save(StillDestination.SHARE)},enabled=block==null,

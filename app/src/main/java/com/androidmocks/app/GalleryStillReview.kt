@@ -98,7 +98,8 @@ internal fun GalleryStillReviewDialog(state:GalleryStillReview.State,dismiss:()-
                 }),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
             }
         } },
-        confirmButton={ TextButton(onClick=dismiss,modifier=Modifier.heightIn(min=48.dp)) {
+        confirmButton={ TextButton(onClick=dismiss,
+            modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_REVIEW)) {
             Text(stringResource(R.string.still_gallery_review_close))
         } })
 }

@@ -1,0 +1,25 @@
+package com.androidmocks.app
+
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+
+/** Stable identities for user actions whose Compose content is replaced or
+ * moved into a different Android window during the compact Studio journey.
+ * Do not add extra accessibility nodes or replace a control's visible label.
+ */
+internal object StudioActionId {
+    const val ORBIT_REVEAL="studio_action_orbit_reveal"
+    const val END_POSE="studio_action_end_pose"
+    const val NEXT_FRAME="studio_action_next_frame"
+    const val INSERT_POSE="studio_action_insert_pose"
+    const val PLAYBACK="studio_action_playback"
+    const val EXPORT="studio_action_export"
+    const val SAVE_GALLERY="studio_action_save_gallery"
+    const val REVIEW_GALLERY="studio_action_review_gallery"
+    const val CLOSE_REVIEW="studio_action_close_gallery_review"
+}
+
+internal fun Modifier.studioActionId(id:String):Modifier =
+    testTag(id).semantics { testTagsAsResourceId=true }

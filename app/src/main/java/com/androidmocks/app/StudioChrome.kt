@@ -145,7 +145,7 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
                 }
                 val exportLabel=stringResource(R.string.studio_export)
                 Button(onClick=export,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)
-                    .semantics { contentDescription=exportLabel }){Text(exportLabel)}
+                    .studioActionId(StudioActionId.EXPORT).semantics { contentDescription=exportLabel }){Text(exportLabel)}
             }
             HorizontalDivider(color=StudioStroke)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {

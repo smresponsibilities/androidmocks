@@ -73,29 +73,36 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         val seek = enabled && !playing && duration>0
         // At the top of the authored editor, before anything that can wrap a
         // whole row at enlarged text, keep the exact review controls reachable.
-        Text(stringResource(R.string.motion_time,MotionSeconds.format(cursor),MotionSeconds.format(duration)))
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.motion_time,MotionSeconds.format(cursor),MotionSeconds.format(duration)),
+                modifier=Modifier.weight(1f))
+            Button(onClick=toggle,enabled=enabled && (playing || reviewWindow!=null),
+                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.PLAYBACK)) {
+                Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
+            }
+        }
         if (duration>0) {
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick={scrub(duration)},enabled=seek && cursor<duration,
-                    modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_end_frame)) }
+                    modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.END_POSE)) {
+                    Text(stringResource(R.string.motion_end_frame))
+                }
                 OutlinedButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=true))},
-                    enabled=seek && cursor<duration,modifier=Modifier.heightIn(min=48.dp)) {
+                    enabled=seek && cursor<duration,modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.NEXT_FRAME)) {
                     Text(stringResource(R.string.motion_next_frame))
                 }
             }
         }
         if (duration>0 && time!=null) {
             // Inserting the reviewed frame belongs with seeking. Keep its full
-            // touch target above the transport, not clipped at the dock edge.
+            // touch target before helper actions, not clipped at the dock edge.
             OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor),
-                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).studioActionId(StudioActionId.INSERT_POSE)) {
                 Text(stringResource(R.string.motion_insert_at_playhead))
             }
         }
         FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            Button(onClick=toggle,enabled=enabled && (playing || reviewWindow!=null),modifier=Modifier.heightIn(min=48.dp)) {
-                Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
-            }
             if (time!=null) TextButton(onClick=exit,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
                 Text(stringResource(R.string.motion_edit))
             } else TextButton(onClick=add,enabled=enabled && keys.size<MotionTimeline.MAX_KEYFRAMES,
@@ -185,7 +192,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
 @Composable private fun MotionStarters(preset:(StudioMotionPreset)->Unit,enabled:Boolean,fullWidth:Boolean=false) {
     val controls: @Composable (Modifier)->Unit = { button ->
         OutlinedButton(onClick={preset(StudioMotionPreset.ORBIT_REVEAL)},enabled=enabled,
-            modifier=button) { Text(stringResource(R.string.motion_orbit)) }
+            modifier=button.studioActionId(StudioActionId.ORBIT_REVEAL)) { Text(stringResource(R.string.motion_orbit)) }
         OutlinedButton(onClick={preset(StudioMotionPreset.PUSH_IN)},enabled=enabled,
             modifier=button) { Text(stringResource(R.string.motion_push)) }
     }

@@ -100,3 +100,14 @@ samples, requires failure and no published output, then releases the wait and
 requires a clean exact retry. This is not evidence of recovering an indefinitely
 hung device driver. Sources: [MediaCodec release](https://developer.android.com/reference/android/media/MediaCodec#release()),
 [MediaMuxer descriptor ownership](https://developer.android.com/reference/android/media/MediaMuxer#MediaMuxer(java.io.FileDescriptor,%20int)).
+
+
+Screenshot import and exact-original relink also separate provider work from
+result delivery. An unresponsive or cancelled provider retains one of two
+admission slots until its real descriptor work finishes. A bounded dispatch
+buffer lets the next request enter while a finished reader delivers its result;
+the app still refuses a third active read and removes requests cancelled before
+dispatch. The Android relink gate holds both physical threads in these different
+states, then proves that the exact replacement succeeds while the first
+cancelled provider is still blocked. No original/project revision is changed
+by a misleading busy result or by cancellation.

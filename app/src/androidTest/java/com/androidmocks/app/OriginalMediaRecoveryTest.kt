@@ -61,14 +61,30 @@ class OriginalMediaRecoveryTest {
             } else document
             val before=primary.readBytes()
             val oldBackup=backup.takeIf(File::exists)?.readBytes()
-            assertTrue(runCatching { store.restoreOriginalPhotoStream(request) { ByteArray(4).inputStream() }.get(10,TimeUnit.SECONDS) }.isFailure)
-            assertEquals("corrupt",blob.readText())
-            fun retryExactImage() = store.restoreOriginalPhotoStream(request) { bytes.inputStream() }.get(10,TimeUnit.SECONDS).use { restored ->
-                assertEquals(expected,restored.media)
-                val preview=restored.takeBitmap()
-                try { assertEquals(Color.GREEN,preview.getPixel(8,16)) }
-                finally { preview.recycle() }
+            val malformedMayReturn=CountDownLatch(1)
+            val malformedTailEntered=CountDownLatch(1)
+            val malformedTailMayExit=CountDownLatch(1)
+            val malformed=store.restoreOriginalPhotoStream(request) {
+                check(malformedMayReturn.await(10,TimeUnit.SECONDS))
+                ByteArray(4).inputStream()
             }
+            if(cancelBeforeRetry) malformed.whenComplete { _,failure ->
+                if(failure==null) return@whenComplete
+                malformedTailEntered.countDown()
+                check(malformedTailMayExit.await(10,TimeUnit.SECONDS))
+            }
+            malformedMayReturn.countDown()
+            val mismatch=assertThrows(java.util.concurrent.ExecutionException::class.java) { malformed.get(10,TimeUnit.SECONDS) }
+            assertTrue(mismatch.cause is ProjectStorage.OriginalMediaMismatch)
+            assertEquals("corrupt",blob.readText())
+            fun startExactImage() = store.restoreOriginalPhotoStream(request) { bytes.inputStream() }
+            fun verifyExactImage(result:ProviderPhotoRead<ProjectStore.ImportedPhoto>) =
+                result.get(10,TimeUnit.SECONDS).use { restored ->
+                    assertEquals(expected,restored.media)
+                    val preview=restored.takeBitmap()
+                    try { assertEquals(Color.GREEN,preview.getPixel(8,16)) }
+                    finally { preview.recycle() }
+                }
             if (cancelBeforeRetry) {
                 val entered=CountDownLatch(1)
                 val unblock=CountDownLatch(1)
@@ -85,17 +101,25 @@ class OriginalMediaRecoveryTest {
                     }
                 }
                 try {
+                    assertTrue(malformedTailEntered.await(5,TimeUnit.SECONDS))
                     assertTrue(entered.await(5,TimeUnit.SECONDS))
                     assertTrue(cancelled.cancel(false))
                     assertThrows(CancellationException::class.java) { cancelled.get(1,TimeUnit.SECONDS) }
                     assertEquals("corrupt",blob.readText())
-                    retryExactImage() // A new verified image is usable despite the still blocked old read.
+                    val retry=startExactImage()
+                    // Both executor threads are still physically in use: one in
+                    // cancellation-unaware provider IPC and one delivering an
+                    // already-failed result. The latter is not active provider work.
+                    assertFalse("Exact retry must be admitted before the completed observer exits",retry.isDone)
+                    malformedTailMayExit.countDown()
+                    verifyExactImage(retry)
                     assertEquals(1L,closed.count)
                 } finally {
+                    malformedTailMayExit.countDown()
                     unblock.countDown()
                     assertTrue(closed.await(5,TimeUnit.SECONDS))
                 }
-            } else retryExactImage()
+            } else verifyExactImage(startExactImage())
             assertArrayEquals(bytes,requireNotNull(files.resolve(expected.sha256)).readBytes())
             assertArrayEquals(before,primary.readBytes())
             if (oldBackup==null) assertFalse(backup.exists()) else assertArrayEquals(oldBackup,backup.readBytes())

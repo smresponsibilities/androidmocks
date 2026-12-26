@@ -9,11 +9,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
-import java.util.concurrent.SynchronousQueue
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.Future
 
 /** Application-scoped I/O lane. Do not wait on returned futures on the main thread.
@@ -36,10 +32,8 @@ internal class ProjectStore(
         context.cacheDir,
     )
     private val storage by lazy(storageProvider)
-    // An old, uncooperative provider may still own one reader after cancellation.
-    // Permit one new read, but never build an unbounded queue of URI grants or files.
-    private val providerRead = ThreadPoolExecutor(0,2,10L,TimeUnit.SECONDS,
-        SynchronousQueue()) { task -> Thread(task,"StudioPhotoProvider").apply { isDaemon=true } }
+    // A cancelled external provider still owns its lane until it actually returns.
+    private val providerRead=ProviderPhotoLanes()
     // Same serialized I/O lane as save and delete; the latest successful open owns the writer.
     private val editorSessions=mutableMapOf<String,ProjectEditorSession>()
     private val saves = ProjectSaveQueue(io,ProjectDocument::projectId,ProjectDocument::revision, { storage.save(it,existingOnly=true) },saveDebounceMs)
@@ -210,21 +204,14 @@ internal class ProjectStore(
     private fun readPhoto(source:()->InputStream,limit:Long,exact:Boolean,
         finish:(ProviderPhotoRead<ImportedPhoto>,InputStream)->ImportedPhoto): ProviderPhotoRead<ImportedPhoto> {
         val read=ProviderPhotoRead<ImportedPhoto>()
-        try {
-            providerRead.execute {
+        providerRead.submit(read) {
+            withProviderPhoto(photoCache,read,limit,exact,source) { local ->
                 try {
-                    val imported=withProviderPhoto(photoCache,read,limit,exact,source) { local ->
-                        try {
-                            io.submit(Callable { read.checkActive(); finish(read,local) }).get()
-                        } catch(failure:ExecutionException) {
-                            throw failure.cause ?: failure
-                        }
-                    }
-                    read.complete(imported)
-                } catch(failure:Throwable) { read.fail(failure) }
+                    io.submit(Callable { read.checkActive(); finish(read,local) }).get()
+                } catch(failure:ExecutionException) {
+                    throw failure.cause ?: failure
+                }
             }
-        } catch(failure:RejectedExecutionException) {
-            read.fail(IOException("Other image providers are still reading",failure))
         }
         return read
     }

@@ -88,6 +88,9 @@
     <string name="still_gallery">Gallery</string>
     <string name="still_working">Preparing image…</string>
     <string name="still_saved">Image saved</string>
+    <string name="still_saved_unverified">Image written. This provider did not let AndroidMocks verify it. Open the file before sharing.</string>
+    <string name="still_destination_error">Could not write a complete image. Try another destination.</string>
+    <string name="still_incomplete_output">Could not finish the export or confirm cleanup. Check the destination for an incomplete file.</string>
     <string name="still_project_unavailable">Wait for the project to open before exporting.</string>
     <string name="still_missing_original">Restore, replace, or clear the missing screen image before exporting.</string>
     <string name="still_media_active">Wait for the screen image to finish preparing.</string>

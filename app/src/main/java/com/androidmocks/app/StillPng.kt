@@ -2,16 +2,18 @@ package com.androidmocks.app
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
 import com.androidmocks.model.StillPixels
 import com.androidmocks.model.StillSize
 import java.io.ByteArrayOutputStream
-import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 
 /** CPU conversion, compression and provider writes run off the native owner thread. */
@@ -40,24 +42,21 @@ internal object StillPng {
         } finally { bitmap.recycle() }
     }
 
-    fun writeDocument(context: Context, uri: Uri, bytes: ByteArray) {
+    fun writeDocument(context: Context, uri: Uri, bytes: ByteArray): StillPublication.Result {
         require(uri.scheme == "content")
-        val resolver = context.contentResolver
-        try {
-            requireNotNull(resolver.openOutputStream(uri,"w")).use { it.write(bytes) }
-        } catch (failure: IOException) {
-            // Best effort: not every DocumentsProvider supports deletion.
-            runCatching { resolver.delete(uri,null,null) }
-            throw failure
-        } catch (failure: RuntimeException) {
-            runCatching { resolver.delete(uri,null,null) }
-            throw failure
-        }
+        val resolver=context.contentResolver
+        return StillPublication.save(bytes,StillOutputTarget(
+            write={resolver.openOutputStream(uri,"wt")},
+            read={openReadback(resolver,uri)},
+            publish={true}, // SAF owns visibility; it has no pending-row equivalent.
+            discard={resolver.delete(uri,null,null)>0},
+        ),allowUnchecked=true)
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    fun writeGallery(context: Context, name: String, bytes: ByteArray, format: StillFormat = StillFormat.PNG) {
+    fun writeGallery(context: Context, name: String, bytes: ByteArray, format: StillFormat = StillFormat.PNG): StillPublication.Result {
         require(name.endsWith(".${format.extension}",ignoreCase=true))
+        StillPublication.validate(bytes)
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME,name)
@@ -65,18 +64,27 @@ internal object StillPng {
             put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/AndroidMocks")
             put(MediaStore.Images.Media.IS_PENDING,1)
         }
-        val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values))
-        try {
-            requireNotNull(resolver.openOutputStream(uri,"w")).use { it.write(bytes) }
-            check(resolver.update(uri,ContentValues().apply {
+        val uri=resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)
+            ?: return StillPublication.Result.FAILED
+        return StillPublication.save(bytes,StillOutputTarget(
+            write={resolver.openOutputStream(uri,"wt")},
+            read={openReadback(resolver,uri)},
+            publish={resolver.update(uri,ContentValues().apply {
                 put(MediaStore.Images.Media.IS_PENDING,0)
-            },null,null) == 1)
-        } catch (failure: IOException) {
-            runCatching { resolver.delete(uri,null,null) }
-            throw failure
-        } catch (failure: RuntimeException) {
-            runCatching { resolver.delete(uri,null,null) }
-            throw failure
+            },null,null)==1},
+            discard={resolver.delete(uri,null,null)>0},
+        ),allowUnchecked=false)
+    }
+
+    /** An unknown-size pipe is not a stable readback proof. Never consume one to check an export. */
+    private fun openReadback(resolver: ContentResolver,uri: Uri): InputStream? {
+        val descriptor=resolver.openFileDescriptor(uri,"r") ?: return null
+        var transferred=false
+        try {
+            if (descriptor.statSize<0L) return null
+            return ParcelFileDescriptor.AutoCloseInputStream(descriptor).also { transferred=true }
+        } finally {
+            if (!transferred) descriptor.close()
         }
     }
 }

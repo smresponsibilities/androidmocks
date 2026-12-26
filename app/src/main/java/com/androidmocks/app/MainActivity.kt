@@ -455,8 +455,8 @@ class MainActivity : ComponentActivity() {
             val context = applicationContext
             val handler = exportHandler
             holder.worker.execute {
-                val ok=runCatching { StillPng.writeDocument(context,uri,bytes) }.isSuccess
-                handler.post { holder.finish(token,if(ok) R.string.still_saved else R.string.still_error) }
+                val receipt=runCatching { StillPng.writeDocument(context,uri,bytes) }.getOrDefault(StillPublication.Result.FAILED)
+                handler.post { holder.finish(token,receipt.message()) }
             }
         }
     }
@@ -517,9 +517,10 @@ class MainActivity : ComponentActivity() {
                     val bytes=runCatching { StillPng.encode(size,rgba,format) }.getOrNull()
                     when (destination) {
                         StillDestination.GALLERY -> {
-                            val saved = bytes != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                                runCatching { StillPng.writeGallery(context,name,bytes,format) }.isSuccess
-                            handler.post { holder.finish(token,if(saved) R.string.still_saved else R.string.still_error) }
+                            val receipt = if (bytes != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                                runCatching { StillPng.writeGallery(context,name,bytes,format) }.getOrDefault(StillPublication.Result.FAILED)
+                            else null
+                            handler.post { holder.finish(token,receipt?.message() ?: R.string.still_error) }
                         }
                         StillDestination.DOCUMENT -> handler.post {
                             if (bytes == null) holder.finish(token,R.string.still_error)
@@ -949,6 +950,13 @@ private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val 
     val block:StillExportBlock?,val surface:StudioSurfaceSize?,val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
+
+private fun StillPublication.Result.message(): Int = when (this) {
+    StillPublication.Result.VERIFIED -> R.string.still_saved
+    StillPublication.Result.WRITTEN_UNVERIFIED -> R.string.still_saved_unverified
+    StillPublication.Result.FAILED -> R.string.still_destination_error
+    StillPublication.Result.CLEANUP_UNCONFIRMED -> R.string.still_incomplete_output
+}
 
 private const val MOTION_INSPECTOR_TAB=4
 

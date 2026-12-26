@@ -47,3 +47,20 @@ not the screen aspect or Compose layout. Fixed frames show their exact recipe
 dimensions. The current surface is cleared when it disappears; no stale size
 is guessed. This changes neither the offscreen projection nor the native
 renderer/export format.
+
+## Still publication receipts
+
+PNG and JPEG use the same bounded byte-for-byte write verification, including
+end of stream. **Image saved** follows a successful write close and matching
+readback. Gallery rows stay [pending and owner-only](https://developer.android.com/reference/android/provider/MediaStore.MediaColumns#IS_PENDING)
+until that check passes. A mismatched image or failed publication rolls back the
+output. If the provider will not confirm removal, Studio says the destination
+may contain an incomplete item rather than claiming cleanup.
+
+Files uses the user-authorized [Create Document](https://developer.android.com/training/data-storage/shared/documents-files#create-file)
+result and explicit truncating write mode. Some providers grant only a write
+or return a readability stream without stable file size. In that case Studio
+can report a completed write, but does not mark it verified or delete a file
+merely because readback was unavailable. This does not promise a wall-clock
+bound for a provider call or crash recovery after the OS kills publication.
+Share uses a separate private, expiring file; it is unchanged.

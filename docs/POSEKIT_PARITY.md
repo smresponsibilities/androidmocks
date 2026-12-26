@@ -227,3 +227,11 @@ during the current editing session. If the project format cannot represent a
 cropped easing curve without distortion, Studio leaves the original alone.
 Confirmed in JVM model tests; Android Studio UI is build-checked, not newly
 device-certified. This does not enable MP4 export.
+
+
+**Save range as project** is the non-destructive alternative. Give the clip a
+fresh name and select setup-only or the existing private screen image. The
+new project keeps the original camera, look and still settings. Its motion
+starts at the range’s first pose. Creating it does not switch away from or
+overwrite the source. A missing image never silently changes a full-copy request into a
+setup-only copy. No copying of the original provider URI or external upload.

@@ -1,6 +1,7 @@
 package com.androidmocks.app
 
 import com.androidmocks.model.MotionKeyframe
+import com.androidmocks.model.MotionReviewRange
 import com.androidmocks.model.MotionTimeline
 import com.androidmocks.model.StudioDevice
 import com.androidmocks.model.StudioLookPreset
@@ -41,4 +42,40 @@ class ProjectForkTest {
             source.edit(screenMedia=null).fork("missing-image",includeImage=true)
         }
     }
+    @Test fun reviewVariantZeroBasesItsOwnMotionAndPreservesOriginalLookMediaTimingAndRevision() {
+        val timeline=checkNotNull(source.scene.motion)
+        val end=timeline.durationUs-22_119
+        val review=checkNotNull(MotionReviewRange.create(timeline,110_011,end))
+        val variant=checkNotNull(source.motionVariant(review))
+        val fork=variant.fork("short-reveal",includeImage=true)
+        val shorter=checkNotNull(fork.scene.motion)
+
+        assertEquals(0L,fork.revision)
+        assertEquals(0,fork.motionIndex)
+        assertEquals(source.scene,fork.scene.copy(motion=timeline))
+        assertEquals(source.stillExport,fork.stillExport)
+        assertEquals("COVER",fork.screenFit)
+        assertSame(source.screenMedia,fork.screenMedia)
+        assertEquals(end-110_011,shorter.durationUs)
+        assertEquals(timeline.evaluate(110_011),shorter.evaluate(0))
+        assertEquals(timeline.evaluate(end),shorter.evaluate(shorter.durationUs))
+        assertSame(timeline,source.scene.motion)
+        assertEquals(1L,source.revision)
+        assertEquals(1,source.motionIndex)
+    }
+
+    @Test fun staleWholeAndLayoutOnlyReviewNeverFallBackToFullCopyOrCarryMedia() {
+        val timeline=checkNotNull(source.scene.motion)
+        val reviewed=checkNotNull(MotionReviewRange.create(timeline,10_111,40_007))
+        val stale=source.copy(scene=source.scene.copy(motion=MotionTimeline(timeline.keyframes)))
+        assertNull(stale.motionVariant(reviewed))
+        val whole=checkNotNull(MotionReviewRange.create(timeline,0,timeline.durationUs))
+        assertNull(source.motionVariant(whole))
+
+        val variant=checkNotNull(source.motionVariant(reviewed)).fork("layout-version",includeImage=false)
+        assertEquals(emptySet<String>(),variant.mediaHashes)
+        assertEquals(29_896L,variant.scene.motion?.durationUs)
+        assertNotNull(source.screenMedia)
+    }
+
 }

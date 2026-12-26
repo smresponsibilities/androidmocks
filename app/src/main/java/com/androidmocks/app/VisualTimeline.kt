@@ -44,7 +44,7 @@ import com.androidmocks.model.TimelineLayout
 
 internal data class MotionReviewOptions(val scope: MotionReviewScope,val custom: MotionReviewRange?,val repeat: Boolean,
     val chooseScope:(MotionReviewScope)->Unit,val setRange:(MotionTimeline,Long,Long)->Unit,val chooseRepeat:(Boolean)->Unit,
-    val trimRange:(MotionReviewRange)->Unit)
+    val trimRange:(MotionReviewRange)->Unit,val copyRange:(MotionReviewRange)->Unit)
 
 @Composable
 internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boolean, index: Int,
@@ -259,7 +259,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                     Text(stringResource(R.string.motion_review_jump_out))
                 }
             }
-            review.custom?.let { TrimReviewedMotion(timeline,it,window,enabled,review.trimRange) }
+            review.custom?.let { TrimReviewedMotion(timeline,it,window,enabled,review.trimRange,review.copyRange) }
         }
     }
     val source=editing
@@ -270,12 +270,17 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
 }
 
 @Composable private fun TrimReviewedMotion(timeline: MotionTimeline,range: MotionReviewRange,window: MotionPreviewWindow,
-    enabled: Boolean,apply:(MotionReviewRange)->Unit) {
+    enabled: Boolean,apply:(MotionReviewRange)->Unit,copy:(MotionReviewRange)->Unit) {
     if (window.startUs==0L && window.endUs==timeline.durationUs) return
     val result=remember(timeline,range) { MotionTrim.keep(timeline,window.startUs,window.endUs) }
     var confirm by remember(timeline,range,enabled) { mutableStateOf(false) }
-    OutlinedButton(onClick={confirm=true},enabled=enabled && result!=null,modifier=Modifier.heightIn(min=48.dp)) {
-        Text(stringResource(R.string.motion_trim_review))
+    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick={copy(range)},enabled=enabled && result!=null,modifier=Modifier.heightIn(min=48.dp)) {
+            Text(stringResource(R.string.motion_copy_review))
+        }
+        TextButton(onClick={confirm=true},enabled=enabled && result!=null,modifier=Modifier.heightIn(min=48.dp)) {
+            Text(stringResource(R.string.motion_trim_review))
+        }
     }
     if (result==null) {
         Text(stringResource(R.string.motion_trim_unsupported),style=MaterialTheme.typography.bodySmall)

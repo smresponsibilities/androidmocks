@@ -46,6 +46,8 @@
     <string name="motion_trim_unsupported">This range can’t be trimmed without changing its motion. Try moving the in or out point.</string>
     <string name="motion_trim_confirm">Keep %1$s to %2$s s as a new %3$s s timeline in this project? Motion outside the range will be removed. Use Undo to restore it in this session.</string>
     <string name="motion_trim_apply">Trim motion</string>
+    <string name="motion_copy_review">Save range as project</string>
+    <string name="motion_copy_review_note">The new project keeps only the reviewed motion. It won’t update the original project or switch away from it.</string>
     <string name="motion_review_no_duration">This pose has no hold or move to preview. Choose a different pose or the whole motion.</string>
     <string name="motion_review_limits">%1$s · Preview: %2$s to %3$s s</string>
     <string name="motion_first_frame">First frame</string>

@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
     private var projectName by mutableStateOf("")
     private var projectCreation by mutableStateOf(ProjectCreation.EMPTY)
     private var projectCopySaved by mutableStateOf<String?>(null)
+    private var projectForkRange by mutableStateOf<MotionReviewRange?>(null)
     private var projectLoading by mutableStateOf(true)
     private var projectOpenMessage by mutableStateOf<Int?>(null)
     private var openingProject = false
@@ -259,7 +260,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun listProjects() {
+    private fun listProjects() = showProjects(null)
+
+    private fun showProjects(clip: MotionReviewRange?) {
         if (projectLoading || exportingOrImporting() || projectsLoading) return
         pauseMotion()
         projectsOpen = true
@@ -267,7 +270,9 @@ class MainActivity : ComponentActivity() {
         projectActionFailed = false
         if (document != null) projectOpenMessage = null
         projectName = ""
-        projectCreation = ProjectCreation.EMPTY
+        projectForkRange = clip
+        projectCreation = if (clip==null) ProjectCreation.EMPTY
+            else if (canCreateProject(ProjectCreation.WITH_IMAGE)) ProjectCreation.WITH_IMAGE else ProjectCreation.LAYOUT
         projectCopySaved = null
         val future = projectStore.listIds()
         photoWorker.execute {
@@ -302,8 +307,12 @@ class MainActivity : ComponentActivity() {
         val current = document ?: return
         val includeImage = projectCreation == ProjectCreation.WITH_IMAGE
         if (includeImage && (missingMedia || current.screenMedia == null)) return
-        val source = current.copy(scene=editor.scene,screenFit=screenFit.name,
+        val live = current.copy(scene=editor.scene,screenFit=screenFit.name,
             motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0),stillExport=stillExport)
+        val clip=projectForkRange
+        val source=if (clip==null) live else
+            clip.takeIf { it===motionReviewRange && motionReviewScope==MotionReviewScope.CUSTOM }
+                ?.let(live::motionVariant) ?: run { projectActionFailed=true; return }
         projectsLoading = true
         projectActionFailed = false
         projectCopySaved = null
@@ -319,6 +328,10 @@ class MainActivity : ComponentActivity() {
                     projectIds = (projectIds + saved.projectId).distinct().sorted()
                     projectCopySaved = saved.projectId
                     projectName = ""
+                    if (clip!=null && projectForkRange===clip) {
+                        projectForkRange=null
+                        projectCreation=ProjectCreation.EMPTY
+                    }
                 }
             }
         }
@@ -359,27 +372,31 @@ class MainActivity : ComponentActivity() {
     @Composable private fun ProjectDialogs() {
         cleanupUi?.let { state -> PrivateCleanupDialog(state,{cleanupUi=null},::applyPrivateCleanup) }
         if (projectsOpen && cleanupUi==null) AlertDialog(onDismissRequest={ if (!projectLoading) { projectsOpen=false; projectDelete=null } },
-            title={ Text(stringResource(R.string.project_list)) },
+            title={ Text(stringResource(if(projectForkRange!=null) R.string.motion_copy_review else R.string.project_list)) },
             text={ Column(Modifier.heightIn(max=350.dp).verticalScroll(rememberScrollState())) {
                 val busy = projectsLoading || projectLoading
                 if (busy) CircularProgressIndicator()
                 if (projectActionFailed) Text(stringResource(R.string.project_action_failed))
                 projectOpenMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
-                if (!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
-                projectCopySaved?.let { Text(stringResource(R.string.project_copy_saved,it)) }
-                TextButton(onClick=::previewPrivateCleanup,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)) {
-                    Text(stringResource(R.string.project_storage_review))
-                }
-                for (id in projectIds) Row(verticalAlignment=Alignment.CenterVertically) {
-                    TextButton(onClick={ openProject(ProjectOpenRequest.Existing(id)) },enabled=!busy && id!=document?.projectId,
-                        modifier=Modifier.weight(1f)) { Text(id) }
-                    if(id!=document?.projectId) TextButton(onClick={ projectDelete=id },enabled=!busy) { Text(stringResource(R.string.project_delete)) }
+                if (projectForkRange!=null) Text(stringResource(R.string.motion_copy_review_note))
+                else {
+                    if (!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
+                    projectCopySaved?.let { Text(stringResource(R.string.project_copy_saved,it),
+                        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
+                    TextButton(onClick=::previewPrivateCleanup,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)) {
+                        Text(stringResource(R.string.project_storage_review))
+                    }
+                    for (id in projectIds) Row(verticalAlignment=Alignment.CenterVertically) {
+                        TextButton(onClick={ openProject(ProjectOpenRequest.Existing(id)) },enabled=!busy && id!=document?.projectId,
+                            modifier=Modifier.weight(1f)) { Text(id) }
+                        if(id!=document?.projectId) TextButton(onClick={ projectDelete=id },enabled=!busy) { Text(stringResource(R.string.project_delete)) }
+                    }
                 }
                 OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
                     enabled=!busy,singleLine=true,label={ Text(stringResource(R.string.project_name)) })
                 Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    ProjectCreation.entries.forEach { mode ->
+                    ProjectCreation.entries.filter { projectForkRange==null || it!=ProjectCreation.EMPTY }.forEach { mode ->
                         FilterChip(selected=projectCreation==mode,onClick={projectCreation=mode},
                             enabled=!busy && canCreateProject(mode),label={Text(stringResource(mode.label))})
                     }
@@ -667,7 +684,7 @@ class MainActivity : ComponentActivity() {
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
                     ::editMotionStoryboard,::retimeMotion,::seekExactMotion,::takePreviewCamera,MotionReviewOptions(motionReviewScope,motionReviewRange,motionReviewRepeat,
-                        ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat,::trimMotionReviewRange),::pauseMotion),
+                        ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat,::trimMotionReviewRange,::forkMotionReviewRange),::pauseMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
@@ -843,6 +860,12 @@ class MainActivity : ComponentActivity() {
         motionReviewRange=MotionReviewRange.create(expected,startUs,endUs) ?: return
         motionReviewScope=MotionReviewScope.CUSTOM
         showMotionTime(startUs)
+    }
+
+    private fun forkMotionReviewRange(expected: MotionReviewRange) {
+        if (!canChangeMotionReview() || exportingOrImporting() || motionReviewScope!=MotionReviewScope.CUSTOM ||
+            motionReviewRange!==expected || MotionTrim.edit(editor.scene,expected)==null) return
+        showProjects(expected)
     }
 
     private fun trimMotionReviewRange(expected: MotionReviewRange) {

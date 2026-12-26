@@ -191,11 +191,17 @@ class RecordingSystemPickerTest {
     private fun verifyCompactMotionStill(scenario:ActivityScenario<MainActivity>,store:ProjectStore,
         imported:ProjectDocument,pngEvidence:File):String {
         val steps=LinkedHashMap<String,Long>()
-        val motionAt=pressStudio(R.string.studio_motion,require48dp=true)
-        val tabLabel=context.getString(R.string.studio_motion)
-        awaitStudio("selected foreground Motion tab",foregroundOnly=true) { node ->
-            labelMatches(node,tabLabel) && clickable(node)?.let { it.isSelected || it.isChecked } == true
-        }
+        val motionTag=studioInspectorTabTag(R.string.studio_motion)
+        val deviceTag=studioInspectorTabTag(R.string.studio_device)
+        fun tabState(node:AccessibilityNodeInfo,tag:String,selected:Boolean):Boolean =
+            node.viewIdResourceName?.substringAfterLast('/')==tag && node.isVisibleToUser &&
+                node.isClickable && node.isSelected==selected
+        // The actual Device tab must start selected, then lose selection;
+        // visible Motion content alone missed a stale tab indicator last run.
+        awaitStudio("initial selected Device tab",foregroundOnly=true) { tabState(it,deviceTag,true) }
+        val motionAt=pressStudio(R.string.studio_motion,require48dp=true,tag=motionTag)
+        awaitStudio("selected foreground Motion tab",foregroundOnly=true) { tabState(it,motionTag,true) }
+        awaitStudio("previous Device tab cleared",foregroundOnly=true) { tabState(it,deviceTag,false) }
         val authorAt=pressStudio(R.string.motion_orbit,require48dp=true)
         steps["motionTabToOrbitMs"]=authorAt-motionAt
         lateinit var authored:ProjectDocument
@@ -339,13 +345,14 @@ class RecordingSystemPickerTest {
     private fun labelMatches(node:AccessibilityNodeInfo,label:String):Boolean =
         node.text?.toString()==label || node.contentDescription?.toString()==label
 
-    private fun pressStudio(id:Int,require48dp:Boolean=false):Long {
+    private fun pressStudio(id:Int,require48dp:Boolean=false,tag:String?=null):Long {
         val label=context.getString(id)
         // A recording dialog and its editor share the same package. Never
         // send a click to a matching background node while the dialog closes.
         val found=awaitStudio("foreground Studio action '$label'",foregroundOnly=true) {
             labelMatches(it,label) && clickable(it)?.let { candidate ->
-                if(!require48dp) true else {
+                if(tag!=null && candidate.viewIdResourceName?.substringAfterLast('/')!=tag) false
+                else if(!require48dp) true else {
                     val bounds=Rect().also(candidate::getBoundsInScreen)
                     val minimum=kotlin.math.round(48*context.resources.displayMetrics.density).toInt()
                     bounds.width()>=minimum && bounds.height()>=minimum

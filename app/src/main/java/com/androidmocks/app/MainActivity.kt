@@ -1393,7 +1393,7 @@ private const val MOTION_INSPECTOR_TAB=4
 @Composable
 private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewport,device:DeviceTools,
     pose:PoseTools,look:LookTools,motion:MotionTools,output:OutputTools,project:ProjectTools) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val tab = rememberSaveable { mutableIntStateOf(0) }
     val recipe = output.recipe
     val transparent = recipe.transparent
     val format = recipe.format
@@ -1401,13 +1401,13 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     val longEdge = recipe.longEdge
     var showExport by rememberSaveable { mutableStateOf(false) }
     StudioChrome(tab, { next ->
-        if (tab==MOTION_INSPECTOR_TAB && next!=tab) motion.pausePreview()
-        tab=next
+        if (tab.intValue==MOTION_INSPECTOR_TAB && next!=tab.intValue) motion.pausePreview()
+        tab.intValue=next
     }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing && !device.photoPickerWaiting,
         {motion.pausePreview(); showExport=true},viewport,longEdge,
         project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave) {
-            when (tab) {
+            when (tab.intValue) {
                     0 -> {
                         val labels = listOf(R.string.studio_phone, R.string.studio_tablet, R.string.studio_slab)
                         val largeText=androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f
@@ -1538,7 +1538,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
         {output.changeRecipe(recipe.copy(transparent=format.allowsTransparency(it)))},
         {output.changeRecipe(recipe.chooseFormat(it))},
         {output.cancelPreparation(); showExport=false},
-        {showExport=false; tab=0},
+        {showExport=false; tab.intValue=0},
         {destination -> output.exportStill(transparent,destination,aspect,longEdge,format)})
 }
 

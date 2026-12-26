@@ -84,6 +84,14 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                 }
             }
         }
+        if (duration>0 && time!=null) {
+            // Inserting the reviewed frame belongs with seeking. Keep its full
+            // touch target above the transport, not clipped at the dock edge.
+            OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor),
+                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                Text(stringResource(R.string.motion_insert_at_playhead))
+            }
+        }
         FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             Button(onClick=toggle,enabled=enabled && (playing || reviewWindow!=null),modifier=Modifier.heightIn(min=48.dp)) {
                 Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
@@ -94,12 +102,8 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                 modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_add)) }
         }
         if (duration>0 && time!=null) {
-            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor),
-                    modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_insert_at_playhead)) }
-                OutlinedButton(onClick={takePreviewCamera(timeline,time)},enabled=seek && organizeReady,
-                    modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_take_camera)) }
-            }
+            OutlinedButton(onClick={takePreviewCamera(timeline,time)},enabled=seek && organizeReady,
+                modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_take_camera)) }
             Text(stringResource(R.string.motion_take_camera_note),style=MaterialTheme.typography.bodySmall)
         }
         val native=LocalView.current

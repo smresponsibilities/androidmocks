@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
@@ -34,9 +36,10 @@ import com.androidmocks.model.StillAspect
 
 internal const val STUDIO_INSPECTOR_TAB_STRIP="studio_inspector_tab_strip"
 internal const val STUDIO_INSPECTOR_CONTENT="studio_inspector_content"
+internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
 
 /** The editor canvas is independent of tools, warnings and the export sheet. */
-@Composable internal fun StudioChrome(tab: Int, changeTab: (Int)->Unit, aspect: StillAspect, dragging: Boolean,
+@Composable internal fun StudioChrome(tab: IntState, changeTab: (Int)->Unit, aspect: StillAspect, dragging: Boolean,
     status: Int, canUndo: Boolean, canRedo: Boolean, undo:()->Unit, redo:()->Unit,
     projects:()->Unit, enabled:Boolean, export:()->Unit, viewport:()->FixtureViewport, longEdge:Int,
     saveFailed:Boolean,recovered:Boolean,missing:Boolean,actionFailed:Boolean,retry:()->Unit,
@@ -49,7 +52,7 @@ internal const val STUDIO_INSPECTOR_CONTENT="studio_inspector_content"
     val dock: @Composable (Modifier)->Unit = { modifier ->
         Surface(modifier.alpha(if(dragging) .2f else 1f),color=StudioDock) {
             Column(Modifier.fillMaxSize()) {
-                val scroll=key(tab) { rememberScrollState() }
+                val scroll=key(tab.intValue) { rememberScrollState() }
                 Column(Modifier.weight(1f).fillMaxWidth()
                     .semantics { testTagsAsResourceId=true }.testTag(STUDIO_INSPECTOR_CONTENT)
                     .verticalScroll(scroll).padding(14.dp),
@@ -63,24 +66,29 @@ internal const val STUDIO_INSPECTOR_CONTENT="studio_inspector_content"
                         .semantics { testTagsAsResourceId=true }.testTag(STUDIO_INSPECTOR_TAB_STRIP)
                     Row(if (compact) strip else strip.horizontalScroll(rememberScrollState()),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        // Read the same observable selection from inside this
+                        // constraints subcomposition, not a captured scalar. The
+                        // visible tool pane must never disagree with its tab.
+                        val selectedIndex=tab.intValue
                         tabs.forEachIndexed { index,label ->
                             val name=stringResource(label)
+                            val selected=selectedIndex==index
+                            val identity=Modifier.testTag(studioInspectorTabTag(label))
+                                .semantics { contentDescription=name; testTagsAsResourceId=true }
                             if (compact) {
-                                val selected=tab==index
-                                Surface(selected=selected,onClick={changeTab(index)},
-                                    modifier=Modifier.weight(1f).heightIn(min=48.dp)
-                                        .semantics { contentDescription=name; role=Role.Tab },
-                                    shape=RoundedCornerShape(10.dp),
-                                    color=if (selected) MaterialTheme.colorScheme.secondaryContainer else StudioDock,
-                                    contentColor=if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                                        else MaterialTheme.colorScheme.onSurface) {
+                                Tab(selected=selected,onClick={changeTab(index)},
+                                    modifier=Modifier.weight(1f).heightIn(min=48.dp).then(identity)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else StudioDock),
+                                    selectedContentColor=MaterialTheme.colorScheme.onSecondaryContainer,
+                                    unselectedContentColor=MaterialTheme.colorScheme.onSurface) {
                                     Box(Modifier.padding(horizontal=2.dp),contentAlignment=Alignment.Center) {
                                         Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,
                                             style=MaterialTheme.typography.labelMedium)
                                     }
                                 }
-                            } else FilterChip(selected=tab==index,onClick={changeTab(index)},
-                                modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=name; role=Role.Tab },
+                            } else FilterChip(selected=selected,onClick={changeTab(index)},
+                                modifier=Modifier.heightIn(min=48.dp).then(identity).semantics { role=Role.Tab },
                                 label={Text(name,maxLines=1)})
                         }
                     }

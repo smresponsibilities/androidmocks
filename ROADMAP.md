@@ -19,13 +19,16 @@ An assembled APK or emulator smoke test is not a supported-device certificate.
 The Studio branch push reuses its successful exact-head build artifact on a
 GitHub-hosted Ubuntu API 36 KVM guest. The focused run checks the installed
 Studio viewport, still destinations, project/recovery, calibrated recording
-fixtures, and the separate 320px encoder probe with decoded marker evidence.
+fixtures, and separate 320px and 720p codec diagnostics with independent
+decoded marker and exact container-clock evidence. The 720p test must stop
+after real encoded output, remove its partial file, and complete a fresh
+30-frame retry. Neither path exposes user MP4 export.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.
 It does not replace the full API 26/36 release matrix or OEM/device tests.
 KVM accelerates the guest CPU, not the software ANGLE GPU. The isolated probe
-does not test 720p product export, cancellation, or cleanup. Strict lint
+does not test the production compositor's 720p export, cancellation, or cleanup. Strict lint
 still gates these artifacts. Only routine upgrade hints for the exact
 checksum-checked Gradle and Filament pins are excluded; compatibility and
 dependency risk findings still fail the build.

@@ -55,6 +55,11 @@ SUITES = {
             "directSwapchainPreservesRenderedFrameIdentities",
         ),
     },
+    "codec-720-diagnostic": {
+        "Encoder720pProbeTest": (
+            "cancelAfterNativeOutputAndRetryTheExact720pMarkerSequence",
+        ),
+    },
 }
 PREFIX = "com.androidmocks.app."
 

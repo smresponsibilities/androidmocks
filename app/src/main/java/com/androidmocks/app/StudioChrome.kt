@@ -30,6 +30,7 @@ import androidx.compose.ui.zIndex
 import com.androidmocks.model.StillAspect
 
 internal const val STUDIO_INSPECTOR_TAB_STRIP="studio_inspector_tab_strip"
+internal const val STUDIO_INSPECTOR_CONTENT="studio_inspector_content"
 
 /** The editor canvas is independent of tools, warnings and the export sheet. */
 @Composable internal fun StudioChrome(tab: Int, changeTab: (Int)->Unit, aspect: StillAspect, dragging: Boolean,
@@ -46,7 +47,9 @@ internal const val STUDIO_INSPECTOR_TAB_STRIP="studio_inspector_tab_strip"
         Surface(modifier.alpha(if(dragging) .2f else 1f),color=StudioDock) {
             Column(Modifier.fillMaxSize()) {
                 val scroll=key(tab) { rememberScrollState() }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(14.dp),
+                Column(Modifier.weight(1f).fillMaxWidth()
+                    .semantics { testTagsAsResourceId=true }.testTag(STUDIO_INSPECTOR_CONTENT)
+                    .verticalScroll(scroll).padding(14.dp),
                     verticalArrangement=Arrangement.spacedBy(10.dp),content=tools)
                 HorizontalDivider(color=StudioStroke)
                 BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min=56.dp)) {

@@ -61,51 +61,66 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         timeline?.let { review.scope.window(it,index,review.custom) }
     }
     val scopedRange = reviewWindow.takeUnless { review.scope==MotionReviewScope.WHOLE }
-    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        Button(onClick=toggle,enabled=enabled && (playing || reviewWindow!=null)) {
+    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        Button(onClick=toggle,enabled=enabled && (playing || reviewWindow!=null),modifier=Modifier.heightIn(min=48.dp)) {
             Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
         }
-        TextButton(onClick=exit,enabled=enabled && time!=null) { Text(stringResource(R.string.motion_edit)) }
-        TextButton(onClick=add,enabled=enabled && time==null && keys.size<MotionTimeline.MAX_KEYFRAMES) {
-            Text(stringResource(R.string.motion_add))
+        TextButton(onClick=exit,enabled=enabled && time!=null,modifier=Modifier.heightIn(min=48.dp)) {
+            Text(stringResource(R.string.motion_edit))
         }
+        TextButton(onClick=add,enabled=enabled && time==null && keys.size<MotionTimeline.MAX_KEYFRAMES,
+            modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_add)) }
     }
     if (timeline!=null) {
         Text(stringResource(R.string.motion_time,MotionSeconds.format(time ?: 0L),MotionSeconds.format(duration)))
-        MotionDuration(timeline,enabled && organizeReady && !playing && time==null,retime)
-        if (duration>0) MotionReviewControls(timeline,time,review,scopedRange,selectedRange!=null,index,
-            enabled && organizeReady && !playing,seekExact)
+        val cursor = time ?: 0L
+        val seek = enabled && !playing && duration>0
+        if (duration>0) {
+            // Precision stepping must be discoverable on a narrow dock. Keep the
+            // common actions before review settings and let large text wrap.
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=false))},
+                    enabled=seek && cursor>0,modifier=Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(R.string.motion_previous_frame))
+                }
+                OutlinedButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=true))},
+                    enabled=seek && cursor<duration,modifier=Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(R.string.motion_next_frame))
+                }
+            }
+            if (time!=null) {
+                FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor),
+                        modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_insert_at_playhead)) }
+                    OutlinedButton(onClick={takePreviewCamera(timeline,time)},enabled=seek && organizeReady,
+                        modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_take_camera)) }
+                }
+                Text(stringResource(R.string.motion_take_camera_note),style=MaterialTheme.typography.bodySmall)
+            }
+        }
         val native=LocalView.current
-        TimelineTrack(timeline,time ?: 0L,index,enabled,select,move,scopedRange)
+        TimelineTrack(timeline,cursor,index,enabled,select,move,scopedRange)
         var lastSnap by remember(timeline) { mutableLongStateOf(-1L) }
-        Slider(value=(time ?: 0L).toFloat().coerceIn(0f,duration.toFloat()),
+        Slider(value=cursor.toFloat().coerceIn(0f,duration.toFloat()),
             onValueChange={
                 val snapped=TimelineLayout.snap(it.toLong(),duration)
                 if(snapped!=lastSnap){lastSnap=snapped;native.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);scrub(snapped)}
             },
             valueRange=0f..duration.coerceAtLeast(1).toFloat(),enabled=enabled && duration>0)
-        val cursor = time ?: 0L
-        val seek = enabled && !playing && duration>0
-        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            TextButton(onClick={scrub(0)},enabled=seek && (time==null || cursor>0)) { Text(stringResource(R.string.motion_first_frame)) }
-            TextButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=false))},enabled=seek && cursor>0) {
-                Text(stringResource(R.string.motion_previous_frame))
+        if (duration>0) {
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick={scrub(0)},enabled=seek && (time==null || cursor>0),modifier=Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(R.string.motion_first_frame))
+                }
+                TextButton(onClick={scrub(duration)},enabled=seek && cursor<duration,modifier=Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(R.string.motion_end_frame))
+                }
+                MotionSeek(timeline,cursor,seek && organizeReady,seekExact)
             }
-            TextButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=true))},enabled=seek && cursor<duration) {
-                Text(stringResource(R.string.motion_next_frame))
-            }
-            TextButton(onClick={scrub(duration)},enabled=seek && cursor<duration) { Text(stringResource(R.string.motion_end_frame)) }
+            MotionReviewControls(timeline,time,review,scopedRange,selectedRange!=null,index,
+                enabled && organizeReady && !playing,seekExact)
         }
-        MotionSeek(timeline,cursor,seek && organizeReady,seekExact)
-        if (time!=null) {
-            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick={takePreviewCamera(timeline,time)},enabled=seek && organizeReady,
-                    modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_take_camera)) }
-                OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor),
-                    modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_insert_at_playhead)) }
-            }
-            Text(stringResource(R.string.motion_take_camera_note),style=MaterialTheme.typography.bodySmall)
-        }
+        MotionDuration(timeline,enabled && organizeReady && !playing && time==null,retime)
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             keys.indices.forEach { i ->
                 FilterChip(selected=index==i,onClick={select(i)},enabled=enabled,

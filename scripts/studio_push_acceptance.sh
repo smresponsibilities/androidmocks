@@ -49,8 +49,24 @@ for kind in encoder-probe encoder-markers; do
 done
 python3 -m scripts.video_surface_markers "$out/encoder-markers/route-a.mp4" \
   | tee "$out/encoder-markers/decoded-report.json" || failed=1
+# The higher resolution test is a separate exact suite and evidence set. It
+# cannot stand in for the Studio journeys or certify the product exporter.
+run_suite codec-720-diagnostic || failed=1
+for kind in encoder-720-cancel encoder-720-markers; do
+  mkdir -p "$out/$kind"
+  for name in codec-config.txt samples.csv; do
+    adb_cmd exec-out run-as com.androidmocks.app cat "cache/$kind/$name" > "$out/$kind/$name" || failed=1
+    test -s "$out/$kind/$name" || failed=1
+  done
+done
+adb_cmd exec-out run-as com.androidmocks.app cat cache/encoder-720-cancel/cancellation.txt > "$out/encoder-720-cancel/cancellation.txt" || failed=1
+grep -Fxq partialOutputAbsent=true "$out/encoder-720-cancel/cancellation.txt" || failed=1
+grep -Fxq retryFrames=30 "$out/encoder-720-cancel/cancellation.txt" || failed=1
+adb_cmd exec-out run-as com.androidmocks.app cat cache/encoder-720-markers/route-a.mp4 > "$out/encoder-720-markers/route-a.mp4" || failed=1
+python3 -m scripts.video_surface_markers "$out/encoder-720-markers/route-a.mp4" --width 1280 --height 720 \
+  | tee "$out/encoder-720-markers/decoded-report.json" || failed=1
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$2/live-logcat.txt" || failed=1
 [[ "$failed" == 0 ]]
-echo 'PASS: API 36 Studio, persistence, VFR decode, and isolated 320px encoder probes (MP4 export not certified)'
+echo 'PASS: API 36 Studio, persistence, VFR decode, and isolated 320px/720p encoder probes (MP4 export not certified)'

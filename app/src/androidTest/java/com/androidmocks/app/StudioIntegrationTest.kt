@@ -511,14 +511,14 @@ class StudioIntegrationTest {
                 assertSame(original,activity.activeDocument)
             }
             clickStudioText(R.string.studio_motion)
-            clickStudioText(R.string.motion_next_frame)
+            clickStudioText(R.string.motion_next_frame,scrollInspector=true)
             val source = requireNotNull(original.scene.motion)
             val keyedRig = source.evaluate(733_333)
             scenario.onActivity {
                 assertEquals(keyedRig,requireNotNull(it.studioViewport).displayedStudioRig)
                 assertSame(original,it.activeDocument)
             }
-            clickStudioText(R.string.motion_insert_at_playhead)
+            clickStudioText(R.string.motion_insert_at_playhead,scrollInspector=true)
             scenario.onActivity {
                 val keyed = requireNotNull(it.activeDocument)
                 assertEquals(original.revision+1,keyed.revision)
@@ -715,7 +715,8 @@ class StudioIntegrationTest {
      * Android's provider text-search shortcut need not enumerate all virtual descendants.
      * Walk the current application window explicitly, keeping touch size and action assertions.
      */
-    private fun clickStudioText(labelId: Int, performClick: Boolean=true, visibleTextOnly: Boolean=false) {
+    private fun clickStudioText(labelId: Int, performClick: Boolean=true, visibleTextOnly: Boolean=false,
+        scrollInspector: Boolean=false) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=instrumentation.uiAutomation
         val label=instrumentation.targetContext.getString(labelId)
@@ -724,6 +725,7 @@ class StudioIntegrationTest {
         val tabLabels=tabIds.map(instrumentation.targetContext::getString)
         val targetTab=tabIds.indexOf(labelId)
         var scrolls=0
+        var inspectorScrolls=0
         var lastScrollAt=0L
         val packageName=instrumentation.targetContext.packageName
         val service=requireNotNull(automation.serviceInfo)
@@ -743,12 +745,14 @@ class StudioIntegrationTest {
                 root?.let(queue::add)
                 var visited=0
                 var strip:android.view.accessibility.AccessibilityNodeInfo?=null
+                var inspector:android.view.accessibility.AccessibilityNodeInfo?=null
                 val visibleTabs=mutableSetOf<Int>()
                 while(queue.isNotEmpty() && visited++<512) {
                     val node=queue.removeFirst()
                     val name=node.text?.toString()
                     val description=node.contentDescription?.toString()
                     if (node.viewIdResourceName==STUDIO_INSPECTOR_TAB_STRIP && node.isVisibleToUser) strip=node
+                    if (node.viewIdResourceName==STUDIO_INSPECTOR_CONTENT && node.isVisibleToUser) inspector=node
                     if (targetTab>=0 && node.isVisibleToUser) {
                         val index=tabLabels.indexOf(description ?: name)
                         if(index>=0) visibleTabs.add(index)
@@ -808,9 +812,24 @@ class StudioIntegrationTest {
                         }
                     }
                 }
+                // Precision actions are in order in the real, vertical Motion inspector.
+                // Scroll only that identified container, never a background window or slider.
+                if (performClick && scrollInspector && inspectorScrolls<8 &&
+                    SystemClock.elapsedRealtime()-lastScrollAt>=250) {
+                    val node=inspector
+                    val forward=android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    val down=android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id
+                    val action=node?.actionList?.firstOrNull { it.id==down }
+                        ?: node?.actionList?.firstOrNull { it.id==forward }
+                    if (action!=null && node?.performAction(action.id)==true) {
+                        inspectorScrolls++
+                        lastScrollAt=SystemClock.elapsedRealtime()
+                        instrumentation.waitForIdleSync()
+                    }
+                }
                 SystemClock.sleep(100)
             }
-            throw AssertionError("Accessible editor action unavailable: $label; tabStripScrolls=$scrolls; nodes=$seen")
+            throw AssertionError("Accessible editor action unavailable: $label; tabStripScrolls=$scrolls; inspectorScrolls=$inspectorScrolls; nodes=$seen")
         } finally {
             service.flags=previousFlags
             automation.serviceInfo=service

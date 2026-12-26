@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.video_studio_motion import (
-    FRAME_BYTES, FRAME_COUNT, PORTRAIT, SAMPLE,
+    FRAME_BYTES, FRAME_COUNT, PORTRAIT, PORTRAIT_MIN_ADJACENT_MASK_DELTA, PORTRAIT_SAMPLE, SAMPLE,
     inspect, inspect_portrait_gallery_receipt, inspect_screen_and_motion, verify_ticks,
 )
 
@@ -45,23 +45,36 @@ class StudioMotionProofTests(unittest.TestCase):
             inspect_screen_and_motion(b"".join(good[:-1]))
 
     def test_portrait_decodes_at_its_own_shape_without_accepting_the_720p_control(self):
-        decoded = b"".join(frames((270,480)))
+        decoded = b"".join(frames(PORTRAIT_SAMPLE))
         ticks = list(range(0,90_000,3_000))
         source = {"streams":[{"codec_type":"video","codec_name":"h264","width":1080,
                               "height":1920,"time_base":"1/90000"}],
                   "frames":[{"pts":pts,"pict_type":"I" if pts==0 else "P"} for pts in ticks]}
         with patch("scripts.video_studio_motion.run",side_effect=[json.dumps(source),decoded]) as decoder:
             report=inspect(Path("gallery.mp4"),PORTRAIT)
-        self.assertEqual(report["sample_dimensions"],[270,480])
+        self.assertEqual(report["sample_dimensions"],[360,640])
+        self.assertEqual(report["required_adjacent_screen_mask_delta"],64)
         self.assertEqual(report["distinct_decoded_screen_masks"],30)
         self.assertEqual(report["container_pts_ticks"],ticks)
-        self.assertIn("scale=270:480:flags=area",decoder.call_args_list[1].args[0])
+        self.assertIn("scale=360:640:flags=area",decoder.call_args_list[1].args[0])
         for width,height,rotation in ((1280,720,0),(1920,1080,0),(1080,1920,90)):
             source["streams"][0].update(width=width,height=height,side_data_list=[{"rotation":rotation}])
             with patch("scripts.video_studio_motion.run",return_value=json.dumps(source)) as decoder:
                 with self.assertRaisesRegex(ValueError,"1080x1920|rotation"):
                     inspect(Path("wrong.mp4"),PORTRAIT)
                 self.assertEqual(decoder.call_count,1,"reject wrong geometry before decoding")
+
+    def test_portrait_rejects_distinct_masks_that_only_change_at_a_noise_scale(self):
+        good=list(frames(PORTRAIT_SAMPLE))
+        # Repeated pose with scattered chroma changes has different RGB and
+        # a unique mask, but the motion acceptance must not call it a new pose.
+        mutated=bytearray(good[10])
+        for pixel in range(24,84):
+            mutated[pixel*3:pixel*3+3]=bytes((200,0,200))
+        good[11]=bytes(mutated)
+        with self.assertRaisesRegex(ValueError,r"frame pair 10/11: 30/30 unique masks; adjacent delta 60 < 64"):
+            inspect_screen_and_motion(b"".join(good),PORTRAIT_SAMPLE,
+                                      minimum_delta=PORTRAIT_MIN_ADJACENT_MASK_DELTA)
 
     def test_portrait_receipt_rejects_unobserved_cancellation_or_wrong_visible_bytes(self):
         receipt = (

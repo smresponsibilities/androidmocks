@@ -115,6 +115,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_analyze_retained_surface_stress.py -v
           python3 -m unittest discover -s tests -p test_analyze_retained_asset_stress.py -v
           python3 -m unittest discover -s tests -p test_video_surface_markers.py -v
+          python3 -m unittest discover -s tests -p test_video_studio_motion.py -v
           python3 -m unittest discover -s tests -p test_studio_push_instrumentation.py -v
           bash -n scripts/bounded_emulator_smoke.sh
           bash -n scripts/studio_push_acceptance.sh

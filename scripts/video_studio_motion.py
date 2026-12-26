@@ -11,12 +11,15 @@ from scripts.video_timing_oracle import Rate
 LANDSCAPE = "hd-landscape"
 PORTRAIT = "full-hd-portrait"
 PROFILES = {LANDSCAPE: (1280, 720), PORTRAIT: (1080, 1920)}
-# Quarter resolution preserves the small perspective changes observed on the
-# authored Android timeline. 160x90 reduced several distinct pairs to two
-# pixels. Area thresholds scale 4x, instead of weakening the noise floor.
-SAMPLE = tuple(edge // 4 for edge in PROFILES[LANDSCAPE])
+# The landscape historical gate must not change. For the portrait Android
+# clip, a 4x area average reduces the first true movement to 15 mask pixels.
+# A 3x area average resolves the contour while a 64-pixel floor is over twice
+# as strict per sampled area as the former portrait floor (16 at 270×480).
+SAMPLE = (320, 180)
+PORTRAIT_SAMPLE = (360, 640)
 MIN_COLOR_PIXELS = 120
 MIN_ADJACENT_MASK_DELTA = 16
+PORTRAIT_MIN_ADJACENT_MASK_DELTA = 64
 FRAME_COUNT = 30
 FRAME_BYTES = SAMPLE[0] * SAMPLE[1] * 3
 RATE = Rate(30)
@@ -28,7 +31,7 @@ def verify_ticks(pts, timebase):
         raise ValueError("Studio container does not carry the exact 30 authored timestamps")
 
 
-def inspect_screen_and_motion(rgb, sample=SAMPLE):
+def inspect_screen_and_motion(rgb, sample=SAMPLE, *, minimum_delta=MIN_ADJACENT_MASK_DELTA):
     frame_bytes = sample[0]*sample[1]*3
     if len(rgb) != frame_bytes * FRAME_COUNT:
         raise ValueError("unexpected decoded Studio frame size/count")
@@ -52,11 +55,11 @@ def inspect_screen_and_motion(rgb, sample=SAMPLE):
     distinct=len(set(screen_masks))
     deltas=[sum(a!=b for a,b in zip(lhs,rhs)) for lhs,rhs in zip(screen_masks,screen_masks[1:])]
     motion=min(deltas)
-    if motion<MIN_ADJACENT_MASK_DELTA:
+    if motion<minimum_delta:
         index=deltas.index(motion)
         raise ValueError(f"unexpected repeated or unresolved frame pair {index}/{index+1}: "
                          f"{distinct}/{FRAME_COUNT} unique masks; adjacent delta {motion} < "
-                         f"{MIN_ADJACENT_MASK_DELTA} at {sample[0]}x{sample[1]}")
+                         f"{minimum_delta} at {sample[0]}x{sample[1]}")
     if distinct!=FRAME_COUNT:
         raise ValueError(f"unexpected non-adjacent repeated screen frame: {distinct}/{FRAME_COUNT} unique masks")
     first,last=frames[0],frames[-1]
@@ -69,12 +72,14 @@ def inspect_screen_and_motion(rgb, sample=SAMPLE):
     return {"sample_dimensions":list(sample),"distinct_decoded_screen_masks":distinct,
             "changed_start_end_sample_pixels":changed,
             "minimum_adjacent_screen_mask_delta":motion,
+            "required_adjacent_screen_mask_delta":minimum_delta,
             "min_magenta_pixels":min(a for a,_ in counts),"min_cyan_pixels":min(b for _,b in counts)}
 
 
 def inspect(path, profile=LANDSCAPE):
     size=PROFILES[profile]
-    sample=tuple(edge // 4 for edge in size)
+    sample=PORTRAIT_SAMPLE if profile==PORTRAIT else SAMPLE
+    minimum_delta=(PORTRAIT_MIN_ADJACENT_MASK_DELTA if profile==PORTRAIT else MIN_ADJACENT_MASK_DELTA)
     data=json.loads(run(["ffprobe","-v","error","-show_streams","-show_frames","-show_entries",
         "stream=codec_name,codec_type,width,height,time_base:stream_side_data=rotation:frame=pts,pict_type",
         "-of","json",str(path)]))
@@ -94,7 +99,7 @@ def inspect(path, profile=LANDSCAPE):
     decoded=run(["ffmpeg","-v","error","-nostdin","-noautorotate","-i",str(path),"-map","0:v:0",
         "-vf",f"scale={sample[0]}:{sample[1]}:flags=area","-fps_mode","passthrough",
         "-f","rawvideo","-pix_fmt","rgb24","-"])
-    appearance=inspect_screen_and_motion(decoded,sample)
+    appearance=inspect_screen_and_motion(decoded,sample,minimum_delta=minimum_delta)
     return {"width":size[0],"height":size[1],"container_pts_ticks":pts,"time_base":str(timebase),
             "timestamp_tolerance_ticks":0,**appearance}
 

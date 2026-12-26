@@ -60,7 +60,17 @@ The gated full-HD portrait probe adds a separate 1080×1920, 30 fps app-to-Galle
 case. It must cancel with real pending bytes, remove only that row before any
 visibility request, and verify a fresh retry from the same saved Studio scene.
 Its decoded clip must prove portrait pixels, 30 distinct poses and exact PTS
-without a rotation tag or proxy resolution. An assembled APK is not that result.
+without rotation metadata or a lower encoded resolution. Two API 36 runs
+([portrait](https://github.com/smresponsibilities/androidmocks/actions/runs/52003098517),
+[foreground rollback](https://github.com/smresponsibilities/androidmocks/actions/runs/52004606819))
+passed the app-side portrait cancellation and retry. Their independent
+pixel check was red at 270×480: the closest poses were distinct, but area
+averaging reduced their detected difference to 15 pixels. Replaying both
+archived 1080×1920 Gallery files at 360×640 resolves 30 masks with a
+121-pixel minimum difference. The portrait oracle now requires at least
+64 pixels at this scale, strictly more per sampled area than before; the
+720p oracle and exact timestamp/cancel gates are unchanged. This is still
+guest evidence, not a public or physical-device approval.
 
 Use the hosted KVM guest for picker, Studio and encoder checks. The local
 non-KVM guest failed in the encoder and an isolated EGL control; do not repeat

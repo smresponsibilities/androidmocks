@@ -86,3 +86,17 @@ that destination's exact bytes and distinguish incomplete or ambiguous outputs w
 assuming ownership; it cannot reuse the pending Gallery adapter. The Files descriptor
 gate exercises Android's scoped Downloads provider and seeks a real DocumentsUI grant
 on the API 36 runner; it does not cover the Compose export button, all OEM or cloud pickers.
+
+
+The dormant app encoder holds a single process slot from setup through native
+release. Filament detaches on its render owner while drain is still available;
+the serial drain worker then retires the muxer, codec and input surface in
+order. A short timeout or owner interruption fails the export and leaves
+release queued. A second attempt cannot acquire the slot until cleanup succeeds;
+unconfirmed native release quarantines the slot for this process. The private
+muxer takes an already-open file descriptor, so late drain cannot recreate the
+staging filename. The API 36 Studio gate forces an intentional wait after real
+samples, requires failure and no published output, then releases the wait and
+requires a clean exact retry. This is not evidence of recovering an indefinitely
+hung device driver. Sources: [MediaCodec release](https://developer.android.com/reference/android/media/MediaCodec#release()),
+[MediaMuxer descriptor ownership](https://developer.android.com/reference/android/media/MediaMuxer#MediaMuxer(java.io.FileDescriptor,%20int)).

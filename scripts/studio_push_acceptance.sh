@@ -77,6 +77,9 @@ grep -Fxq cancelledOutputAbsent=true "$out/studio-motion-native/receipt.txt" || 
 grep -Fxq privateScratchClean=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq studioDocumentUnchanged=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq retryFrames=30 "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq deferredDrainTimeoutWasFailure=true "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq retryBlockedDuringNativeDrain=true "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq deferredNativeReleaseCompleted=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq mediaStoreLostReplyRecovered=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq mediaStoreRoundTripExact=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq mediaStoreSyntheticRowRemoved=true "$out/studio-motion-native/receipt.txt" || failed=1

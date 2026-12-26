@@ -12,11 +12,10 @@ import com.androidmocks.model.VideoSampleOrder
 import com.google.android.filament.Filament
 import com.google.android.filament.gltfio.Gltfio
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.security.MessageDigest
-import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,13 +28,15 @@ internal fun fingerprintScreen(screen: ScreenPixels): String =
     }
         .digest().joinToString("") { "%02x".format(it.toInt() and 255) }
 
-/** Test-only Route A integration. No Studio button, gallery write, or codec fallback. */
-internal class NativeMotionCandidateEncoder(
+/** Dormant app-owned Route A. No public entry point, destination access or codec fallback. */
+internal class StudioMotionEncoder(
     private val context: Context,
     private val file: File,
     private val plan: VideoExportPlan,
     private val checkpoint: () -> Unit,
     private val screen: ScreenPixels?,
+    private val retireTimeoutMillis:Long=25_000L,
+    private val beforeDequeue:()->Unit={},
 ) : StagedMotionExport.Encoder {
     private val size = plan.output.size
     // Filament interprets a zero presentation timestamp as "unspecified".
@@ -44,7 +45,9 @@ internal class NativeMotionCandidateEncoder(
     private val samplesWritten = AtomicLong()
     internal val encodedSamples: Long get() = samplesWritten.get()
     private val owner = Thread.currentThread()
-    private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "motion-avc-drain") }
+    private val retirement=MotionDrainRetirement(encoderSlot())
+    private var muxer:MediaMuxer?=null
+    private var rendererCleanupFailed=false
     private var codec: MediaCodec? = null
     private var input: Surface? = null
     private var native: RenderSession? = null
@@ -55,7 +58,7 @@ internal class NativeMotionCandidateEncoder(
 
     init {
         try {
-            check(Thread.currentThread()!==Looper.getMainLooper().thread)
+            require(retireTimeoutMillis in 1L..25_000L)
             checkpoint()
             require(plan.screenSha256 == screen?.let(::fingerprintScreen)) { "Studio screen bytes changed after snapshot" }
             // Diagnostic chooses the first advertised candidate by existing capability order.
@@ -69,7 +72,12 @@ internal class NativeMotionCandidateEncoder(
             val surface = encoder.createInputSurface().also { input = it }
             encoder.start()
             started = true
-            draining = worker.submit(Callable { drain(encoder) })
+            // The worker never opens a staged pathname. After a timeout the
+            // stage's name may be removed while this writer closes its held FD.
+            val ownedMuxer=RandomAccessFile(file,"rw").use {
+                MediaMuxer(it.fd,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).also { created -> muxer=created }
+            }
+            draining=retirement.drain { drain(encoder,ownedMuxer) }
             checkpoint()
 
             Filament.init()
@@ -87,8 +95,8 @@ internal class NativeMotionCandidateEncoder(
             render.focus(scene.focus)
             screen?.let { render.setScreen(it.copy(rgba=it.rgba.duplicate())) }
             render.attach(surface)
-        } catch (failure: Exception) {
-            try { close() } catch (cleanup: Exception) { failure.addSuppressed(cleanup) }
+        } catch (failure:Throwable) {
+            try { close() } catch (cleanup:Throwable) { failure.addSuppressed(cleanup) }
             throw failure
         }
     }
@@ -126,76 +134,73 @@ internal class NativeMotionCandidateEncoder(
         finished = true
     }
 
-    /** For deterministic cancellation proof after an actual muxed sample, not just a submitted frame. */
-    internal fun awaitSampleBeforeCancellation(): Long {
-        check(Thread.currentThread() === owner && !closed && !finished)
-        val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(15)
-        while (encodedSamples==0L) {
-            checkpoint()
-            val drain=checkNotNull(draining)
-            if (drain.isDone) { drain.get(); error("AVC drain ended before cancellation") }
-            check(System.nanoTime()-deadline<0L) { "No muxed sample for cancellation proof" }
-            Thread.sleep(10L)
-        }
-        return encodedSamples
-    }
-
     private fun closeRenderer() {
-        val render = native
-        native = null
-        render?.close()
+        val render=native ?: return
+        native=null
+        try { render.close() } catch(error:Throwable) {
+            rendererCleanupFailed=true
+            throw error
+        }
     }
 
     override fun close() {
-        check(Thread.currentThread() === owner)
-        if (closed) return
-        closed = true
-        var failure: Exception? = null
-        fun cleanup(action: () -> Unit) {
-            try { action() } catch (e: Exception) {
-                if (failure == null) failure = e else failure?.addSuppressed(e)
-            }
-        }
-        // Keep the drain running until Filament disconnects from the input surface.
-        cleanup(::closeRenderer)
+        check(Thread.currentThread()===owner)
+        if(closed) return
+        closed=true
+        // Retire Filament on its own thread while codec drain is still available.
+        // If detach fails, neither release its codec/Surface nor allow a second job.
+        // finish() may already have thrown the renderer failure. Only attach
+        // a new close-time cause; referencing finish's throwable from close()
+        // would create a cycle when use() adds this failure as suppressed.
+        val directRenderFailure=runCatching(::closeRenderer).exceptionOrNull()
+        val renderCleanupFailed=rendererCleanupFailed
         abortDrain.set(true)
-        worker.shutdown()
-        try {
-            // Do not stop or release a codec still owned by a live native drain.
-            check(worker.awaitTermination(25, TimeUnit.SECONDS)) { "AVC drain did not retire" }
-        } catch (e: Exception) {
-            if (e is InterruptedException) Thread.currentThread().interrupt()
-            failure?.let(e::addSuppressed)
-            throw e
-        }
-        val drain = draining
-        if (drain != null) cleanup {
-            try {
-                drain.get()
-            } catch (failure: ExecutionException) {
-                // Keep the wrapper distinct from any failure already reported by finish.
-                throw IllegalStateException("AVC worker failed", failure)
+        val encoder=codec
+        val surface=input
+        val writer=muxer
+        val wasStarted=started
+        val drain=draining
+        codec=null; input=null; muxer=null; draining=null
+        retirement.retire {
+            var releaseFailure:Throwable?=null
+            fun release(action:()->Unit) {
+                try { action() } catch(error:Throwable) {
+                    val first=releaseFailure
+                    if(first==null) releaseFailure=error else if(first!==error) first.addSuppressed(error)
+                }
             }
+            writer?.let { release(it::release) }
+            if(renderCleanupFailed) {
+                release { throw IllegalStateException("Motion renderer detach was not confirmed",directRenderFailure) }
+            } else {
+                // A codec stop failure does not excuse release of the component or Surface.
+                if(wasStarted && encoder!=null) release(encoder::stop)
+                encoder?.let { release(it::release) }
+                surface?.let { release(it::release) }
+            }
+            releaseFailure?.let { throw it }
         }
-        val encoder = codec
-        codec = null
-        val surface = input
-        input = null
-        if (started && encoder != null) cleanup(encoder::stop)
-        if (encoder != null) cleanup(encoder::release)
-        if (surface != null) cleanup(surface::release)
-        failure?.let { throw it }
+        awaitRetirement(retireTimeoutMillis)
+        if(drain!=null) try {
+            drain.get()
+        } catch (failure:ExecutionException) {
+            // Keep the wrapper distinct from any failure already reported by finish.
+            throw IllegalStateException("AVC worker failed",failure)
+        }
     }
 
-    private fun drain(encoder: MediaCodec): Long {
+    internal fun awaitRetirement(timeoutMillis: Long) = retirement.awaitRetired(timeoutMillis)
+
+    private fun drain(encoder:MediaCodec,muxer:MediaMuxer):Long {
         val order = VideoSampleOrder(plan.durationUs, plan.output.rate, originUs)
-        val muxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         var muxing = false
         var track = -1
         val info = MediaCodec.BufferInfo()
         var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
         try {
             while (!abortDrain.get()) {
+                beforeDequeue()
+                if(abortDrain.get()) break
                 check(System.nanoTime() - deadline < 0) { "No AVC output for 20 seconds" }
                 when (val buffer = encoder.dequeueOutputBuffer(info, 10_000L)) {
                     MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
@@ -239,7 +244,14 @@ internal class NativeMotionCandidateEncoder(
             return order.count
         } finally {
             // An incomplete file may not contain a track/sample. Never publish during this path.
-            try { if (muxing && order.count > 0L) muxer.stop() } finally { muxer.release() }
+            if(muxing && order.count>0L) muxer.stop()
+        }
+    }
+    private companion object {
+        val processSlot=MotionEncoderSlot()
+        fun encoderSlot():MotionEncoderSlot {
+            check(Thread.currentThread()!==Looper.getMainLooper().thread)
+            return processSlot
         }
     }
 }

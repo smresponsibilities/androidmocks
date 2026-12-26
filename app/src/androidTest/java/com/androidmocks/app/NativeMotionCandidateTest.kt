@@ -32,9 +32,11 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** Exact app-level gate with a real Studio project; the native encoder is instrumentation-only. */
+/** Exact private gate with a real Studio project and the dormant app-owned encoder. */
 @RunWith(AndroidJUnit4::class)
 class NativeMotionCandidateTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
@@ -83,12 +85,12 @@ class NativeMotionCandidateTest {
                 val cancelled=StagedMotionExport(plan)
                 var drained=0L
                 val stopped=cancelled.run(scratch,{ file,export,checkpoint ->
-                    val encoder=NativeMotionCandidateEncoder(context,file,export,checkpoint,screen)
+                    val encoder=StudioMotionEncoder(context,file,export,checkpoint,screen)
                     object:StagedMotionExport.Encoder by encoder {
                         override fun frame(index:Long,ptsUs:Long,rig:CameraRig) {
                             encoder.frame(index,ptsUs,rig)
                             if (index==11L) {
-                                drained=encoder.awaitSampleBeforeCancellation()
+                                drained=awaitMuxedSample(encoder)
                                 assertTrue(cancelled.requestCancel())
                             }
                         }
@@ -104,10 +106,11 @@ class NativeMotionCandidateTest {
                 assertFalse(output.exists())
                 assertTrue(scratch.listFiles()!!.isEmpty())
 
+                verifyDeferredRetirement(plan,scratch,output,screen)
                 var inspected=false
                 val retry=StagedMotionExport(plan)
                 val exported=retry.run(scratch,{ file,export,checkpoint ->
-                    NativeMotionCandidateEncoder(context,file,export,checkpoint,screen)
+                    StudioMotionEncoder(context,file,export,checkpoint,screen)
                 },{ file,export,checkpoint ->
                     assertFalse(output.exists())
                     val size=export.output.size
@@ -142,10 +145,76 @@ class NativeMotionCandidateTest {
                 File(evidence,"receipt.txt").writeText(
                     "cancelledAfterSubmitted=12\ncancelledAfterMuxed=$drained\n" +
                         "cancelledOutputAbsent=true\nprivateScratchClean=true\n" +
-                        "retryFrames=30\natomicPrivatePublication=true\nstudioDocumentUnchanged=true\n" + destinationReceipt
+                        "retryFrames=30\natomicPrivatePublication=true\nstudioDocumentUnchanged=true\n" +
+                        "deferredDrainTimeoutWasFailure=true\nretryBlockedDuringNativeDrain=true\n" +
+                        "deferredNativeReleaseCompleted=true\n" + destinationReceipt
                 )
             }
         } finally { store.delete(id).get(15,TimeUnit.SECONDS) }
+    }
+
+    /** Pause only after this real MediaCodec/MediaMuxer emitted a sample. A forced
+     * timeout cannot masquerade as clean cancellation, free early or open another codec.
+     */
+    private fun verifyDeferredRetirement(plan:VideoExportPlan,scratch:File,output:File,screen:ScreenPixels) {
+        val paused=CountDownLatch(1)
+        val resume=CountDownLatch(1)
+        val armPause=AtomicBoolean()
+        val job=StagedMotionExport(plan)
+        lateinit var encoder:StudioMotionEncoder
+        try {
+            val result=assertThrows(IllegalStateException::class.java) {
+                job.run(scratch,{ stage,export,checkpoint ->
+                    encoder=StudioMotionEncoder(context,stage,export,checkpoint,screen,
+                        retireTimeoutMillis=150L,beforeDequeue={
+                            if(armPause.get()) {
+                                paused.countDown()
+                                check(resume.await(30,TimeUnit.SECONDS)) { "Timed native drain was not unblocked by the test" }
+                            }
+                        })
+                    object:StagedMotionExport.Encoder by encoder {
+                        override fun frame(index:Long,ptsUs:Long,rig:CameraRig) {
+                            encoder.frame(index,ptsUs,rig)
+                            if(index==11L) {
+                                assertTrue(awaitMuxedSample(encoder)>0)
+                                armPause.set(true)
+                                assertTrue("Drain did not enter the bounded test stall",paused.await(10,TimeUnit.SECONDS))
+                                assertTrue(job.requestCancel())
+                            }
+                        }
+                    }
+                },{ _,_,_ -> error("Timed-out motion reached inspection") },{
+                    error("Timed-out motion reached publication")
+                })
+            }
+            assertEquals("Motion export cleanup failed during cancellation",result.message)
+            assertTrue(result.cause!!.suppressed.any { it is MotionDrainRetirement.Pending })
+            assertEquals(VideoStage.FAILED,job.state.stage)
+            assertFalse(output.exists())
+            assertTrue(scratch.listFiles()!!.isEmpty())
+            val probe=StagedMotionExport(plan)
+            val denied=assertThrows(IllegalStateException::class.java) {
+                probe.run(scratch,{ file,export,checkpoint -> StudioMotionEncoder(context,file,export,checkpoint,screen) },
+                    { _,_,_ -> error("Retry acquired encoder while real drain is live") },
+                    { error("Busy retry reached publication") })
+            }
+            assertEquals("Previous motion encoder has not retired",denied.message)
+            assertEquals(VideoStage.FAILED,probe.state.stage)
+            assertTrue(scratch.listFiles()!!.isEmpty())
+        } finally { resume.countDown() }
+        encoder.awaitRetirement(20_000L)
+        assertFalse(output.exists())
+        assertTrue(scratch.listFiles()!!.isEmpty())
+    }
+
+    private fun awaitMuxedSample(encoder:StudioMotionEncoder):Long {
+        val deadline=SystemClock.elapsedRealtime()+15_000L
+        while(SystemClock.elapsedRealtime()<deadline) {
+            val count=encoder.encodedSamples
+            if(count>0L) return count
+            SystemClock.sleep(10L)
+        }
+        error("No genuine muxed sample before cancellation")
     }
 
     private enum class GalleryFault { PARTIAL_WRITE,CANCEL_PENDING,LOST_REPLY,LOST_REPLY_AND_READBACK }

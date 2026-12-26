@@ -1,6 +1,5 @@
 package com.androidmocks.app
 
-import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -27,13 +26,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterOutputStream
+import java.io.InputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** Exact app-level gate with a real Studio project; the encoder and sink remain test-only. */
+/** Exact app-level gate with a real Studio project; the native encoder is instrumentation-only. */
 @RunWith(AndroidJUnit4::class)
 class NativeMotionCandidateTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
@@ -147,23 +148,43 @@ class NativeMotionCandidateTest {
         } finally { store.delete(id).get(15,TimeUnit.SECONDS) }
     }
 
-    /**
-     * Exercise the actual API 29+ MediaStore state transition with the exact video just
-     * rendered. This instrumentation-only adapter owns one disposable synthetic row.
-     * A reported failure after the real update must not delete a now-visible clip.
+    private enum class GalleryFault { PARTIAL_WRITE,CANCEL_PENDING,LOST_REPLY,LOST_REPLY_AND_READBACK }
+
+    /** Use the real API 29+ provider and the exact Studio-produced MP4 without
+     * adding a shipping Gallery destination. Each case owns a new synthetic row.
      */
     @RequiresApi(29)
     private fun verifyDisposableGallery(plan:VideoExportPlan,scratch:File,verifiedVideo:File):String {
         val resolver=context.contentResolver
-        var row:Uri?=null
-        var lostReplyInjected=false
-        var abortCalled=false
-        fun pendingState(uri:Uri):Int? =
-            resolver.query(uri,arrayOf(MediaStore.Video.Media.IS_PENDING),null,null,null)?.use {
-                if (it.moveToFirst()) it.getInt(0) else null
+        val byteSize=verifiedVideo.length()
+        require(byteSize in 1L..4_000_000L) // Fixed one-second test fixture, never owner media.
+        val expected=verifiedVideo.readBytes()
+        assertEquals(byteSize,expected.size.toLong())
+        fun requireExact(input:InputStream) = input.use {
+            val buffer=ByteArray(64*1024)
+            var offset=0
+            while(offset<expected.size) {
+                val count=it.read(buffer,0,minOf(buffer.size,expected.size-offset))
+                assertTrue("Provider readback ended before the verified clip",count>0)
+                assertTrue("Provider altered the verified clip", (0 until count).all { i -> buffer[i]==expected[offset+i] })
+                offset+=count
             }
-        try {
-            val receipt=StagedMotionExport(plan).run(scratch,{ file,_,checkpoint ->
+            assertEquals(-1,it.read())
+        }
+        fun pendingState(uri:Uri):Int? =
+            checkNotNull(resolver.query(uri,arrayOf(MediaStore.Video.Media.IS_PENDING),null,null,null)).use {
+                if (!it.moveToFirst()) null
+                else it.getInt(0).also { state -> assertTrue(state==0 || state==1); assertFalse(it.moveToNext()) }
+            }
+        for (fault in GalleryFault.entries) {
+            val job=StagedMotionExport(plan)
+            var row:Uri?=null
+            var writeFaultObserved=false
+            var sawPendingBytes=false
+            var commitCount=0
+            var abortCount=0
+            var closeCount=0
+            fun run()=job.run(scratch,{ file,_,checkpoint ->
                 object:StagedMotionExport.Encoder {
                     override fun frame(index:Long,ptsUs:Long,rig:CameraRig) = checkpoint()
                     override fun finish() { checkpoint(); verifiedVideo.copyTo(file,overwrite=true) }
@@ -177,47 +198,96 @@ class NativeMotionCandidateTest {
                 }
                 StagedMotionExport.Inspection(report.frameCount,report.bytes)
             },{
-                val item=checkNotNull(resolver.insert(
-                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),ContentValues().apply {
-                        put(MediaStore.Video.Media.DISPLAY_NAME,"androidmocks-motion-probe-${UUID.randomUUID()}.mp4")
-                        put(MediaStore.Video.Media.MIME_TYPE,"video/mp4")
-                        put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/AndroidMocksTest")
-                        put(MediaStore.Video.Media.IS_PENDING,1)
+                val transport=MotionGalleryDestination.open(context)
+                val item=transport.uri.also { row=it }
+                object:StagedMotionExport.PendingDestination by transport {
+                    override fun openOutput() = transport.openOutput().let { output ->
+                        if(fault!=GalleryFault.PARTIAL_WRITE) output
+                        else object:FilterOutputStream(output) {
+                            override fun write(data:ByteArray,offset:Int,length:Int) {
+                                assertTrue(length>0)
+                                out.write(data,offset,minOf(length,256))
+                                out.flush()
+                                writeFaultObserved=true
+                                throw IOException("Injected partial write to an actual pending video")
+                            }
+                        }
                     }
-                )).also { row=it }
-                object:StagedMotionExport.PendingDestination {
-                    override fun openOutput() = checkNotNull(resolver.openOutputStream(item,"wt"))
-                    override fun openPendingReadback():java.io.InputStream? {
+                    override fun openPendingReadback():InputStream? {
                         assertEquals(1,pendingState(item))
-                        return resolver.openInputStream(item)
+                        requireExact(checkNotNull(transport.openPendingReadback()))
+                        sawPendingBytes=true
+                        if(fault==GalleryFault.CANCEL_PENDING) assertTrue(job.requestCancel())
+                        return transport.openPendingReadback()
                     }
                     override fun commit() {
                         assertEquals(1,pendingState(item))
-                        assertEquals(1,resolver.update(item,ContentValues().apply {
-                            put(MediaStore.Video.Media.IS_PENDING,0)
-                        },null,null))
-                        lostReplyInjected=true
+                        commitCount++
+                        transport.commit()
+                        assertThrows(IllegalStateException::class.java) { transport.abort() }
+                        assertEquals(0,pendingState(item))
                         throw IOException("Injected lost acknowledgement after the real visibility update")
                     }
                     override fun openPublishedReadback() =
-                        if (pendingState(item)==0) resolver.openInputStream(item) else null
-                    override fun abort() { abortCalled=true; resolver.delete(item,null,null) }
-                    override fun close() = Unit
+                        if (fault==GalleryFault.LOST_REPLY_AND_READBACK) null
+                        else transport.openPublishedReadback()
+
+                    override fun abort() {
+                        assertEquals(0,commitCount)
+                        assertEquals(1,pendingState(item))
+                        if(fault==GalleryFault.PARTIAL_WRITE)
+                            checkNotNull(resolver.openInputStream(item)).use {
+                                assertTrue("Negative control must leave real bytes before rollback",it.read()>=0)
+                            }
+                        abortCount++
+                        transport.abort()
+                        assertNull(pendingState(item))
+                    }
+                    override fun close() { closeCount++; transport.close() }
                 }
             })
-            assertEquals(VideoStage.SUCCEEDED,receipt.state.stage)
-            assertEquals(verifiedVideo.length(),receipt.bytesPublished)
-            assertTrue(lostReplyInjected)
-            assertFalse(abortCalled || receipt.destinationCleanupFailed || receipt.scratchCleanupFailed)
-            assertTrue(scratch.listFiles()!!.isEmpty())
-            assertEquals(0,pendingState(checkNotNull(row)))
-        } finally {
-            row?.let {
-                if (pendingState(it)!=null) assertEquals(1,resolver.delete(it,null,null))
-                assertNull(pendingState(it))
+            try {
+                if(fault==GalleryFault.PARTIAL_WRITE) {
+                    val thrown=assertThrows(IOException::class.java) { run() }
+                    assertEquals("Injected partial write to an actual pending video",thrown.message)
+                    assertEquals(0,thrown.suppressed.size)
+                    assertEquals(VideoStage.FAILED,job.state.stage)
+                    assertTrue(writeFaultObserved)
+                } else {
+                    val receipt=run()
+                    val expectedStage=when(fault) {
+                        GalleryFault.CANCEL_PENDING -> VideoStage.CANCELLED
+                        GalleryFault.LOST_REPLY -> VideoStage.SUCCEEDED
+                        GalleryFault.LOST_REPLY_AND_READBACK -> VideoStage.PUBLICATION_UNCONFIRMED
+                    }
+                    assertEquals(expectedStage,receipt.state.stage)
+                    assertEquals(if(fault==GalleryFault.LOST_REPLY) verifiedVideo.length() else 0L,receipt.bytesPublished)
+                    assertTrue(sawPendingBytes)
+                    assertFalse(receipt.destinationCleanupFailed || receipt.scratchCleanupFailed)
+                }
+                assertEquals(1,closeCount)
+                assertTrue(scratch.listFiles()!!.isEmpty())
+                val item=checkNotNull(row)
+                if (fault==GalleryFault.CANCEL_PENDING || fault==GalleryFault.PARTIAL_WRITE) {
+                    assertEquals(0,commitCount)
+                    assertEquals(1,abortCount)
+                    assertNull(pendingState(item))
+                } else {
+                    assertEquals(1,commitCount)
+                    assertEquals(0,abortCount)
+                    assertEquals(0,pendingState(item))
+                    requireExact(checkNotNull(resolver.openInputStream(item)))
+                }
+            } finally {
+                row?.let {
+                    if (pendingState(it)!=null) assertEquals(1,resolver.delete(it,null,null))
+                    assertNull(pendingState(it))
+                }
             }
         }
-        return "mediaStoreLostReplyRecovered=true\nmediaStoreRoundTripExact=true\nmediaStoreSyntheticRowRemoved=true\n"
+        return "mediaStoreLostReplyRecovered=true\nmediaStoreRoundTripExact=true\nmediaStoreSyntheticRowRemoved=true\n" +
+            "mediaStorePartialWriteRolledBack=true\nmediaStorePendingCancellationRolledBack=true\n" +
+            "mediaStoreUnconfirmedDidNotDelete=true\n"
     }
 
     private fun awaitStudio(scenario: ActivityScenario<MainActivity>) {

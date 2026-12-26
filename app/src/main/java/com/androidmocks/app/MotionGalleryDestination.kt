@@ -1,0 +1,108 @@
+package com.androidmocks.app
+
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
+
+/**
+ * Scoped MediaStore transport for the dormant motion exporter. It has no Studio
+ * entry point. The only URI this class can write or remove is its own newly
+ * allocated row, and no error after requesting visibility can authorize deletion.
+ */
+@RequiresApi(Build.VERSION_CODES.Q)
+internal class MotionGalleryDestination private constructor(
+    private val resolver:ContentResolver,
+    val uri:Uri,
+):StagedMotionExport.PendingDestination {
+    private val owner=Thread.currentThread()
+    private var commitAttempted=false
+    private var aborted=false
+    private var closed=false
+
+    override fun openOutput():OutputStream {
+        requirePending()
+        return resolver.openOutputStream(uri,"wt") ?: throw IOException("MediaStore refused pending video write")
+    }
+
+    override fun openPendingReadback():InputStream? {
+        requirePending()
+        return resolver.openInputStream(uri)
+    }
+
+    override fun commit() {
+        requirePending()
+        commitAttempted=true
+        val updated=resolver.update(uri,ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING,0) },null,null)
+        if(updated!=1) throw IOException("MediaStore did not acknowledge video visibility")
+    }
+
+    override fun openPublishedReadback():InputStream? {
+        checkOwner()
+        check(commitAttempted && !aborted && !closed)
+        return if(pendingState()==0) resolver.openInputStream(uri) else null
+    }
+
+    override fun abort() {
+        checkOwner()
+        check(!commitAttempted && !closed)
+        if(aborted) return
+        when(pendingState()) {
+            null -> Unit
+            1 -> {
+                if(resolver.delete(uri,null,null)!=1 || pendingState()!=null)
+                    throw IOException("Could not confirm pending video removal")
+            }
+            else -> throw IOException("Refusing to remove a visible video")
+        }
+        aborted=true
+    }
+
+    override fun close() {
+        checkOwner()
+        closed=true // Non-destructive; the transaction owns rollback policy.
+    }
+
+    private fun requirePending() {
+        checkOwner()
+        check(!closed && !aborted && !commitAttempted)
+        if(pendingState()!=1) throw IOException("New video is no longer pending")
+    }
+
+    private fun checkOwner() = check(Thread.currentThread()===owner)
+
+    private fun pendingState():Int? {
+        val cursor=resolver.query(uri,arrayOf(MediaStore.Video.Media.IS_PENDING),null,null,null)
+            ?: throw IOException("Cannot read the exact video row")
+        return cursor.use {
+            if(!it.moveToFirst()) null
+            else {
+                val state=it.getInt(0)
+                if(state !in 0..1 || it.moveToNext()) throw IOException("Unexpected video row state")
+                state
+            }
+        }
+    }
+
+    companion object {
+        /** Call only after the job has verified its closed, private MP4. */
+        fun open(context:Context):MotionGalleryDestination {
+            val resolver=context.contentResolver
+            val videos=MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val item=resolver.insert(videos,ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME,"AndroidMocks-${UUID.randomUUID()}.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE,"video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/AndroidMocks")
+                put(MediaStore.Video.Media.IS_PENDING,1)
+            }) ?: throw IOException("MediaStore refused a new video row")
+            return MotionGalleryDestination(resolver,item)
+        }
+    }
+}

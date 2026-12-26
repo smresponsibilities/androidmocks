@@ -13,6 +13,7 @@ jobs:
     outputs:
       artifact_id: ${{ steps.publish.outputs.artifact-id }}
       artifact_digest: ${{ steps.publish.outputs.artifact-digest }}
+      run_page_size_guest: ${{ steps.native-scope.outputs.page_size }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -23,6 +24,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Select 16 KiB runtime on compatibility changes
+        id: native-scope
+        env:
+          PREVIOUS_PUSH: ${{ github.event.before }}
+        run: bash scripts/studio_page_size_scope.sh "$PREVIOUS_PUSH" >> "$GITHUB_OUTPUT"
       - name: Verify wrapper and JDK
         run: |
           echo "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
@@ -170,3 +176,4 @@ jobs:
     with:
       fast_artifact_id: ${{ needs.build.outputs.artifact_id }}
       fast_artifact_digest: ${{ needs.build.outputs.artifact_digest }}
+      run_page_size_guest: ${{ needs.build.outputs.run_page_size_guest == 'true' }}

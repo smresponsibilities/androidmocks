@@ -40,7 +40,15 @@ The on-disk bookmark leaves the project revision and export recipe unchanged.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.
-It does not replace the full API 26/36 release matrix or OEM/device tests.
+The standard API 26/36 guests remain distinct from the separately labeled
+API 36 16 KiB x86_64 guest. On pushes that change app/runtime inputs or the
+emulator gate, and on the full release workflow, the 16 KiB guest uses a
+separate system image and verifies `getconf PAGE_SIZE=16384` and both
+backcompat switches off before installing the checksummed APKs. A standard
+4 KiB guest, an alignment-only scan, or a missing compatibility receipt
+cannot satisfy it. This [Android-supported userspace
+check](https://developer.android.com/guide/practices/page-sizes#test) is not
+physical ARM64/OEM or GPU proof.
 KVM accelerates the guest CPU, not the software ANGLE GPU. The isolated probe
 does not prove the app-owned compositor or storage, which have separate
 test-only routes. Strict lint still gates these artifacts. Only routine upgrade hints for the exact

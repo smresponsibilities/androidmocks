@@ -81,6 +81,9 @@ while (( SECONDS < deadline )); do
   sleep 3
 done
 [[ "$ready" == 1 ]]
+if [[ -n "${MOCKS_EMULATOR_PAGE_SIZE:-}" ]]; then
+  bash scripts/verify_emulator_page_size.sh "$serial" "$MOCKS_EMULATOR_PAGE_SIZE" | tee "$out/page-size-runtime.txt"
+fi
 adb_cmd install "$apk" 2>&1 | tee "$out/install.txt"
 grep -q '^Success' "$out/install.txt"
 # Fresh, isolated AVD: read the crash buffer rather than requiring a

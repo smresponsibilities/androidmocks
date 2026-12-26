@@ -9,6 +9,9 @@ on:
       fast_artifact_digest:
         required: true
         type: string
+      run_page_size_guest:
+        type: boolean
+        default: false
   pull_request:
     types: [ready_for_review]
     branches: [main]
@@ -26,8 +29,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One focused guest per normal Studio push; keep both full release lanes.
-        api: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/feat/studio-integration' && '[36]' || '[26,36]') }}
+        # Preserve standard API 26/36 coverage. The separately labeled 16 KiB
+        # guest is mandatory for release and selected on relevant pushes.
+        include: >-
+          ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/feat/studio-integration'
+          && (inputs.run_page_size_guest && '[{"api":36,"page_size":4096},{"api":36,"page_size":16384}]'
+          || '[{"api":36,"page_size":4096}]')
+          || '[{"api":26,"page_size":4096},{"api":36,"page_size":4096},{"api":36,"page_size":16384}]') }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -117,6 +125,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_video_surface_markers.py -v
           python3 -m unittest discover -s tests -p test_video_studio_motion.py -v
           python3 -m unittest discover -s tests -p test_studio_push_instrumentation.py -v
+          python3 -m unittest discover -s tests -p test_emulator_page_size.py -v
           bash -n scripts/bounded_emulator_smoke.sh
           bash -n scripts/studio_push_acceptance.sh
           /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
@@ -143,11 +152,17 @@ jobs:
       - name: Emulator image and explicit AVD directory
         env:
           API: ${{ matrix.api }}
+          PAGE_SIZE_BYTES: ${{ matrix.page_size }}
         run: |
           set -euo pipefail
           mkdir -p evidence
           sdkmanager --list > evidence/sdkmanager-list.txt
           image="system-images;android-$API;google_apis;x86_64"
+          if [[ "$PAGE_SIZE_BYTES" == 16384 ]]; then
+            [[ "$API" == 36 ]]
+            image="system-images;android-$API;google_apis_ps16k;x86_64"
+            awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt
+          fi
           if [[ "$API" == 37 ]]; then
             # Select a real stable package listed by the SDK manager, not a preview codename.
             if ! awk -F'|' -v p="$image" '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1==p) found=1} END{exit !found}' evidence/sdkmanager-list.txt; then
@@ -157,6 +172,9 @@ jobs:
           fi
           printf '%s\n' "$image" | tee evidence/system-image-package.txt
           sdkmanager "emulator" "$image"
+          if [[ "$PAGE_SIZE_BYTES" == 16384 ]]; then
+            grep '^Pkg.Revision' "$ANDROID_HOME/${image//;/\/}/source.properties" | tee evidence/system-image-revision.txt
+          fi
           echo no | avdmanager create avd --force --name "mocks-ci-$API" --path "$ANDROID_AVD_HOME/mocks-ci-$API.avd" --package "$image"
           if [[ "$API" == 37 ]]; then
             config="$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
@@ -172,6 +190,7 @@ jobs:
         timeout-minutes: 40
         env:
           API: ${{ matrix.api }}
+          MOCKS_EMULATOR_PAGE_SIZE: ${{ matrix.api == 36 && matrix.page_size || '' }}
           MOCKS_EMULATOR_GPU: swangle
           MOCKS_EMULATOR_SUITE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/studio-integration' && 'studio-push' || 'full' }}
         run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk app/build/outputs/apk/release/app-release-unsigned.apk
@@ -188,7 +207,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: emulator-api-${{ matrix.api }}-diagnostics
+          name: emulator-api-${{ matrix.api }}${{ matrix.page_size == 16384 && '-16k' || '' }}-diagnostics
           path: evidence/
           if-no-files-found: warn
           retention-days: 7

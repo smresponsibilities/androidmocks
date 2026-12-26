@@ -1,9 +1,12 @@
 package com.androidmocks.app
 
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -64,10 +67,27 @@ class GalleryStillCommitTest {
         }
         assertNull(exactItem())
         try {
-            assertEquals(StillPublication.Result.VERIFIED,StillPng.writeGallery(context,filename,bytes))
+            val written=StillPng.writeGallery(context,filename,bytes)
+            assertEquals(StillPublication.Result.VERIFIED,written.result)
             val item=checkNotNull(exactItem())
+            val receipt=checkNotNull(written.image)
+            assertEquals(ContentUris.parseId(item),ContentUris.parseId(receipt.uri))
+            assertEquals(filename,receipt.name)
             assertTrue(StillPng.canConfirmGalleryVisibility(resolver,item))
             assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(item)).use { it.readBytes() })
+            val preview=checkNotNull(StillPng.previewPublishedGallery(resolver,receipt))
+            try {
+                assertEquals(2,preview.size.width)
+                assertEquals(2,preview.size.height)
+                assertEquals(0xff589c39.toInt(),preview.bitmap.getPixel(1,1))
+            } finally { preview.bitmap.recycle() }
+
+            // An external edit of that exact item is not an identical proof;
+            // review must refuse it rather than read a sibling, write or delete.
+            val modified=png(0xff9234a1.toInt())
+            checkNotNull(resolver.openOutputStream(item,"wt")).use { it.write(modified) }
+            assertNull(StillPng.previewPublishedGallery(resolver,receipt))
+            assertArrayEquals(modified,checkNotNull(resolver.openInputStream(item)).use { it.readBytes() })
         } finally { exactItem()?.let { assertEquals(1,resolver.delete(it,null,null)) } }
     }
 
@@ -112,13 +132,32 @@ class GalleryStillCommitTest {
             assertFalse(StillPng.removePendingGalleryRow(resolver,visible))
             assertTrue(StillPng.canConfirmGalleryVisibility(resolver,visible))
             assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(visible)).use { it.readBytes() })
+            assertTrue("Pending control must be included before rollback",hasImageIncludingPending(resolver,pending))
             assertTrue(StillPng.removePendingGalleryRow(resolver,pending))
-            assertEquals(0,resolver.delete(pending,null,null))
+            assertFalse("The exact pending row must no longer exist",hasImageIncludingPending(resolver,pending))
             assertTrue(StillPng.removePendingGalleryRow(resolver,pending))
         } finally {
-            resolver.delete(pending,null,null)
-            assertEquals(1,resolver.delete(visible,null,null))
+            // Android denies a second delete after a scoped item disappears.
+            // Do not issue a fresh raw delete to prove or clean an absent row.
+            try { StillPng.removePendingGalleryRow(resolver,pending) }
+            finally { assertEquals(1,resolver.delete(visible,null,null)) }
         }
+    }
+
+    @Suppress("DEPRECATION") // Android 10's supported include-pending query transport.
+    private fun hasImageIncludingPending(resolver:ContentResolver,item:Uri):Boolean {
+        val collection=MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val id=MediaStore.Images.Media._ID
+        val selection="$id=?"
+        val args=arrayOf(ContentUris.parseId(item).toString())
+        val rows=if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R) {
+            resolver.query(collection,arrayOf(id),Bundle().apply {
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION,selection)
+                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,args)
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING,MediaStore.MATCH_INCLUDE)
+            },null)
+        } else resolver.query(MediaStore.setIncludePending(collection),arrayOf(id),selection,args,null)
+        return checkNotNull(rows).use { it.moveToFirst() }
     }
 
     private fun makeVisible(item:Uri) {

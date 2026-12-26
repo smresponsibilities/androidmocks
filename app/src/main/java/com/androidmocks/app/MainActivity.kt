@@ -346,7 +346,10 @@ class MainActivity : ComponentActivity() {
         if (openingProject || projectsLoading || document != null && exportingOrImporting()) return
         motionExportAuthority.invalidate()
         val prior = document
-        if (prior != null) { pauseMotion(); touch.cancel(); saveEditor(immediate=true) }
+        if (prior != null) {
+            exportHolder.clearGalleryReview()
+            pauseMotion(); touch.cancel(); saveEditor(immediate=true)
+        }
         photoGeneration++
         openingProject = true
         projectLoading = true
@@ -731,10 +734,11 @@ class MainActivity : ComponentActivity() {
             holder.message=R.string.still_finishing
             holder.changed()
             holder.worker.execute {
+                val failed=GalleryStillWrite(StillPublication.Result.FAILED)
                 val receipt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                    runCatching { StillPng.writeGallery(context,name,bytes,format) }.getOrDefault(StillPublication.Result.FAILED)
-                else StillPublication.Result.FAILED
-                handler.post { holder.finish(token,receipt.message()) }
+                    runCatching { StillPng.writeGallery(context,name,bytes,format) }.getOrDefault(failed)
+                else failed
+                handler.post { holder.finishGallery(token,receipt,receipt.result.message()) }
             }
             return
         }
@@ -746,6 +750,13 @@ class MainActivity : ComponentActivity() {
             holder.finish(request.generation,R.string.still_error)
         }
     }
+    private fun reviewSavedGallery() {
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q || !resumed || isDestroyed || projectLoading ||
+            document==null || exportBusy || exportMessage!=R.string.still_saved) return
+        val receipt=exportHolder.galleryImage ?: return
+        exportHolder.galleryReview.open(applicationContext.contentResolver,receipt)
+    }
+
     private fun stillExportBlock(): StillExportBlock? = StillExportPreflight.block(
         projectReady=document!=null && !projectLoading,missingMedia=missingMedia,
         mediaActive=photoPickerWaiting || importing || originalPhotoRequest!=null || recordingPickerWaiting || recording.ui!=null,
@@ -763,6 +774,7 @@ class MainActivity : ComponentActivity() {
         }
         pauseMotion()
         val holder = exportHolder
+        holder.clearGalleryReview()
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
         val token = holder.session.begin(name,format,destination)
         holder.message = R.string.still_working
@@ -882,6 +894,8 @@ class MainActivity : ComponentActivity() {
                     {reuseSavedMotion(ui)})
             }
             RecordingFrameDialog(recording)
+            val review=exportHolder.galleryReview
+            if(hasOpenProject && !projectLoading) review.state?.let { GalleryStillReviewDialog(it,review::dismiss) }
             if (!hasOpenProject) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
@@ -907,7 +921,8 @@ class MainActivity : ComponentActivity() {
                         ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat,::trimMotionReviewRange,::forkMotionReviewRange),
                     ::pauseMotion,::chooseSavedMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
-                    exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill),
+                    exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill,
+                    if(exportHolder.galleryImage!=null && exportMessage==R.string.still_saved && !projectLoading) ::reviewSavedGallery else null),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
 
@@ -1372,7 +1387,8 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val takePreviewCamera:(MotionTimeline,Long)->Unit,val review:MotionReviewOptions,val pausePreview:()->Unit,val reuseMotion:()->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
     val block:StillExportBlock?,val surface:StudioSurfaceSize?,val canCancel:Boolean,val cancelPreparation:()->Unit,
-    val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
+    val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit,
+    val reviewGallery:(()->Unit)?)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
@@ -1534,6 +1550,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,output.block,
         StillExportPreflight.dimensions(aspect,longEdge,output.surface),motion.motionTime,state.scene.focus,output.exportMessage,
         output.canCancel,output.cancelPreparation,
+        output.reviewGallery?.let { open -> { showExport=false; open() } },
         {output.changeRecipe(recipe.copy(aspect=it))},{output.changeRecipe(recipe.copy(longEdge=it))},
         {output.changeRecipe(recipe.copy(transparent=format.allowsTransparency(it)))},
         {output.changeRecipe(recipe.chooseFormat(it))},

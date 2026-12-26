@@ -51,11 +51,20 @@ renderer/export format.
 ## Still publication receipts
 
 PNG and JPEG use the same bounded byte-for-byte write verification, including
-end of stream. **Image saved** follows a successful write close and matching
+end of stream. **Image saved** requires a matching
 readback. Gallery rows stay [pending and owner-only](https://developer.android.com/reference/android/provider/MediaStore.MediaColumns#IS_PENDING)
-until that check passes. A mismatched image or failed publication rolls back the
-output. If the provider will not confirm removal, Studio says the destination
-may contain an incomplete item rather than claiming cleanup.
+until the first check passes. After asking the provider to publish, Studio
+checks the exact row is visible and still contains the same bytes. A failure
+before publication can roll back only that still-pending item. Once visibility
+was requested, no image is automatically deleted or saved again. If confirmation
+is unavailable, check the AndroidMocks album before retrying.
+
+After a confirmed Gallery save, **Review saved image** opens a downsampled preview
+inside Studio with the original dimensions. It reads only that exact row, verifies
+the bytes again, and decodes that snapshot. A changed, moved, deleted or inaccessible
+row shows a failure instead of substituting another photo. Closing review does not
+block another export or change the project. The receipt ends with a new export,
+project switch or process exit; no Gallery item is opened or shared automatically.
 
 Files uses the user-authorized [Create Document](https://developer.android.com/training/data-storage/shared/documents-files#create-file)
 result and explicit truncating write mode. Some providers grant only a write

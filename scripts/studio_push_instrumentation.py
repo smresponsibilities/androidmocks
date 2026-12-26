@@ -154,8 +154,11 @@ def verify_compact_still_journey(receipt: str) -> dict:
         "exactVisiblePlayheadPng=true",
         "originalSceneUnchanged=true",
         "syntheticImageRemoved=true",
-    ], ("motionTabToOrbitMs", "endToPlayheadMs", "exportToGalleryActionMs", "saveToConfirmedGalleryMs"))
-    return {"guestActions": 5, "scrolled": False, "matchesSelectedPlayhead": True, "observedMs": durations}
+        "exactGalleryReviewUserActions=1",
+    ], ("motionTabToOrbitMs", "endToPlayheadMs", "exportToGalleryActionMs", "saveToConfirmedGalleryMs",
+        "reviewToVerifiedPreviewMs"))
+    return {"guestActions": 5, "scrolled": False, "matchesSelectedPlayhead": True,
+            "galleryReviewActions": 1, "observedMs": durations}
 
 
 def main() -> None:

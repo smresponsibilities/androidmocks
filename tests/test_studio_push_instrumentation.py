@@ -101,8 +101,9 @@ class RecordingJourneyTest(unittest.TestCase):
 class CompactStillJourneyTest(unittest.TestCase):
     GOOD = (
         "motionExportUserActions=5\ncompactNoScroll=true\nexactVisiblePlayheadPng=true\n"
-        "originalSceneUnchanged=true\nsyntheticImageRemoved=true\n"
+        "originalSceneUnchanged=true\nsyntheticImageRemoved=true\nexactGalleryReviewUserActions=1\n"
         "motionTabToOrbitMs=299\nendToPlayheadMs=51\nexportToGalleryActionMs=311\nsaveToConfirmedGalleryMs=767\n"
+        "reviewToVerifiedPreviewMs=93\n"
     )
 
     def test_reports_real_action_count_and_monotonic_times(self):
@@ -111,6 +112,8 @@ class CompactStillJourneyTest(unittest.TestCase):
         self.assertTrue(result["matchesSelectedPlayhead"])
         self.assertFalse(result["scrolled"])
         self.assertEqual(767, result["observedMs"]["saveToConfirmedGalleryMs"])
+        self.assertEqual(1, result["galleryReviewActions"])
+        self.assertEqual(93, result["observedMs"]["reviewToVerifiedPreviewMs"])
 
     def test_needs_a_visible_exact_png_unchanged_project_and_cleanup(self):
         for variant in (
@@ -118,6 +121,8 @@ class CompactStillJourneyTest(unittest.TestCase):
             self.GOOD.replace("exactVisiblePlayheadPng=true", "exactVisiblePlayheadPng=false"),
             self.GOOD.replace("originalSceneUnchanged=true\n", ""),
             self.GOOD.replace("syntheticImageRemoved=true\n", ""),
+            self.GOOD.replace("exactGalleryReviewUserActions=1\n", ""),
+            self.GOOD.replace("reviewToVerifiedPreviewMs=93\n", ""),
             self.GOOD.replace("endToPlayheadMs=51", "endToPlayheadMs=-1"),
             self.GOOD.replace("endToPlayheadMs=51", "motionTabToOrbitMs=51"),
             self.GOOD + "saveToConfirmedGalleryMs=2\n",

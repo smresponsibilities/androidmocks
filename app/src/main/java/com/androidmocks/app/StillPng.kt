@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContentResolver
 import android.database.Cursor
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -16,6 +17,12 @@ import com.androidmocks.model.StillSize
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
+
+internal class PublishedGalleryStill(val uri:Uri,val name:String,val format:StillFormat,val proof:PublishedStillBytes)
+
+internal data class GalleryStillWrite(val result:StillPublication.Result,val image:PublishedGalleryStill?=null) {
+    init { require((result==StillPublication.Result.VERIFIED)==(image!=null)) }
+}
 
 /** CPU conversion, compression and provider writes run off the native owner thread. */
 internal object StillPng {
@@ -73,7 +80,7 @@ internal object StillPng {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    fun writeGallery(context: Context, name: String, bytes: ByteArray, format: StillFormat = StillFormat.PNG): StillPublication.Result {
+    fun writeGallery(context: Context, name: String, bytes: ByteArray, format: StillFormat = StillFormat.PNG): GalleryStillWrite {
         require(name.endsWith(".${format.extension}",ignoreCase=true))
         StillPublication.validate(bytes)
         val resolver = context.contentResolver
@@ -83,9 +90,10 @@ internal object StillPng {
             put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/AndroidMocks")
             put(MediaStore.Images.Media.IS_PENDING,1)
         }
+        val proof=PublishedStillBytes(bytes)
         val uri=resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)
-            ?: return StillPublication.Result.FAILED
-        return StillPublication.saveGallery(bytes,StillOutputTarget(
+            ?: return GalleryStillWrite(StillPublication.Result.FAILED)
+        val result=StillPublication.saveGallery(bytes,StillOutputTarget(
             write={resolver.openOutputStream(uri,"wt")},
             read={openReadback(resolver,uri)},
             publish={resolver.update(uri,ContentValues().apply {
@@ -93,6 +101,25 @@ internal object StillPng {
             },"${MediaStore.Images.Media.IS_PENDING}=?",arrayOf("1"))==1},
             discard={removePendingGalleryRow(resolver,uri)},
         )) { canConfirmGalleryVisibility(resolver,uri) }
+        return GalleryStillWrite(result,if(result==StillPublication.Result.VERIFIED)
+            PublishedGalleryStill(uri,name,format,proof) else null)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun previewPublishedGallery(resolver:ContentResolver,still:PublishedGalleryStill):GalleryStillPreview? {
+        if(!canConfirmGalleryVisibility(resolver,still.uri)) return null
+        val bytes=still.proof.readExact { openReadback(resolver,still.uri) } ?: return null
+        // Metadata and preview pixels come from the very same verified snapshot.
+        val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+        if(options.outMimeType!=still.format.mimeType || options.outWidth !in 1..2048 || options.outHeight !in 1..2048) return null
+        val size=StillSize(options.outWidth,options.outHeight)
+        val sample=if(maxOf(size.width,size.height)>1024) 2 else 1
+        val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply {
+            inSampleSize=sample
+            inPreferredConfig=Bitmap.Config.ARGB_8888
+        }) ?: return null
+        return GalleryStillPreview(size,bitmap)
     }
 
     /** Never treat an unreadable exact item as absent or visible. */

@@ -193,15 +193,19 @@ class RecordingSystemPickerTest {
         val steps=LinkedHashMap<String,Long>()
         val motionTag=studioInspectorTabTag(R.string.studio_motion)
         val deviceTag=studioInspectorTabTag(R.string.studio_device)
-        // Android's Compose bridge deliberately omits ACTION_CLICK for an
-        // already-selected tab. The inactive tab must still be actionable.
+        // Query current Android semantics, not an accessibility-client cache
+        // entry left from the action or Android's preceding picker window.
+        // Selected Tab need not expose ACTION_CLICK: only the actual inactive
+        // target used by pressStudio must prove that action and its 48dp bounds.
         fun tabState(node:AccessibilityNodeInfo,tag:String,selected:Boolean):Boolean =
-            node.viewIdResourceName?.substringAfterLast('/')==tag && node.isVisibleToUser &&
-                node.isEnabled && node.isSelected==selected && node.isClickable!=selected
+            node.viewIdResourceName?.substringAfterLast('/')==tag && node.refresh() &&
+                node.viewIdResourceName?.substringAfterLast('/')==tag && node.isVisibleToUser &&
+                node.isEnabled && node.isSelected==selected
         // The actual Device tab must start selected, then lose selection;
-        // visible Motion content alone missed a stale tab indicator last run.
+        // visible Motion content alone previously missed a stale indicator.
         awaitStudio("initial selected Device tab",foregroundOnly=true) { tabState(it,deviceTag,true) }
         val motionAt=pressStudio(R.string.studio_motion,require48dp=true,tag=motionTag)
+        if(Build.VERSION.SDK_INT>=33) ui.clearCache()
         awaitStudio("selected foreground Motion tab",foregroundOnly=true) { tabState(it,motionTag,true) }
         awaitStudio("previous Device tab cleared",foregroundOnly=true) { tabState(it,deviceTag,false) }
         val authorAt=pressStudio(R.string.motion_orbit,require48dp=true)
@@ -256,6 +260,23 @@ class RecordingSystemPickerTest {
             store.flush(authored.projectId).get(10,TimeUnit.SECONDS).getOrThrow()
             val persisted=(store.load(authored.projectId).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value
             assertEquals(authored,persisted)
+
+            // A sixth, optional action reviews the provider bytes in Studio.
+            // The original five-action save is timed independently.
+            val reviewAt=pressStudio(R.string.still_gallery_review,require48dp=true)
+            val exactDimensions=context.getString(R.string.still_gallery_review_size,actual.size.width,actual.size.height)
+            val description=context.getString(R.string.still_gallery_review_preview)
+            awaitStudio("saved image review shows a decoded preview",foregroundOnly=true) {
+                it.isVisibleToUser && it.contentDescription?.toString()==description
+            }
+            awaitStudio("saved image review exposes original dimensions",foregroundOnly=true) {
+                it.isVisibleToUser && it.text?.toString()==exactDimensions
+            }
+            steps["reviewToVerifiedPreviewMs"]=SystemClock.elapsedRealtime()-reviewAt
+            pressStudio(R.string.still_gallery_review_close,require48dp=true)
+            assertEquals(setOf(item),ownedGalleryPngs()-before)
+            assertArrayEquals(pngEvidence.readBytes(),checkNotNull(context.contentResolver.openInputStream(item)).use { it.readBytes() })
+            scenario.onActivity { assertEquals(authored,it.activeDocument) }
         } finally {
             // One app-owned fresh row at most, on a disposable CI guest. Never
             // select or remove a pre-existing row or an ambiguous candidate.
@@ -264,7 +285,7 @@ class RecordingSystemPickerTest {
         }
         assertTrue("Test-owned Gallery image should be removed",(ownedGalleryPngs()-before).isEmpty())
         return "motionExportUserActions=5\ncompactNoScroll=true\nexactVisiblePlayheadPng=true\n" +
-            "originalSceneUnchanged=true\nsyntheticImageRemoved=true\n" +
+            "originalSceneUnchanged=true\nsyntheticImageRemoved=true\nexactGalleryReviewUserActions=1\n" +
             steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" }
     }
 
@@ -426,7 +447,15 @@ class RecordingSystemPickerTest {
         val pickerIds=pickerNodes.mapNotNull { it.viewIdResourceName }.distinct().take(24)
         val videoLike=pickerNodes.count { it.contentDescription?.toString()?.startsWith("Video ")==true }
         val clickableCount=pickerNodes.count { it.isVisibleToUser && it.isClickable }
+        val tabs=nodesIn(foregroundStudioRoots()).mapNotNull { node ->
+            val tag=node.viewIdResourceName?.substringAfterLast('/')?.takeIf { it.startsWith("studio_inspector_tab_") }
+                ?: return@mapNotNull null
+            val cached=node.isSelected
+            val refreshed=node.refresh()
+            "$tag(selectedBeforeRefresh=$cached,refreshed=$refreshed,selected=${node.isSelected}," +
+                "visible=${node.isVisibleToUser},clickAction=${node.actionList.any { it.id==AccessibilityNodeInfo.ACTION_CLICK }})"
+        }.take(5)
         throw AssertionError("Timed out waiting for $stage; foreground=$foreground pickerResourceIds=$pickerIds " +
-            "videoSemanticNodes=$videoLike visibleClickableNodes=$clickableCount")
+            "videoSemanticNodes=$videoLike visibleClickableNodes=$clickableCount studioTabs=$tabs")
     }
 }

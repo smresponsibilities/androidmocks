@@ -29,7 +29,7 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ExportSheet(aspect:StillAspect,longEdge:Int,transparent:Boolean,format:StillFormat,busy:Boolean,block:StillExportBlock?,dimensions:StillSize?,
     motionTime:Long?,focus:StudioFocus,message:Int,canCancel:Boolean,cancelPreparation:()->Unit,
-    chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
+    reviewGallery:(()->Unit)?,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
     chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,showDevice:()->Unit,save:(StillDestination)->Unit) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val optionsEnabled = !busy && block!=StillExportBlock.PROJECT_UNAVAILABLE &&
@@ -43,6 +43,9 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
                 Text(stringResource(message),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
             if (canCancel) OutlinedButton(onClick=cancelPreparation,modifier=Modifier.heightIn(min=48.dp)) {
                 Text(stringResource(R.string.still_cancel_preparation))
+            }
+            if(reviewGallery!=null) OutlinedButton(onClick=reviewGallery,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                Text(stringResource(R.string.still_gallery_review))
             }
             val fileType=stringResource(if(format==StillFormat.PNG) R.string.still_format_png else R.string.still_format_jpeg)
             val background=stringResource(if(transparent) R.string.still_transparent else R.string.still_background)

@@ -24,6 +24,7 @@ memory=()
 ram_mib=''
 case "$suite" in
   studio-push) [[ "$api" == 36 ]]; accel=(-accel on) ;;
+  studio-min-sdk) [[ "$api" == 26 ]]; accel=(-accel on) ;;
   full) ;;
   *) echo "Unknown emulator suite: $suite" >&2; exit 2 ;;
 esac
@@ -99,8 +100,8 @@ grep -q '^Success' "$out/install.txt"
 # clear operation on the main log buffer (fails on API 26).
 adb_cmd logcat -b crash -d -v brief > "$out/crashes-before.txt"
 python3 scripts/fixture_smoke.py crashes "$out/crashes-before.txt"
-if [[ "$suite" == studio-push ]]; then
-  bash scripts/studio_push_acceptance.sh "$serial" "$out" "$test_apk"
+if [[ "$suite" == studio-push || "$suite" == studio-min-sdk ]]; then
+  bash scripts/studio_push_acceptance.sh "$serial" "$out" "$test_apk" "$suite"
   kill -0 "$emu_pid"
   exit 0
 fi
@@ -193,11 +194,12 @@ grep -q 'Status: ok' "$out/studio-launch.txt" || studio_failed=1
 adb_cmd shell am force-stop com.androidmocks.app
 adb_cmd shell run-as com.androidmocks.app rm -rf cache/studio-visual
 studio_rc=0
-timeout -k 5s 180s adb -s "$serial" shell am instrument -w -r \
+timeout -k 5s 360s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.StudioIntegrationTest \
-  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/studio-instrumentation.txt" || studio_rc=$?
-if [[ "$studio_rc" != 0 ]] || ! grep -Eq '^OK \(7 tests\)$' "$out/studio-instrumentation.txt" ||
-   ! grep -q '^INSTRUMENTATION_CODE: -1' "$out/studio-instrumentation.txt"; then
+  com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner \
+  | tr -d '\r' | tee "$out/studio-instrumentation.txt" || studio_rc=$?
+if ! python3 -m scripts.studio_push_instrumentation studio "$out/studio-instrumentation.txt" \
+    | tee "$out/studio-instrumentation.json" || [[ "$studio_rc" != 0 ]]; then
   studio_failed=1
 fi
 mkdir -p "$out/studio-visual"

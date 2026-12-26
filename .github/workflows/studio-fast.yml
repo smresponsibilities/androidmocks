@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Select 16 KiB runtime on compatibility changes
+      - name: Select minSdk and 16 KiB runtimes on compatibility changes
         id: native-scope
         env:
           PREVIOUS_PUSH: ${{ github.event.before }}

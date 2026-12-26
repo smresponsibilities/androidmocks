@@ -57,6 +57,21 @@ passed. It did not pass the full suite: Android's low-memory killer sent
 SIGKILL to foreground instrumentation twice in the default 2,560 MiB
 guest. The 16 KiB lane now allocates 4 GiB and checks guest `MemTotal`
 before installing; it does not change page-size checks or skip tests.
+The next [exact run](https://github.com/smresponsibilities/androidmocks/actions/runs/52018663655)
+passed all 43 tests in each API 36 guest, including the 4 GiB 16 KiB
+profile with both compatibility fallbacks disabled.
+
+The app declares API 26 as its minimum. Compatibility-changing pushes also use the
+same checksummed APKs on that API, covering the 10 Studio renderer/editor
+journeys, 17 supported persistence/recording/share checks and a real
+DocumentsUI cancel/scoped-save round trip. The test requires the exact granted
+document, byte-for-byte output, refusal to overwrite and synthetic cleanup.
+[Oreo DocumentsUI](https://android.googlesource.com/platform/packages/apps/DocumentsUI/+/refs/heads/oreo-release/res/layout/fragment_save.xml)
+and current AOSP declare the same filename and Save resource IDs. API 29
+MediaStore Gallery/Downloads and the API 36 recording-picker and MP4
+instrumentation are not substituted for API 26 features. The full release
+script checks the exact current Studio method list instead of a stale
+seven-test success banner; it still runs the full legacy stress controls.
 KVM accelerates the guest CPU, not the software ANGLE GPU. The isolated probe
 does not prove the app-owned compositor or storage, which have separate
 test-only routes. Strict lint still gates these artifacts. Only routine upgrade hints for the exact

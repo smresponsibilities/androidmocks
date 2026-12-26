@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Runs inside an already-booted, isolated API 36 KVM guest. These are not physical-release gates.
+# Runs inside an already-booted, isolated API 26 or 36 KVM guest, not physical hardware.
 set -euo pipefail
 serial="$1"
-out="$2/studio-push"
+root_evidence="$2"
+out="$root_evidence/studio-push"
 test_apk="$3"
+mode="${4:-studio-push}"
+[[ "$mode" == studio-push || "$mode" == studio-min-sdk ]]
 mkdir -p "$out"
 adb_cmd() { timeout -k 5s 45s adb -s "$serial" "$@"; }
 adb_cmd install -t "$test_apk" 2>&1 | tee "$out/install-test.txt"
@@ -22,6 +25,12 @@ run_suite() {
   [[ "$rc" == 0 ]]
 }
 
+verify_crashes() {
+  adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1
+  python3 scripts/fixture_smoke.py crashes "$out/crashes.txt" || failed=1
+  python3 scripts/fixture_smoke.py crashes "$root_evidence/live-logcat.txt" || failed=1
+}
+
 # Keep independent test groups running after one failure. Never certify a partial run.
 failed=0
 run_suite studio || failed=1
@@ -38,6 +47,17 @@ for name in phone-editor.png tablet-editor.png phone-hero.png; do
   adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/visual/$name" || failed=1
   /usr/bin/python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format == "PNG"; im.verify()' "$out/visual/$name" || failed=1
 done
+if [[ "$mode" == studio-min-sdk ]]; then
+  # Direct recording decode and native scoped Files are supported at minSdk.
+  # MediaStore Downloads/Gallery, the API 36 recording picker entry, and
+  # gated MP4 are different contracts; do not count their tests as skipped.
+  run_suite persistence-min-sdk || failed=1
+  run_suite system-files-destination || failed=1
+  verify_crashes
+  [[ "$failed" == 0 ]]
+  echo 'PASS: API 26 Studio, project recovery, exact recording decode, and native scoped Files'
+  exit 0
+fi
 run_suite persistence || failed=1
 run_suite codec-probe || failed=1
 for kind in encoder-probe encoder-markers; do
@@ -142,8 +162,6 @@ python3 -m scripts.video_studio_motion "$out/studio-motion-full-hd-portrait/gall
   | tee "$out/studio-motion-full-hd-portrait/gallery-decoded-report.json" || failed=1
 adb_cmd logcat -d -t 4000 -v brief 'StudioMotionNative:I' '*:S' \
   > "$out/studio-motion-full-hd-portrait/codec-log.txt" 2>&1 || true
-adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1
-python3 scripts/fixture_smoke.py crashes "$out/crashes.txt" || failed=1
-python3 scripts/fixture_smoke.py crashes "$2/live-logcat.txt" || failed=1
+verify_crashes
 [[ "$failed" == 0 ]]
 echo 'PASS: API 36 Studio/persistence, VFR decode, isolated encoder probes, and private Studio motion export gate (public MP4 disabled)'

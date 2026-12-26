@@ -40,6 +40,30 @@ class StudioPushInstrumentationTest(unittest.TestCase):
                 self.assertEqual(sum(map(len, expected.values())),
                                  len(verify_instrumentation(record(expected).replace("\n", "\r\n"), expected)))
 
+    def test_full_release_uses_current_cases_not_seven_test_banner(self):
+        shell = Path("scripts/bounded_emulator_smoke.sh").read_text()
+        product_block = shell.split("studio_rc=0", 1)[1].split('mkdir -p "$out/studio-visual"', 1)[0]
+        self.assertIn('scripts.studio_push_instrumentation studio "$out/studio-instrumentation.txt"', product_block)
+        self.assertIn('[[ "$studio_rc" != 0 ]]', product_block)
+        self.assertNotIn("7 tests", product_block)
+        all_cases = SUITES["studio"]
+        seven = {"StudioIntegrationTest": all_cases["StudioIntegrationTest"][:7]}
+        self.assertEqual(10, len(verify_instrumentation(record(all_cases), all_cases)))
+        with self.assertRaises(ValueError):
+            verify_instrumentation(record(seven), all_cases)
+
+    def test_min_sdk_retains_supported_contracts_without_claiming_gated_apis(self):
+        expected = SUITES["persistence-min-sdk"]
+        self.assertEqual(17, sum(map(len, expected.values())))
+        self.assertEqual(
+            {"GalleryStillCommitTest", "StillFilesProviderTest"},
+            set(SUITES["persistence"]) - set(expected),
+        )
+        self.assertIn("actualVfrBFramesAndAnonymousFile", expected["RecordingFrameSourceTest"])
+        self.assertNotIn("NativeMotionCandidateTest", expected)
+        with self.assertRaises(ValueError):
+            verify_instrumentation(record(SUITES["persistence"]), expected)
+
     def test_false_green_and_wrong_method_do_not_count(self):
         expected = SUITES["codec-probe"]
         good = record(expected)

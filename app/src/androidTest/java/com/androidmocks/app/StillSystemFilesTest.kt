@@ -31,7 +31,9 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class StillSystemFilesTest {
     @Test fun systemFilesCancelAndScopedCreateNeverOverwriteTheReturnedDocument() {
-        if(Build.VERSION.SDK_INT<36) throw AssertionError("Native DocumentsUI gate uses the isolated API 36 guest")
+        check(Build.VERSION.SDK_INT==26 || Build.VERSION.SDK_INT==36) {
+            "Native DocumentsUI gate uses an isolated API 26 or 36 guest"
+        }
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
         val automation=instrumentation.uiAutomation
@@ -55,6 +57,7 @@ class StillSystemFilesTest {
             while(pending.isNotEmpty() && visited++<500) {
                 val node=pending.removeFirst()
                 if(node.packageName?.toString()==owner && node.isVisibleToUser) {
+                    // Oreo and current AOSP DocumentsUI use the same framework title/Save IDs.
                     if(node.viewIdResourceName=="android:id/title" && node.isEditable && node.text?.toString()==expected)
                         matchingTitles++
                     if(node.viewIdResourceName=="android:id/button1" && node.isClickable && node.isEnabled)

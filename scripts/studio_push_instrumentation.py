@@ -92,6 +92,14 @@ SUITES = {
         ),
     },
 }
+# Explicit platform surface coverage; never infer support by skipping a test.
+SUITES["persistence-min-sdk"] = {
+    cls: SUITES["persistence"][cls]
+    for cls in (
+        "ProjectPersistenceTest", "RecordingFrameSourceTest", "OriginalMediaRecoveryTest",
+        "ScreenshotRegistryContractTest", "StillFilesRegistryTest", "StillShareProviderTest",
+    )
+}
 PREFIX = "com.androidmocks.app."
 
 

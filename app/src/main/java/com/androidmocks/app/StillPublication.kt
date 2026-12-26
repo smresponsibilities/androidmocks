@@ -10,15 +10,25 @@ internal class StillOutputTarget(val write: ()->OutputStream?,val read: ()->Inpu
     val publish: ()->Boolean,val discard: ()->Boolean)
 
 internal object StillPublication {
-    enum class Result { VERIFIED, WRITTEN_UNVERIFIED, FAILED, CLEANUP_UNCONFIRMED }
+    enum class Result { VERIFIED, WRITTEN_UNVERIFIED, FAILED, CLEANUP_UNCONFIRMED, GALLERY_PUBLISH_UNCONFIRMED }
     private enum class Readback { MATCH, DIFFERENT, UNAVAILABLE }
     private const val CHUNK_BYTES=64*1024
     private const val MAX_BYTES=20*1024*1024 // 2048px still output; do not accept an arbitrary stream.
 
     fun validate(bytes: ByteArray) { require(bytes.size in 1..MAX_BYTES) }
 
-    fun save(bytes: ByteArray,target: StillOutputTarget,allowUnchecked: Boolean): Result {
-        return try {
+    fun saveDocument(bytes: ByteArray,target: StillOutputTarget): Result =
+        save(bytes,target,confirmGalleryVisible=null)
+
+    /** A MediaStore reply can fail after visibility changed. After invoking the
+     * update, this transaction will never delete the row, even if confirmation
+     * fails. Exact visible readback can resolve a lost acknowledgement safely.
+     */
+    fun saveGallery(bytes: ByteArray,target: StillOutputTarget,confirmVisible: ()->Boolean): Result =
+        save(bytes,target,confirmGalleryVisible=confirmVisible)
+
+    private fun save(bytes: ByteArray,target: StillOutputTarget,confirmGalleryVisible: (() -> Boolean)?): Result {
+        val verified=try {
             validate(bytes)
             requireNotNull(target.write()).use { stream ->
                 var offset=0
@@ -33,11 +43,23 @@ internal object StillPublication {
             val receipt=when (verify(bytes,target)) {
                 Readback.MATCH -> Result.VERIFIED
                 Readback.DIFFERENT -> return failed(target)
-                Readback.UNAVAILABLE -> if (allowUnchecked) Result.WRITTEN_UNVERIFIED else return failed(target)
+                Readback.UNAVAILABLE -> if (confirmGalleryVisible==null) Result.WRITTEN_UNVERIFIED else return failed(target)
             }
             checkInterrupted()
-            if (target.publish()) receipt else failed(target)
-        } catch (_: Exception) { failed(target) }
+            receipt
+        } catch (_: Exception) { return failed(target) }
+
+        val acknowledged=try { target.publish() } catch (_: Exception) { false }
+        if (acknowledged) return verified
+        if (confirmGalleryVisible==null) return failed(target)
+        // Never roll back after a Gallery publish was attempted. We no longer
+        // know whether this URI refers to a pending resource or a visible image.
+        val visible=if (Thread.currentThread().isInterrupted) false else
+            try { confirmGalleryVisible() } catch (_: Exception) { false }
+        if (visible && verify(bytes,target)==Readback.MATCH) {
+            return Result.VERIFIED
+        }
+        return Result.GALLERY_PUBLISH_UNCONFIRMED
     }
 
     private fun failed(target: StillOutputTarget): Result =

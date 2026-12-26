@@ -260,3 +260,18 @@ keys to discard old results; it does not save the picker URI or resume an
 import. If a retired selection returns, choose the screenshot again. Local
 transaction tests and Android build checks do not certify a real OEM picker
 or renderer.
+
+
+### Keep a Gallery image when the final acknowledgement is lost
+
+A Gallery still is byte-verified while its MediaStore row is
+[pending](https://developer.android.com/training/data-storage/shared/media#toggle-pending-status).
+A pre-publication write or validation failure can still remove the app-created
+pending output. After the visibility update is attempted, failure to receive
+an acknowledgement does not authorize deletion. Studio confirms only the
+original output URI and rereads the bytes if that row reports published.
+Otherwise it reports an unconfirmed save and prompts the user to check the
+AndroidMocks album before retrying. An unconfirmed pending row is left to
+MediaStore's normal expiration; this is not an app startup journal. Files
+export keeps its independent provider handling. The Android provider test is
+built but does not constitute native device acceptance unless run.

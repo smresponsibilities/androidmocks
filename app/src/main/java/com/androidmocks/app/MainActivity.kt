@@ -1208,6 +1208,7 @@ private fun StillPublication.Result.message(): Int = when (this) {
     StillPublication.Result.WRITTEN_UNVERIFIED -> R.string.still_saved_unverified
     StillPublication.Result.FAILED -> R.string.still_destination_error
     StillPublication.Result.CLEANUP_UNCONFIRMED -> R.string.still_incomplete_output
+    StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED -> R.string.still_gallery_publish_unconfirmed
 }
 
 private const val MOTION_INSPECTOR_TAB=4

@@ -3,6 +3,7 @@ package com.androidmocks.app
 import android.content.ContentValues
 import android.content.Context
 import android.content.ContentResolver
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -45,12 +46,12 @@ internal object StillPng {
     fun writeDocument(context: Context, uri: Uri, bytes: ByteArray): StillPublication.Result {
         require(uri.scheme == "content")
         val resolver=context.contentResolver
-        return StillPublication.save(bytes,StillOutputTarget(
+        return StillPublication.saveDocument(bytes,StillOutputTarget(
             write={resolver.openOutputStream(uri,"wt")},
             read={openReadback(resolver,uri)},
             publish={true}, // SAF owns visibility; it has no pending-row equivalent.
             discard={resolver.delete(uri,null,null)>0},
-        ),allowUnchecked=true)
+        ))
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -66,15 +67,23 @@ internal object StillPng {
         }
         val uri=resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)
             ?: return StillPublication.Result.FAILED
-        return StillPublication.save(bytes,StillOutputTarget(
+        return StillPublication.saveGallery(bytes,StillOutputTarget(
             write={resolver.openOutputStream(uri,"wt")},
             read={openReadback(resolver,uri)},
             publish={resolver.update(uri,ContentValues().apply {
                 put(MediaStore.Images.Media.IS_PENDING,0)
             },null,null)==1},
             discard={resolver.delete(uri,null,null)>0},
-        ),allowUnchecked=false)
+        )) { canConfirmGalleryVisibility(resolver,uri) }
     }
+
+    /** Check only the one output URI just inserted by this call. A missing,
+     * hidden or malformed row is not a confirmed publish. */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    internal fun canConfirmGalleryVisibility(resolver: ContentResolver,uri: Uri): Boolean =
+        resolver.query(uri,arrayOf(MediaStore.Images.Media.IS_PENDING),null,null,null)?.use { row ->
+            row.count==1 && row.moveToFirst() && row.getType(0)==Cursor.FIELD_TYPE_INTEGER && row.getInt(0)==0
+        } ?: false
 
     /** An unknown-size pipe is not a stable readback proof. Never consume one to check an export. */
     private fun openReadback(resolver: ContentResolver,uri: Uri): InputStream? {

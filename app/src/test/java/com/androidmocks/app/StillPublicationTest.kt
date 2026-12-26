@@ -14,7 +14,7 @@ class StillPublicationTest {
 
     @Test fun silentProviderShortWriteIsNotPublishedAndThePartialFileIsRemoved() = inFolder { file ->
         val events=mutableListOf<String>()
-        val result=StillPublication.save(payload,StillOutputTarget(
+        val result=StillPublication.saveGallery(payload,StillOutputTarget(
             write={ events+="write"; object: OutputStream() {
                 override fun write(b: Int) { error("Expected bounded array writes") }
                 override fun write(b: ByteArray,off: Int,len: Int) {
@@ -24,7 +24,7 @@ class StillPublicationTest {
             read={ events+="read"; file.inputStream() },
             publish={ events+="publish"; true },
             discard={ events+="discard"; file.delete() },
-        ),allowUnchecked=false)
+        )) { error("Unverified bytes must never reach publication confirmation") }
         assertEquals(StillPublication.Result.FAILED,result)
         assertFalse(file.exists())
         assertEquals(listOf("write","read","discard"),events)
@@ -32,7 +32,7 @@ class StillPublicationTest {
 
     @Test fun verifiedGalleryPublishesOnlyAfterWriterAndReadbackBothClose() = inFolder { file ->
         val events=mutableListOf<String>()
-        val result=StillPublication.save(payload,StillOutputTarget(
+        val result=StillPublication.saveGallery(payload,StillOutputTarget(
             write={ events+="write"; val raw=file.outputStream(); object: OutputStream() {
                 override fun write(b: Int) = raw.write(b)
                 override fun write(b: ByteArray,off: Int,len: Int) {
@@ -48,7 +48,7 @@ class StillPublicationTest {
             } },
             publish={ events+="publish"; true },
             discard={ error("No rollback after a verified write") },
-        ),allowUnchecked=false)
+        )) { error("An acknowledged commit needs no recovery probe") }
         assertEquals(StillPublication.Result.VERIFIED,result)
         assertArrayEquals(payload,file.readBytes())
         assertEquals(listOf("write","write-close","read","read-close","publish"),events)
@@ -58,12 +58,14 @@ class StillPublicationTest {
         for (allowUnchecked in listOf(true,false)) for (throws in listOf(true,false)) {
             var published=false
             var discarded=false
-            val result=StillPublication.save(payload,StillOutputTarget(
+            val target=StillOutputTarget(
                 write={file.outputStream()},
                 read={if(throws) throw SecurityException("read not granted") else null},
                 publish={published=true; true},
                 discard={discarded=true; file.delete()},
-            ),allowUnchecked)
+            )
+            val result=if(allowUnchecked) StillPublication.saveDocument(payload,target)
+                else StillPublication.saveGallery(payload,target) { error("No publish attempted") }
             assertEquals(if(allowUnchecked) StillPublication.Result.WRITTEN_UNVERIFIED else StillPublication.Result.FAILED,result)
             assertEquals(allowUnchecked,published)
             assertEquals(!allowUnchecked,discarded)
@@ -71,25 +73,74 @@ class StillPublicationTest {
         }
     }
 
+    @Test fun lostGalleryCommitReplyMustNotDeleteTheAlreadyPublishedFile() = inFolder { pending ->
+        val public=File(pending.parentFile,"published.png")
+        val events=mutableListOf<String>()
+        val result=StillPublication.saveGallery(payload,StillOutputTarget(
+            write={pending.outputStream()},
+            read={events+="read"; (if(public.exists()) public else pending).inputStream()},
+            publish={
+                events+="update"
+                assertTrue(pending.renameTo(public))
+                throw IOException("Simulated provider reply lost after visibility commit")
+            },
+            discard={events+="delete"; public.delete()},
+        )) { events+="visible"; public.exists() }
+        assertEquals(StillPublication.Result.VERIFIED,result)
+        assertEquals(listOf("read","update","visible","read"),events)
+        assertArrayEquals(payload,public.readBytes())
+    }
+
+    @Test fun lostCommitWithoutExactVisibleReadbackIsReportedWithoutDeletionOrRetry() = inFolder { file ->
+        for (after in listOf("not-visible","probe-denied","changed","read-denied","interrupted")) {
+            var updates=0
+            var reads=0
+            val result=try {
+                StillPublication.saveGallery(payload,StillOutputTarget(
+                    write={file.outputStream()},
+                    read={
+                        reads++
+                        if(reads==2 && after=="read-denied") throw IOException("provider rejected reopening")
+                        file.inputStream()
+                    },
+                    publish={
+                        updates++
+                        if(after=="changed") file.appendBytes(byteArrayOf(1))
+                        if(after=="interrupted") Thread.currentThread().interrupt()
+                        false
+                    },
+                    discard={error("The MediaStore row is no longer guaranteed pending")},
+                )) {
+                    if(after=="probe-denied") throw SecurityException("provider rejected query")
+                    after=="changed" || after=="read-denied"
+                }
+            } finally { Thread.interrupted() }
+            assertEquals(after,StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED,result)
+            assertEquals(1,updates)
+            assertEquals(if(after=="changed" || after=="read-denied") 2 else 1,reads)
+            assertTrue(file.exists())
+        }
+    }
+
     @Test fun changedShortOrTrailingBytesAreNeverMarkedUncheckedEvenIfClosingStreamFails() = inFolder { file ->
         val different=payload.copyOf().apply { this[98_533]=(this[98_533]+1).toByte() }
         for (wrong in listOf(payload.copyOf(payload.size-1), payload+byteArrayOf(1), different)) {
-            val result=StillPublication.save(payload,StillOutputTarget(
+            val result=StillPublication.saveDocument(payload,StillOutputTarget(
                 write={file.outputStream()},
                 read={object: ByteArrayInputStream(wrong) { override fun close() { throw IOException("close failed after mismatch") } }},
                 publish={fail("A known difference cannot publish"); false},
                 discard={file.delete()},
-            ),allowUnchecked=true)
+            ))
             assertEquals(StillPublication.Result.FAILED,result)
             assertFalse(file.exists())
         }
     }
 
-    @Test fun disallowedCleanupAfterFailedWriteOrPublishHasItsOwnReceipt() = inFolder { file ->
+    @Test fun disallowedCleanupBeforeAGalleryPublishOrAfterAFilesFailureHasItsOwnReceipt() = inFolder { file ->
         for (failOnClose in listOf(true,false)) {
             var cleanupTries=0
             var reads=0
-            val result=StillPublication.save(payload,StillOutputTarget(
+            val target=StillOutputTarget(
                 write={val raw=file.outputStream(); object:OutputStream() {
                     override fun write(b: Int) = raw.write(b)
                     override fun write(b: ByteArray,off: Int,len: Int) = raw.write(b,off,len)
@@ -98,7 +149,9 @@ class StillPublicationTest {
                 read={reads++; file.inputStream()},
                 publish={false},
                 discard={cleanupTries++; false},
-            ),allowUnchecked=false)
+            )
+            val result=if(failOnClose) StillPublication.saveGallery(payload,target) { error("No publish attempted") }
+                else StillPublication.saveDocument(payload,target)
             assertEquals(StillPublication.Result.CLEANUP_UNCONFIRMED,result)
             assertEquals(1,cleanupTries)
             assertEquals(if(failOnClose) 0 else 1,reads)
@@ -108,7 +161,7 @@ class StillPublicationTest {
 
     @Test fun stalledReadIsUnverifiableWithoutAReadLoop() = inFolder { file ->
         var reads=0
-        val result=StillPublication.save(payload,StillOutputTarget(
+        val result=StillPublication.saveGallery(payload,StillOutputTarget(
             write={file.outputStream()},
             read={object: InputStream() {
                 override fun read(): Int = 0
@@ -116,7 +169,7 @@ class StillPublicationTest {
             }},
             publish={fail("No readback on a required target"); false},
             discard={file.delete()},
-        ),allowUnchecked=false)
+        )) { error("No publish attempted") }
         assertEquals(1,reads)
         assertEquals(StillPublication.Result.FAILED,result)
         assertFalse(file.exists())

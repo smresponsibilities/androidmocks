@@ -138,3 +138,29 @@ preview does not write poses, change existing still export, or alter the
 sequence’s export timestamps. Changing inspector tabs, opening the Library, or leaving the app pauses the
 preview. Opening another project does not carry over preview scopes or start
 playback. Native MP4 remains disabled.
+
+
+## Give the whole motion an exact length (B10-T02)
+
+In **Motion → Set motion length**, enter the intended total seconds for a
+short product loop or a longer reveal. The sheet previews the number of
+positions on the existing 30 fps editor grid. This is an authoring edit, not
+[preview playback speed](https://www.w3.org/TR/web-animations/#setting-the-playback-rate)
+or a promise that MP4 is available. The end pose stays a separately inspectable
+position outside the sampled half-open range.
+
+The edit rescales cumulative boundaries to integer microseconds. Existing
+cuts remain cuts; nonzero holds and moves remain nonzero. Camera poses, easing,
+the selected pose, the dormant last transition, and the existing still recipe
+are unchanged. The whole move is saved in one ordinary undoable scene edit,
+with no new project schema. A target shorter than one microsecond per active
+piece is rejected rather than flattening action into zero-length cuts; five
+minutes remains the ceiling. Below frame scale, preserving a piece in the
+model does not imply the 30 fps grid samples it.
+
+The UI reuses the numeric [Compose text field](https://developer.android.com/develop/ui/compose/text/user-input)
+and the editor's existing decimal-separator parser. The host suite tests
+exact cuts, curve/path agreement at proportional times, cumulative rounding,
+128-pose bounds, hundreds of generated timelines, frame steps, and undo.
+The native-JSON persistence test is built into the APK but is not a device UI
+or MP4 receipt.

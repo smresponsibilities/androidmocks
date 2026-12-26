@@ -22,12 +22,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.MotionEase
 import com.androidmocks.model.MotionKeyframe
 import com.androidmocks.model.MotionPreviewWindow
+import com.androidmocks.model.MotionRetiming
 import com.androidmocks.model.MotionSeconds
 import com.androidmocks.model.MotionStoryboard
 import com.androidmocks.model.MotionTimeline
@@ -42,7 +44,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     error: Boolean, enabled: Boolean, add: () -> Unit, select: (Int) -> Unit, replace: () -> Unit,
     remove: () -> Unit, update: (Long,Long,MotionEase) -> Unit, preset: (StudioMotionPreset) -> Unit,
     scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit,
-    organize:(MotionStoryboard.Command)->Unit,organizeReady:Boolean,review:MotionReviewOptions) {
+    organize:(MotionStoryboard.Command)->Unit,retime:(MotionTimeline,Long)->Unit,organizeReady:Boolean,review:MotionReviewOptions) {
     val keys = timeline?.keyframes.orEmpty()
     val selected = keys.getOrNull(index)
     val duration = timeline?.durationUs ?: 0L
@@ -59,6 +61,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     }
     if (timeline!=null) {
         Text(stringResource(R.string.motion_time,(time ?: 0L)/1_000_000.0,duration/1_000_000.0))
+        MotionDuration(timeline,enabled && organizeReady && !playing && time==null,retime)
         if (duration>0) MotionReviewControls(review,scopedRange,selectedRange!=null,index,enabled && organizeReady && !playing)
         val native=LocalView.current
         TimelineTrack(timeline,time ?: 0L,index,enabled,select,move,scopedRange)
@@ -136,6 +139,33 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     }
     if (error) Text(stringResource(R.string.motion_error),color=MaterialTheme.colorScheme.error)
     Text(stringResource(R.string.motion_help),style=MaterialTheme.typography.bodySmall)
+}
+
+@Composable private fun MotionDuration(timeline: MotionTimeline,enabled: Boolean,apply:(MotionTimeline,Long)->Unit) {
+    val minimum = remember(timeline) { MotionRetiming.minimumDurationUs(timeline) } ?: return
+    var requested by remember(timeline,enabled) { mutableStateOf<MotionTimeline?>(null) }
+    TextButton(onClick={requested=timeline},enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
+        Text(stringResource(R.string.motion_set_duration))
+    }
+    val source = requested ?: return
+    if (source !== timeline || !enabled) return
+    var input by remember(source) { mutableStateOf(MotionSeconds.format(source.durationUs)) }
+    val target = MotionSeconds.parse(input)?.takeIf { it >= minimum }
+    AlertDialog(onDismissRequest={requested=null},title={Text(stringResource(R.string.motion_set_duration))},
+        text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.motion_duration_help))
+            OutlinedTextField(input,{if(it.length<=12) input=it},modifier=Modifier.fillMaxWidth(),
+                singleLine=true,isError=target==null,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+                label={Text(stringResource(R.string.motion_duration_seconds))},supportingText={
+                    if (target==null) Text(stringResource(R.string.motion_duration_range,MotionSeconds.format(minimum)))
+                    else {
+                        val samples=TimelineLayout.frameCount(target).toInt()
+                        Text(pluralStringResource(R.plurals.motion_duration_grid,samples,samples,TimelineLayout.EDITOR_FPS))
+                    }
+                })
+        }},confirmButton={TextButton(onClick={target?.let { apply(source,it); requested=null }},
+            enabled=target!=null && target!=source.durationUs) { Text(stringResource(R.string.motion_duration_apply)) }},
+        dismissButton={TextButton(onClick={requested=null}) { Text(stringResource(android.R.string.cancel)) }})
 }
 
 @Composable private fun MotionReviewControls(review:MotionReviewOptions,window:MotionPreviewWindow?,

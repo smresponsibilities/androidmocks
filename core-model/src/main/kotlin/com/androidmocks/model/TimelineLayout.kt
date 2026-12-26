@@ -8,7 +8,9 @@ object TimelineLayout {
         var time=0L
         return timeline.keyframes.map { key -> time.also { time += key.holdUs+key.transitionUs } }
     }
-    private val rate = VideoRate(30)
+    const val EDITOR_FPS = 30
+    private val rate = VideoRate(EDITOR_FPS)
+    fun frameCount(durationUs: Long): Long = rate.frameCount(durationUs)
     private const val US_PER_SECOND = 1_000_000L
 
     /** Frame timestamps use the same rational floor as export; the timeline end
@@ -20,7 +22,7 @@ object TimelineLayout {
         val count = rate.frameCount(durationUs)
         if (t == durationUs) return rate.frameTimeUs(count-1,durationUs)
         // floor(n*1e6/30) <= t is equivalent to n*1e6 < (t+1)*30.
-        val i = ((t+1)*30-1)/US_PER_SECOND
+        val i = ((t+1)*EDITOR_FPS-1)/US_PER_SECOND
         val lower = rate.frameTimeUs(i,durationUs)
         return when {
             forward && i+1 < count -> rate.frameTimeUs(i+1,durationUs)
@@ -34,7 +36,7 @@ object TimelineLayout {
         require(durationUs in 0..MotionTimeline.MAX_DURATION_US)
         val t = timeUs.coerceIn(0,durationUs)
         if (t==durationUs || durationUs==0L) return t
-        val i = ((t+1)*30-1)/US_PER_SECOND
+        val i = ((t+1)*EDITOR_FPS-1)/US_PER_SECOND
         val low = rate.frameTimeUs(i,durationUs)
         val high = step(t,durationUs,forward=true)
         return if(abs(t-low)<=abs(high-t)) low else high

@@ -43,6 +43,15 @@
     <string name="motion_exact_transition">Transition in seconds</string>
     <string name="motion_exact_limit">Use seconds with up to six decimal places. Total motion can be up to five minutes.</string>
     <string name="motion_apply_timing">Apply timing</string>
+    <string name="motion_set_duration">Set motion length</string>
+    <string name="motion_duration_help">Scale all holds and moves together. Camera poses, easing, and cuts stay the same.</string>
+    <string name="motion_duration_seconds">Total seconds</string>
+    <string name="motion_duration_range">Enter %1$s to 300 seconds, with up to six decimal places.</string>
+    <plurals name="motion_duration_grid">
+        <item quantity="one">%1$d sample position at %2$d fps, plus the end pose.</item>
+        <item quantity="other">%1$d sample positions at %2$d fps, plus the end pose.</item>
+    </plurals>
+    <string name="motion_duration_apply">Apply new length</string>
     <string name="motion_show_storyboard">Organize poses</string>
     <string name="motion_hide_storyboard">Hide pose organizer</string>
     <string name="motion_storyboard_position">Pose %1$d of %2$d · Start: %3$s s</string>

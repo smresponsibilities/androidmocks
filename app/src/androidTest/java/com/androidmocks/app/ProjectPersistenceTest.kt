@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.androidmocks.model.MotionEase
 import com.androidmocks.model.MotionKeyframe
 import com.androidmocks.model.MotionRetiming
+import com.androidmocks.model.MotionPreviewCamera
 import com.androidmocks.model.MotionTimeline
 import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StudioDevice
@@ -52,6 +53,35 @@ class ProjectPersistenceTest {
             assertEquals(1,reopened.motionIndex)
             assertEquals(saved.stillExport,reopened.stillExport)
             assertArrayEquals(ProjectJson.encode(saved),File(root,"projects/retime/project.json.bak").readBytes())
+        } finally { io.shutdownNow(); io.awaitTermination(10,TimeUnit.SECONDS); root.deleteRecursively() }
+    }
+
+
+    @Test fun previewTakePersistsTheStillCameraWithoutReauthoringMotion() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val root=File(context.cacheDir,"preview-camera-"+UUID.randomUUID())
+        val io=ScheduledThreadPoolExecutor(1)
+        val files=ProjectStorage(root,ProjectJson)
+        val store=ProjectStore({files},{error("No source photo requested")},io)
+        try {
+            val base=ProjectDocument.empty("camera")
+            val a=StudioDevice.PHONE.homeRig()
+            val b=a.orbit(75.0,-14.0)
+            val motion=MotionTimeline(listOf(MotionKeyframe(a,50_000,120_000,MotionEase.EASE_IN),MotionKeyframe(b,400_000)))
+            val saved=base.edit(scene=base.scene.copy(motion=motion),motionIndex=1,stillExport=StillExportRecipe(StillAspect.STORY,1080))
+            files.createNew(saved)
+            val opened=store.open(ProjectOpenRequest.Existing(saved.projectId)).get(10,TimeUnit.SECONDS)
+            val timeline=checkNotNull(opened.document.scene.motion)
+            val sampled=checkNotNull(MotionPreviewCamera.sample(opened.document.scene,timeline,120_003))
+            val taken=checkNotNull(opened.editorSession.edit(opened.document) { it.edit(scene=sampled) })
+            store.enqueueSave(opened.editorSession,taken)
+            store.flush(taken.projectId).get(10,TimeUnit.SECONDS).getOrThrow()
+            val reopened=store.open(ProjectOpenRequest.Existing(taken.projectId)).get(10,TimeUnit.SECONDS).document
+            assertEquals(taken,reopened)
+            assertEquals(sampled.studioRig,reopened.scene.studioRig)
+            assertArrayEquals(timeline.encode(),checkNotNull(reopened.scene.motion).encode(),0.0)
+            assertEquals(saved.motionIndex,reopened.motionIndex)
+            assertEquals(saved.stillExport,reopened.stillExport)
         } finally { io.shutdownNow(); io.awaitTermination(10,TimeUnit.SECONDS); root.deleteRecursively() }
     }
 

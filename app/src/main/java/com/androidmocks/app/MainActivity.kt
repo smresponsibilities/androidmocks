@@ -666,7 +666,7 @@ class MainActivity : ComponentActivity() {
                     ::selectGlare,canEditScenePreset(),::selectLookPreset),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
-                    ::editMotionStoryboard,::retimeMotion,::seekExactMotion,MotionReviewOptions(motionReviewScope,motionReviewRange,motionReviewRepeat,
+                    ::editMotionStoryboard,::retimeMotion,::seekExactMotion,::takePreviewCamera,MotionReviewOptions(motionReviewScope,motionReviewRange,motionReviewRepeat,
                         ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat),::pauseMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill),
@@ -688,9 +688,9 @@ class MainActivity : ComponentActivity() {
 
     private fun displayScene(): Scene {
         val scene = editor.scene
-        val timeline = scene.motion
-        val time = motionPreviewUs
-        return if (timeline != null && time != null) scene.withStudioRig(timeline.evaluate(time.coerceIn(0,timeline.durationUs))) else scene
+        val timeline=scene.motion ?: return scene
+        val time=motionPreviewUs ?: return scene
+        return MotionPreviewCamera.sample(scene,timeline,time) ?: scene
     }
 
     private fun dispatch(action: EditorAction) {
@@ -806,6 +806,13 @@ class MainActivity : ComponentActivity() {
     internal fun seekExactMotion(expected: MotionTimeline,timeUs: Long) {
         if (projectLoading || motionPlaying || editor.scene.motion !== expected || timeUs !in 0..expected.durationUs) return
         scrubMotion(timeUs)
+    }
+
+    internal fun takePreviewCamera(expected: MotionTimeline,timeUs: Long) {
+        if (!canChangeMotionReview() || exportingOrImporting() || motionPreviewUs!=timeUs) return
+        val next=MotionPreviewCamera.sample(editor.scene,expected,timeUs) ?: return
+        // Leave preview using the exact displayed rig, but do not alter any authored pose or timing.
+        dispatch(EditorAction.Edit(next))
     }
 
     internal fun toggleMotion() {
@@ -1026,7 +1033,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit,val insertPose:()->Unit,
     val organize:(MotionStoryboard.Command)->Unit,val retime:(MotionTimeline,Long)->Unit,val seekExact:(MotionTimeline,Long)->Unit,
-    val review:MotionReviewOptions,val pausePreview:()->Unit)
+    val takePreviewCamera:(MotionTimeline,Long)->Unit,val review:MotionReviewOptions,val pausePreview:()->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
     val block:StillExportBlock?,val surface:StudioSurfaceSize?,val canCancel:Boolean,val cancelPreparation:()->Unit,
     val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
@@ -1164,7 +1171,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                     }
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
                         !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
-                        motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose,motion.insertPose,motion.organize,motion.retime,motion.seekExact,
+                        motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose,motion.insertPose,motion.organize,motion.retime,motion.seekExact,motion.takePreviewCamera,
                         state.activeGestureId==null,motion.review)
             }
     }

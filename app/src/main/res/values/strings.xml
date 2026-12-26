@@ -59,6 +59,8 @@
     <string name="motion_seek_time_range">Enter 0 to %1$s seconds, with up to six decimal places.</string>
     <string name="motion_seek_no_edit">This only moves the preview. Your saved poses and timing won’t change.</string>
     <string name="motion_insert_at_playhead">Insert pose at playhead</string>
+    <string name="motion_take_camera">Use preview as camera</string>
+    <string name="motion_take_camera_note">Use the current view to continue editing the scene without changing the motion.</string>
     <string name="motion_show_precision">Set exact timing</string>
     <string name="motion_hide_precision">Hide exact timing</string>
     <string name="motion_exact_hold">Hold in seconds</string>

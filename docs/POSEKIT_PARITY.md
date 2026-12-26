@@ -199,3 +199,19 @@ including retiming, drop the custom range instead of borrowing it for an unrelat
 sequence. Projects, keyframes, still recipes, and video sample timestamps are
 unchanged. Host tests cover off-grid cuts, very long loop stalls, stale
 sequences and invalid ranges; native Studio UI execution remains unverified.
+
+## Turn the reviewed view into the editable camera (B10/T05)
+
+Pause on a useful frame, then choose **Use preview as camera**. Studio leaves
+preview at that exact camera, so you can adjust the composition or save a still
+without returning to the previous angle. The separate **Insert pose at
+playhead** action still edits the motion. Taking the view changes only the
+scene camera and its rig: the original timeline, pose shelf, custom review
+range, look and output recipe remain unchanged. A changed camera is one
+undoable scene edit; using the already-selected view does not add an undo step.
+
+The preview viewport and the editable-camera action share the same exact
+sample evaluator. Stale timelines and out-of-range timestamps are refused
+rather than clamped to a different view. Host tests cover interpolated
+sub-frame views, a right-continuous cut, the terminal pose, scene isolation and
+undo; neither new action enables MP4 or certifies native rendering.

@@ -50,7 +50,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     remove: () -> Unit, update: (Long,Long,MotionEase) -> Unit, preset: (StudioMotionPreset) -> Unit,
     scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit,
     organize:(MotionStoryboard.Command)->Unit,retime:(MotionTimeline,Long)->Unit,seekExact:(MotionTimeline,Long)->Unit,
-    organizeReady:Boolean,review:MotionReviewOptions) {
+    takePreviewCamera:(MotionTimeline,Long)->Unit,organizeReady:Boolean,review:MotionReviewOptions) {
     val keys = timeline?.keyframes.orEmpty()
     val selected = keys.getOrNull(index)
     val duration = timeline?.durationUs ?: 0L
@@ -96,9 +96,13 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         }
         MotionSeek(timeline,cursor,seek && organizeReady,seekExact)
         if (time!=null) {
-            OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor)) {
-                Text(stringResource(R.string.motion_insert_at_playhead))
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick={takePreviewCamera(timeline,time)},enabled=seek && organizeReady,
+                    modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_take_camera)) }
+                OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor),
+                    modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_insert_at_playhead)) }
             }
+            Text(stringResource(R.string.motion_take_camera_note),style=MaterialTheme.typography.bodySmall)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             keys.indices.forEach { i ->

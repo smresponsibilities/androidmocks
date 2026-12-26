@@ -1,6 +1,6 @@
 package com.androidmocks.model
 
-import kotlin.math.acos
+import kotlin.math.asin
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -42,6 +42,33 @@ data class MotionEase(val x1: Double, val y1: Double, val x2: Double, val y2: Do
             (e.x-progress)/(1-progress),(e.y-y)/(1-y),
             (c.x-progress)/(1-progress),(c.y-y)/(1-y)) ?: return null
         return before to after
+    }
+
+    /** Reparameterize a cubic sub-arc from its endpoints and endpoint tangents.
+     * Imported curves sometimes need controls outside the v1 unit square after
+     * normalization. Refuse those instead of changing the visible pacing.
+     */
+    internal fun portion(from: Double,to: Double): MotionEase? {
+        require(from in 0.0..1.0 && to in 0.0..1.0 && from<to)
+        if (from==0.0 && to==1.0) return this
+        if (x1==y1 && x2==y2) return LINEAR
+        val a=if(from==0.0) 0.0 else parameterAt(from)
+        val b=if(to==1.0) 1.0 else parameterAt(to)
+        fun controls(c1: Double,c2: Double): Pair<Double,Double>? {
+            fun tangent(t: Double): Double {
+                val u=1-t
+                return u*u*c1+2*u*t*(c2-c1)+t*t*(1-c2)
+            }
+            val delta=cubic(b,c1,c2)-cubic(a,c1,c2)
+            if (delta<=0.0) return null
+            val first=tangent(a)*(b-a)/delta
+            val second=1-tangent(b)*(b-a)/delta
+            if (first !in -1e-8..(1+1e-8) || second !in -1e-8..(1+1e-8)) return null
+            return first.coerceIn(0.0,1.0) to second.coerceIn(0.0,1.0)
+        }
+        val x=controls(x1,x2) ?: return null
+        val y=controls(y1,y2) ?: return null
+        return MotionEase(x.first,y.first,x.second,y.second)
     }
 
     private data class Point(val x: Double,val y: Double)
@@ -214,19 +241,16 @@ internal fun shortestSlerp(a: Rotation,b: Rotation,t: Double): Rotation {
     }
     val x=unit(a)
     val y=unit(b)
-    var dot=x.indices.sumOf { x[it]*y[it] }
-    if (dot<0) {
-        for (i in y.indices) y[i]=-y[i]
-        dot=-dot
-    }
-    dot=dot.coerceIn(0.0,1.0)
-    val v=if (dot>.9995) DoubleArray(4) { i -> x[i]+t*(y[i]-x[i]) } else {
-        val angle=acos(dot)
-        val d=sin(angle)
-        val s=sin((1-t)*angle)/d
-        val e=sin(t*angle)/d
-        DoubleArray(4) { i -> s*x[i]+e*y[i] }
-    }
+    if (x.indices.sumOf { x[it]*y[it] }<0) for (i in y.indices) y[i]=-y[i]
+    // The chord determines the angle even when dot rounds to one. Avoid a
+    // near-angle nlerp branch: a cropped sub-arc must keep its original path.
+    val halfChord=sqrt(x.indices.sumOf { (x[it]-y[it])*(x[it]-y[it]) })/2
+    val angle=2*asin(halfChord.coerceIn(0.0,1.0))
+    if (angle==0.0) return Rotation(x[0],x[1],x[2],x[3])
+    val d=sin(angle)
+    val s=sin((1-t)*angle)/d
+    val e=sin(t*angle)/d
+    val v=DoubleArray(4) { i -> s*x[i]+e*y[i] }
     val n=sqrt(v.sumOf { it*it })
     return Rotation(v[0]/n,v[1]/n,v[2]/n,v[3]/n)
 }

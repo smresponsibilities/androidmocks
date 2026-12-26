@@ -38,11 +38,13 @@ import com.androidmocks.model.MotionRetiming
 import com.androidmocks.model.MotionSeconds
 import com.androidmocks.model.MotionStoryboard
 import com.androidmocks.model.MotionTimeline
+import com.androidmocks.model.MotionTrim
 import com.androidmocks.model.StudioMotionPreset
 import com.androidmocks.model.TimelineLayout
 
 internal data class MotionReviewOptions(val scope: MotionReviewScope,val custom: MotionReviewRange?,val repeat: Boolean,
-    val chooseScope:(MotionReviewScope)->Unit,val setRange:(MotionTimeline,Long,Long)->Unit,val chooseRepeat:(Boolean)->Unit)
+    val chooseScope:(MotionReviewScope)->Unit,val setRange:(MotionTimeline,Long,Long)->Unit,val chooseRepeat:(Boolean)->Unit,
+    val trimRange:(MotionReviewRange)->Unit)
 
 @Composable
 internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boolean, index: Int,
@@ -257,6 +259,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                     Text(stringResource(R.string.motion_review_jump_out))
                 }
             }
+            review.custom?.let { TrimReviewedMotion(timeline,it,window,enabled,review.trimRange) }
         }
     }
     val source=editing
@@ -264,6 +267,28 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         review.setRange(source,bounds.startUs,bounds.endUs)
         editing=null
     }
+}
+
+@Composable private fun TrimReviewedMotion(timeline: MotionTimeline,range: MotionReviewRange,window: MotionPreviewWindow,
+    enabled: Boolean,apply:(MotionReviewRange)->Unit) {
+    if (window.startUs==0L && window.endUs==timeline.durationUs) return
+    val result=remember(timeline,range) { MotionTrim.keep(timeline,window.startUs,window.endUs) }
+    var confirm by remember(timeline,range,enabled) { mutableStateOf(false) }
+    OutlinedButton(onClick={confirm=true},enabled=enabled && result!=null,modifier=Modifier.heightIn(min=48.dp)) {
+        Text(stringResource(R.string.motion_trim_review))
+    }
+    if (result==null) {
+        Text(stringResource(R.string.motion_trim_unsupported),style=MaterialTheme.typography.bodySmall)
+        return
+    }
+    if (confirm && enabled) AlertDialog(
+        onDismissRequest={confirm=false},
+        title={Text(stringResource(R.string.motion_trim_review))},
+        text={Text(stringResource(R.string.motion_trim_confirm,MotionSeconds.format(window.startUs),
+            MotionSeconds.format(window.endUs),MotionSeconds.format(result.durationUs)))},
+        dismissButton={TextButton(onClick={confirm=false}) { Text(stringResource(android.R.string.cancel)) }},
+        confirmButton={TextButton(onClick={confirm=false; apply(range)}) { Text(stringResource(R.string.motion_trim_apply)) }},
+    )
 }
 
 @Composable private fun ReviewRangeDialog(timeline:MotionTimeline,cursor:Long?,previous:MotionPreviewWindow?,

@@ -215,3 +215,15 @@ sample evaluator. Stale timelines and out-of-range timestamps are refused
 rather than clamped to a different view. Host tests cover interpolated
 sub-frame views, a right-continuous cut, the terminal pose, scene isolation and
 undo; neither new action enables MP4 or certifies native rendering.
+
+### Author only the reviewed interval
+
+Review the custom in and out points first, then choose **Keep only this range**
+and confirm to trim the camera timeline in this project. The result starts at
+zero, preserves camera pacing and cuts inside the interval, and includes the
+exact out pose for preview. It does not change the base camera, imported media,
+still settings, or saved poses. One Undo restores the original camera motion
+during the current editing session. If the project format cannot represent a
+cropped easing curve without distortion, Studio leaves the original alone.
+Confirmed in JVM model tests; Android Studio UI is build-checked, not newly
+device-certified. This does not enable MP4 export.

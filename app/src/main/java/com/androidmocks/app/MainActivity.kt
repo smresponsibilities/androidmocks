@@ -667,7 +667,7 @@ class MainActivity : ComponentActivity() {
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
                     ::editMotionStoryboard,::retimeMotion,::seekExactMotion,::takePreviewCamera,MotionReviewOptions(motionReviewScope,motionReviewRange,motionReviewRepeat,
-                        ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat),::pauseMotion),
+                        ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat,::trimMotionReviewRange),::pauseMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
@@ -843,6 +843,16 @@ class MainActivity : ComponentActivity() {
         motionReviewRange=MotionReviewRange.create(expected,startUs,endUs) ?: return
         motionReviewScope=MotionReviewScope.CUSTOM
         showMotionTime(startUs)
+    }
+
+    private fun trimMotionReviewRange(expected: MotionReviewRange) {
+        if (!canChangeMotionReview() || exportingOrImporting() || motionReviewScope!=MotionReviewScope.CUSTOM ||
+            motionReviewRange!==expected) return
+        val next=MotionTrim.edit(editor.scene,expected) ?: return
+        motionIndex=0
+        dispatch(EditorAction.Edit(next))
+        motionError=false
+        showMotionTime(0L)
     }
 
     private fun chooseMotionReviewRepeat(repeat: Boolean) {

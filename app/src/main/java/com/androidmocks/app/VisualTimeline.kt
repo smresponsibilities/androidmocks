@@ -71,6 +71,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         TextButton(onClick=add,enabled=enabled && time==null && keys.size<MotionTimeline.MAX_KEYFRAMES,
             modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_add)) }
     }
+    if(timeline==null) MotionStarters(preset,enabled && organizeReady)
     if (timeline!=null) {
         Text(stringResource(R.string.motion_time,MotionSeconds.format(time ?: 0L),MotionSeconds.format(duration)))
         val cursor = time ?: 0L
@@ -79,10 +80,8 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
             // Precision stepping must be discoverable on a narrow dock. Keep the
             // common actions before review settings and let large text wrap.
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=false))},
-                    enabled=seek && cursor>0,modifier=Modifier.heightIn(min=48.dp)) {
-                    Text(stringResource(R.string.motion_previous_frame))
-                }
+                OutlinedButton(onClick={scrub(duration)},enabled=seek && cursor<duration,
+                    modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_end_frame)) }
                 OutlinedButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=true))},
                     enabled=seek && cursor<duration,modifier=Modifier.heightIn(min=48.dp)) {
                     Text(stringResource(R.string.motion_next_frame))
@@ -112,8 +111,9 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                 TextButton(onClick={scrub(0)},enabled=seek && (time==null || cursor>0),modifier=Modifier.heightIn(min=48.dp)) {
                     Text(stringResource(R.string.motion_first_frame))
                 }
-                TextButton(onClick={scrub(duration)},enabled=seek && cursor<duration,modifier=Modifier.heightIn(min=48.dp)) {
-                    Text(stringResource(R.string.motion_end_frame))
+                TextButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=false))},
+                    enabled=seek && cursor>0,modifier=Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(R.string.motion_previous_frame))
                 }
                 MotionSeek(timeline,cursor,seek && organizeReady,seekExact)
             }
@@ -165,15 +165,21 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         }
         if (time==null) PreciseTiming(timeline,index,selected,enabled,update)
     }
-    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(onClick={preset(StudioMotionPreset.ORBIT_REVEAL)},enabled=enabled) { Text(stringResource(R.string.motion_orbit)) }
-        OutlinedButton(onClick={preset(StudioMotionPreset.PUSH_IN)},enabled=enabled) { Text(stringResource(R.string.motion_push)) }
-    }
+    if(timeline!=null) MotionStarters(preset,enabled && organizeReady && !playing && time==null)
     OutlinedButton(onClick=reuseMotion,enabled=enabled && organizeReady && !playing,modifier=Modifier.heightIn(min=48.dp)) {
         Text(stringResource(R.string.motion_reuse_action))
     }
     if (error) Text(stringResource(R.string.motion_error),color=MaterialTheme.colorScheme.error)
     Text(stringResource(R.string.motion_help),style=MaterialTheme.typography.bodySmall)
+}
+
+@Composable private fun MotionStarters(preset:(StudioMotionPreset)->Unit,enabled:Boolean) {
+    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(onClick={preset(StudioMotionPreset.ORBIT_REVEAL)},enabled=enabled,
+            modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_orbit)) }
+        OutlinedButton(onClick={preset(StudioMotionPreset.PUSH_IN)},enabled=enabled,
+            modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_push)) }
+    }
 }
 
 @Composable private fun MotionSeek(timeline: MotionTimeline,cursor: Long,enabled: Boolean,seek:(MotionTimeline,Long)->Unit) {

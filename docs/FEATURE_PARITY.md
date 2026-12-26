@@ -23,9 +23,14 @@ four user actions and no inspector scroll to start. The Android 16 gate injects
 Activity recreation at the picker to verify recovery separately. Its exact-head
 receipt times opening, recreation, first review and durable save separately,
 and accepts only the persisted green frame at 80 ms. User-action count does not
-include recreation or project launch. The app-owned Gallery gate measures
-encode → verified visibility separately through a test-only entry. Neither
-guest measurement is a physical device or a timed PoseKit comparison.
+include recreation or project launch. Then tap **Motion → Orbit reveal → End
+pose → Export → Save to Gallery** without scrolling or opening image settings.
+The test waits for an app-owned visible PNG and compares its sampled mask to
+the exact native playhead and to a different initial pose. It times the visible
+controls and durable save separately from renderer reference captures.
+A different, test-only Gallery route measures camera-motion MP4 encoding and
+verified visibility. Public MP4 remains off. Neither guest measurement is a
+physical-device or timed PoseKit comparison.
 
 ## Evidence boundaries
 

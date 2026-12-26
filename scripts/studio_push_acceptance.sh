@@ -110,6 +110,16 @@ if ! adb_cmd exec-out run-as com.androidmocks.app cat cache/recording-picker-rec
   echo 'FAIL system-recording-picker: missing or invalid test-owned 80 ms receipt' >&2
   failed=1
 fi
+still_receipt="$out/compact-still-export-milestones.txt"
+if ! adb_cmd exec-out run-as com.androidmocks.app cat cache/compact-still-export-receipt.txt > "$still_receipt" ||
+   ! python3 -m scripts.studio_push_instrumentation system-recording-picker --still-journey "$still_receipt" \
+        | tee "$out/compact-still-export-journey.json"; then
+  echo 'FAIL system-recording-picker: missing or invalid compact playhead-to-Gallery receipt' >&2
+  failed=1
+fi
+still_png="$out/compact-still-gallery.png"
+adb_cmd exec-out run-as com.androidmocks.app cat cache/compact-still-gallery.png > "$still_png" || failed=1
+/usr/bin/python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format == "PNG" and im.mode == "RGBA" and max(im.size) == 1440; im.verify()' "$still_png" || failed=1
 run_suite system-files-destination || failed=1
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$out/crashes.txt" || failed=1

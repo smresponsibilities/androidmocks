@@ -897,7 +897,7 @@ class StudioIntegrationTest {
     private fun dismissStudioExport(scenario: ActivityScenario<MainActivity>, attempt: String) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=instrumentation.uiAutomation
-        val sheetLabel=instrumentation.targetContext.getString(R.string.still_aspect)
+        val sheetLabel=instrumentation.targetContext.getString(R.string.still_export_title)
         val poseLabel=instrumentation.targetContext.getString(R.string.studio_camera)
         val packageName=instrumentation.targetContext.packageName
         val service=requireNotNull(automation.serviceInfo)
@@ -993,11 +993,13 @@ class StudioIntegrationTest {
                 clickStudioText(R.string.studio_actions)
                 clickStudioText(R.string.still_match)
             } else clickStudioText(R.string.studio_export)
+            clickStudioText(R.string.still_settings_show)
             clickStudioText(R.string.ratio_square)
             dismissStudioExport(scenario,"square")
             assertEquals("Aspect must not resize canvas",initialBounds,studioBounds(scenario))
             captureStudioEvidence("crop-square.png")
             clickStudioText(R.string.studio_export)
+            clickStudioText(R.string.still_settings_show)
             clickStudioText(R.string.still_match)
             dismissStudioExport(scenario,"match")
             clickStudioText(R.string.studio_device)

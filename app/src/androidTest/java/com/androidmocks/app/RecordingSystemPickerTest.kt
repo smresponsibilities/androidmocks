@@ -3,9 +3,12 @@ package com.androidmocks.app
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Application
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -15,14 +18,19 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.androidmocks.model.MotionSeconds
+import com.androidmocks.model.StillPixels
+import com.androidmocks.model.StillSize
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.ArrayDeque
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** Actual application Activity, OS video picker and accessible Compose review.
  * Runs only on the isolated API 36 guest with one disposable synthetic video.
@@ -43,7 +51,9 @@ class RecordingSystemPickerTest {
     @Test fun heldVideoSelectionSurvivesRecreateAndOnlyReviewedFrameIsSaved() {
         if (Build.VERSION.SDK_INT<36) throw AssertionError("This gate requires an actual API 36+ picker")
         val evidence=File(context.cacheDir,"recording-picker-receipt.txt")
-        if(evidence.exists()) check(evidence.delete())
+        val exportEvidence=File(context.cacheDir,"compact-still-export-receipt.txt")
+        val pngEvidence=File(context.cacheDir,"compact-still-gallery.png")
+        listOf(evidence,exportEvidence,pngEvidence).forEach { if(it.exists()) check(it.delete()) }
         val id="test-video-picker-"+UUID.randomUUID()
         val store=ProjectStore.get(context)
         val resolver=context.contentResolver
@@ -51,6 +61,7 @@ class RecordingSystemPickerTest {
         val application=context.applicationContext as Application
         val creations=AtomicInteger()
         val steps=LinkedHashMap<String,Long>()
+        var exportJourney:String?=null
         val lifecycle=object:Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(a:Activity,state:Bundle?) {
                 if(a is MainActivity && a.intent.getStringExtra("studio_test_project")==id) creations.incrementAndGet()
@@ -139,6 +150,7 @@ class RecordingSystemPickerTest {
                         Color.green(color)>180 && Color.red(color)<100 && Color.blue(color)<100)
                 } finally { saved.recycle() }
                 Log.i("AndroidMocksPickerProbe","confirmedSyntheticFrameAt80ms=true")
+                exportJourney=verifyCompactMotionStill(scenario,store,persisted,pngEvidence)
             }
         } finally {
             application.unregisterActivityLifecycleCallbacks(lifecycle)
@@ -152,6 +164,133 @@ class RecordingSystemPickerTest {
         evidence.writeText("realPickerOwnerVerified=true\nrecreatedStudio=true\nconfirmedSyntheticFrameAt80ms=true\n" +
             "accessibleEntryWithoutScroll=true\nuserActions=4\n" +
             steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" })
+        exportEvidence.writeText(checkNotNull(exportJourney))
+    }
+
+    /** Five real UI actions. Direct renderer readbacks are reference
+     * oracles only and never trigger an export, change editor state or share a URI. */
+    @androidx.annotation.RequiresApi(29)
+    private fun verifyCompactMotionStill(scenario:ActivityScenario<MainActivity>,store:ProjectStore,
+        imported:ProjectDocument,pngEvidence:File):String {
+        val steps=LinkedHashMap<String,Long>()
+        val motionAt=pressStudio(R.string.studio_motion)
+        val authorAt=pressStudio(R.string.motion_orbit)
+        steps["motionTabToOrbitMs"]=authorAt-motionAt
+        lateinit var authored:ProjectDocument
+        scenario.onActivity { authored=checkNotNull(it.activeDocument) }
+        val timeline=checkNotNull(authored.scene.motion)
+        assertEquals(2,timeline.keyframes.size)
+        assertNotEquals(timeline.keyframes.first().rig,timeline.keyframes.last().rig)
+        assertEquals(imported.screenMedia,authored.screenMedia)
+        assertEquals(StillExportRecipe(),authored.stillExport)
+        val initial=referenceMask(scenario,authored.stillExport.longEdge)
+        val endAt=pressStudio(R.string.motion_end_frame)
+        val position=MotionSeconds.format(timeline.durationUs)
+        val timelineText=context.getString(R.string.motion_time,position,position)
+        awaitStudio { it.isVisibleToUser && it.text?.toString()==timelineText }
+        steps["endToPlayheadMs"]=SystemClock.elapsedRealtime()-endAt
+        val selected=referenceMask(scenario,authored.stillExport.longEdge)
+        val baselineDistance=initial.distance(selected)
+        assertTrue("The last pose must visibly differ from the initial camera",baselineDistance>=12)
+        assertTrue("Selected scene must contain its green recording frame",selected.mask.count { it==2 }>=12)
+
+        val before=ownedGalleryPngs()
+        val sheetAt=pressStudio(R.string.studio_export)
+        val sheetPosition=context.getString(R.string.motion_export_frame,position)
+        awaitStudio { it.isVisibleToUser && it.text?.toString()==sheetPosition }
+        val publishAt=pressStudio(R.string.still_gallery)
+        steps["exportToGalleryActionMs"]=publishAt-sheetAt
+        val savedMessage=context.getString(R.string.still_saved)
+        var output:Uri?=null
+        try {
+            awaitStudio { it.isVisibleToUser && it.text?.toString()==savedMessage }
+            val added=ownedGalleryPngs()-before
+            assertEquals("Expected exactly one new app-created Gallery image",1,added.size)
+            val item=added.single().also { output=it }
+            steps["saveToConfirmedGalleryMs"]=SystemClock.elapsedRealtime()-publishAt
+            assertTrue(StillPng.canConfirmGalleryVisibility(context.contentResolver,item))
+            checkNotNull(context.contentResolver.openInputStream(item)).use { input ->
+                pngEvidence.outputStream().use { written -> input.copyTo(written) }
+            }
+            val bitmap=checkNotNull(BitmapFactory.decodeFile(pngEvidence.absolutePath))
+            val actual=try { CaptureMask(StillSize(bitmap.width,bitmap.height),sampleMask(bitmap.width,bitmap.height,bitmap::getPixel)) }
+                finally { bitmap.recycle() }
+            assertEquals(selected.size,actual.size)
+            assertEquals(1440,maxOf(actual.size.width,actual.size.height))
+            val exportedDistance=actual.distance(selected)
+            val defaultDistance=actual.distance(initial)
+            assertTrue("Gallery output must match displayed motion pose, not the default camera: " +
+                "selected=$exportedDistance initial=$defaultDistance separation=$baselineDistance",
+                exportedDistance<=maxOf(4,baselineDistance/4) && defaultDistance>=baselineDistance/2)
+            scenario.onActivity { assertEquals(authored,it.activeDocument) }
+            store.flush(authored.projectId).get(10,TimeUnit.SECONDS).getOrThrow()
+            val persisted=(store.load(authored.projectId).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value
+            assertEquals(authored,persisted)
+        } finally {
+            // One app-owned fresh row at most, on a disposable CI guest. Never
+            // select or remove a pre-existing row or an ambiguous candidate.
+            val item=output ?: (ownedGalleryPngs()-before).singleOrNull()
+            item?.let { assertEquals(1,context.contentResolver.delete(it,null,null)) }
+        }
+        assertTrue("Test-owned Gallery image should be removed",(ownedGalleryPngs()-before).isEmpty())
+        return "motionExportUserActions=5\ncompactNoScroll=true\nexactVisiblePlayheadPng=true\n" +
+            "originalSceneUnchanged=true\nsyntheticImageRemoved=true\n" +
+            steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" }
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    private fun ownedGalleryPngs():Set<Uri> {
+        val media=MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val id=MediaStore.Images.Media._ID
+        val owner=MediaStore.Images.Media.OWNER_PACKAGE_NAME
+        val path=MediaStore.Images.Media.RELATIVE_PATH
+        val mime=MediaStore.Images.Media.MIME_TYPE
+        val name=MediaStore.Images.Media.DISPLAY_NAME
+        return checkNotNull(context.contentResolver.query(media,arrayOf(id),"$owner=? AND $path=? AND $mime=? AND $name LIKE ?",
+            arrayOf(studioPackage,"Pictures/AndroidMocks/","image/png","AndroidMocks-%.png"),null)).use { rows ->
+            buildSet { while(rows.moveToNext()) add(ContentUris.withAppendedId(media,rows.getLong(0))) }
+        }
+    }
+
+    private data class CaptureMask(val size:StillSize,val mask:IntArray) {
+        fun distance(other:CaptureMask):Int {
+            require(size==other.size)
+            return mask.indices.count { mask[it]!=other.mask[it] }
+        }
+    }
+
+    private fun referenceMask(scenario:ActivityScenario<MainActivity>,edge:Int):CaptureMask {
+        val done=CountDownLatch(1)
+        val result=AtomicReference<CaptureMask>()
+        scenario.onActivity {
+            assertTrue(checkNotNull(it.studioViewport).captureStill(true,edge) { size,rgba ->
+                try {
+                    val row=IntArray(size.width)
+                    var priorY = -1
+                    result.set(CaptureMask(size,sampleMask(size.width,size.height) { x,y ->
+                        if(y!=priorY) { StillPixels.rowToStraightArgb(rgba,size,y,row); priorY=y }
+                        row[x]
+                    }))
+                } finally { done.countDown() }
+            })
+        }
+        assertTrue("Studio reference readback timed out",done.await(20,TimeUnit.SECONDS))
+        return checkNotNull(result.get())
+    }
+
+    private fun sampleMask(width:Int,height:Int,pixel:(Int,Int)->Int):IntArray {
+        val grid=64
+        return IntArray(grid*grid) { i ->
+            val x=(2*(i%grid)+1)*width/(2*grid)
+            val y=(2*(i/grid)+1)*height/(2*grid)
+            val color=pixel(x,y)
+            when {
+                Color.alpha(color)<128 -> 0
+                Color.green(color)>120 && Color.green(color)>Color.red(color)*1.5 &&
+                    Color.green(color)>Color.blue(color)*1.5 -> 2
+                else -> 1
+            }
+        }
     }
 
     private fun awaitSystemVideo():AccessibilityNodeInfo {

@@ -2,7 +2,9 @@ import re
 import unittest
 from pathlib import Path
 
-from scripts.studio_push_instrumentation import PREFIX, SUITES, verify_instrumentation, verify_recording_journey
+from scripts.studio_push_instrumentation import (
+    PREFIX, SUITES, verify_compact_still_journey, verify_instrumentation, verify_recording_journey,
+)
 
 
 def bundle(cls, test, code, count):
@@ -94,6 +96,34 @@ class RecordingJourneyTest(unittest.TestCase):
         ):
             with self.subTest(variant=variant), self.assertRaises(ValueError):
                 verify_recording_journey(variant)
+
+
+class CompactStillJourneyTest(unittest.TestCase):
+    GOOD = (
+        "motionExportUserActions=5\ncompactNoScroll=true\nexactVisiblePlayheadPng=true\n"
+        "originalSceneUnchanged=true\nsyntheticImageRemoved=true\n"
+        "motionTabToOrbitMs=299\nendToPlayheadMs=51\nexportToGalleryActionMs=311\nsaveToConfirmedGalleryMs=767\n"
+    )
+
+    def test_reports_real_action_count_and_monotonic_times(self):
+        result = verify_compact_still_journey(self.GOOD)
+        self.assertEqual(5, result["guestActions"])
+        self.assertTrue(result["matchesSelectedPlayhead"])
+        self.assertFalse(result["scrolled"])
+        self.assertEqual(767, result["observedMs"]["saveToConfirmedGalleryMs"])
+
+    def test_needs_a_visible_exact_png_unchanged_project_and_cleanup(self):
+        for variant in (
+            self.GOOD.replace("compactNoScroll=true", "compactNoScroll=false"),
+            self.GOOD.replace("exactVisiblePlayheadPng=true", "exactVisiblePlayheadPng=false"),
+            self.GOOD.replace("originalSceneUnchanged=true\n", ""),
+            self.GOOD.replace("syntheticImageRemoved=true\n", ""),
+            self.GOOD.replace("endToPlayheadMs=51", "endToPlayheadMs=-1"),
+            self.GOOD.replace("endToPlayheadMs=51", "motionTabToOrbitMs=51"),
+            self.GOOD + "saveToConfirmedGalleryMs=2\n",
+        ):
+            with self.subTest(variant=variant), self.assertRaises(ValueError):
+                verify_compact_still_journey(variant)
 
 
 if __name__ == "__main__":

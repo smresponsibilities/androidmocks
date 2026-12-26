@@ -97,7 +97,8 @@ internal object StillPng {
 
     @RequiresApi(Build.VERSION_CODES.Q)
     fun writeGallery(context:Context,name:String,bytes:ByteArray,format:StillFormat=StillFormat.PNG,
-        attempt:PendingGalleryWrite=PendingGalleryWrite()):GalleryStillWrite {
+        attempt:PendingGalleryWrite=PendingGalleryWrite(),
+        beforeVisibility:(GalleryStillIdentity)->Unit={}):GalleryStillWrite {
         require(name.endsWith(".${format.extension}",ignoreCase=true))
         StillPublication.validate(bytes)
         val resolver = context.contentResolver
@@ -132,6 +133,7 @@ internal object StillPng {
                 put(MediaStore.Images.Media.IS_PENDING,0)
             },"${MediaStore.Images.Media.IS_PENDING}=?",arrayOf("1"))==1},
             discard={removePendingGalleryRow(resolver,uri)},
+            beforeVisibility={beforeVisibility(still)},
         ),attempt) { canConfirmGalleryVisibility(resolver,uri) }
     }
 

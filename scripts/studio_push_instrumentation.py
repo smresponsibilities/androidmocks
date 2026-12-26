@@ -42,6 +42,7 @@ SUITES = {
             "cancelledBlockedRelinkCannotClaimTheNextExactImage",
         ),
         "GalleryStillCommitTest": (
+            "freshCheckpointRechecksTheExactVisibleRowAfterALostResult",
             "recoversAConfirmedVisibleImageWhenTheVisibilityReplyIsLost",
             "productionGalleryWriterConfirmsItsExactVisibleImage",
             "acknowledgedVisibleRowWithChangedBytesIsNotReportedSavedOrDeleted",
@@ -61,6 +62,11 @@ SUITES = {
         ),
         "StillShareProviderTest": (
             "bothStillFormatsUseOnePrivateReadOnlyUri",
+        ),
+    },
+    "gallery-process-death": {
+        "GalleryStillProcessDeathTest": (
+            "freshStudioOffersOnlyItsOriginalGalleryStillAndChecksItOnDemand",
         ),
     },
     "codec-probe": {
@@ -186,6 +192,17 @@ def verify_compact_still_journey(receipt: str) -> dict:
             "observedMs": durations}
 
 
+def verify_gallery_process_death(stopped: str, resumed: str) -> dict:
+    pid = re.fullmatch(r"([1-9][0-9]{0,8})\n", stopped)
+    fresh = re.fullmatch(r"stoppedPid=([1-9][0-9]{0,8})\nrestartedPid=([1-9][0-9]{0,8})\n"
+                         "wrongProjectNoCheck=true\npreviewOnlyAfterExplicitCheck=true\n"
+                         "exactVisibleBytes=true\noneSyntheticGalleryRow=true\nsyntheticRowRemoved=true\n", resumed)
+    if not pid or not fresh or pid[1] != fresh[1] or fresh[1] == fresh[2]:
+        raise ValueError("missing exact Gallery recovery across a verified process replacement")
+    return {"stoppedPid": int(fresh[1]), "restartedPid": int(fresh[2]), "actions": 1,
+            "sameProjectOnly": True, "exactBytes": True, "noDuplicate": True, "syntheticCleanup": True}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=SUITES)
@@ -193,7 +210,18 @@ def main() -> None:
     receipts = parser.add_mutually_exclusive_group()
     receipts.add_argument("--journey", type=Path, help="verify the test-owned compact recording journey receipt")
     receipts.add_argument("--still-journey", type=Path, help="verify the test-owned compact playhead-to-Gallery receipt")
+    receipts.add_argument("--gallery-process", type=Path, nargs=2,
+                          metavar=("HOST_STOPPED_PID", "GUEST_RECOVERY"), help="verify the separate stop and relaunch receipts")
     args = parser.parse_args()
+    if args.gallery_process:
+        if args.suite != "gallery-process-death" or args.log:
+            parser.error("Gallery process validation requires only the Gallery process death suite")
+        try:
+            result = verify_gallery_process_death(*(path.read_text() for path in args.gallery_process))
+        except (OSError, ValueError) as failure:
+            parser.exit(1, f"{args.suite}: {failure}\n")
+        print(json.dumps(result, indent=2))
+        return
     receipt = args.journey or args.still_journey
     if receipt:
         if args.suite != "system-recording-picker" or args.log:

@@ -30,8 +30,15 @@ and retains the partial-write, explicit cancel and lost-acknowledgement controls
 If Gallery cannot confirm an image save after the visibility request, Studio
 can recheck that same row and the attempted byte digest, without writing or
 deleting anything. Saving another copy requires a separate confirmation.
-The handle is in memory for the current project only; it is not a scan of the
-album and does not survive process death.
+The check is scoped to the current project; it is not a scan of the album.
+The app privately checkpoints the last byte-verified pending image's exact
+row, project and bounded-byte digest before making it visible. Reopening
+that project within 24 hours can offer a fresh read-only check even when the
+app lost the original result. This is not a saved image cache, a promise
+of visibility, or an automatic share, retry or delete.
+The fault test reinstantiates the checkpoint reader after a lost visibility
+reply; an actual process-stop/relaunch with the same synthetic project is a
+separate runtime gate.
 These checks use disposable API 36 rows and no path exposes user MP4 export.
 A fresh Studio task can restore the last paused review from a tiny private
 bookmark only when the committed scene and original media still match. The

@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import com.androidmocks.model.Scene
 import com.androidmocks.model.StudioLookPreset
 
+internal fun studioLookTag(preset:StudioLookPreset)="studio-look-${preset.name.lowercase(java.util.Locale.ROOT)}"
+
 private val StudioLookPreset.label: Int get() = when (this) {
     StudioLookPreset.CLASSIC -> R.string.studio_look_classic
     StudioLookPreset.PAPER -> R.string.studio_look_paper
@@ -61,7 +63,7 @@ private val StudioLookPreset.detail: Int get() = when (this) {
                     selected = selected == preset,
                     enabled = enabled,
                     onClick = { choose(preset) },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier.heightIn(min = 48.dp).studioActionId(studioLookTag(preset)),
                     label = { Text(stringResource(preset.label)) },
                     leadingIcon = { LookSwatch(preset) },
                 )

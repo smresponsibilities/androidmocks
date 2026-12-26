@@ -161,6 +161,7 @@
     <string name="still_destination_error">Could not write a complete image. Try another destination.</string>
     <string name="still_incomplete_output">Could not finish the export or confirm cleanup. Check the destination for an incomplete file.</string>
     <string name="still_gallery_publish_unconfirmed">Gallery didn’t confirm the save. Check this image before saving another copy.</string>
+    <string name="still_gallery_recovery_available">You can check the last Gallery export from this project.</string>
     <string name="still_gallery_check">Check this Gallery save</string>
     <string name="still_gallery_another_action">Save another copy…</string>
     <string name="still_gallery_another">Save another Gallery image?</string>

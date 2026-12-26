@@ -186,8 +186,8 @@ class StudioIntegrationTest {
                         assertEquals("COVER",saved.screenFit)
                     }
                     val beforeLook = saved
-                    clickStudioText(R.string.studio_lighting)
-                    clickStudioText(R.string.studio_look_paper)
+                    verifiedStudioAction(R.string.studio_lighting,studioInspectorTabTag(R.string.studio_lighting))
+                    verifiedStudioAction(R.string.studio_look_paper,studioLookTag(StudioLookPreset.PAPER))
                     count = frame(scenario,count)
                     scenario.onActivity { activity ->
                         val paper = requireNotNull(activity.activeDocument)
@@ -606,7 +606,7 @@ class StudioIntegrationTest {
                 scenario.onActivity { activity ->
                     assertEquals(originalTimeline.evaluate(reviewUs),checkNotNull(activity.studioViewport).displayedStudioRig)
                 }
-                clickStudioText(R.string.motion_review_jump_in,scrollInspector=true,fresh=true)
+                verifiedStudioAction(R.string.motion_review_jump_in,StudioActionId.JUMP_REVIEW_IN)
                 frame(scenario,recreated)
                 scenario.onActivity { activity ->
                     assertEquals(originalTimeline.evaluate(inUs),checkNotNull(activity.studioViewport).displayedStudioRig)

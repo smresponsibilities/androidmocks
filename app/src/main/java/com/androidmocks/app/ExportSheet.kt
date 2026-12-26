@@ -35,7 +35,8 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
     chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,showDevice:()->Unit,save:(StillDestination)->Unit) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var confirmAnotherGalleryImage by remember { mutableStateOf(false) }
-    val uncertainGallery=reviewGallery!=null && message==R.string.still_gallery_publish_unconfirmed
+    val uncertainGallery=reviewGallery!=null &&
+        (message==R.string.still_gallery_publish_unconfirmed || message==R.string.still_gallery_recovery_available)
     val optionsEnabled = !busy && block!=StillExportBlock.PROJECT_UNAVAILABLE &&
         block!=StillExportBlock.MEDIA_ACTIVE && block!=StillExportBlock.CAMERA_ACTIVE
     val activeReview=rememberUpdatedState(galleryPanel)

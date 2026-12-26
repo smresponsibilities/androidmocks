@@ -7,7 +7,7 @@ import java.io.OutputStream
 
 /** A fresh pending MediaStore row owned by this app. */
 internal class StillOutputTarget(val write: ()->OutputStream?,val read: ()->InputStream?,
-    val publish: ()->Boolean,val discard: ()->Boolean)
+    val publish: ()->Boolean,val discard: ()->Boolean,val beforeVisibility:()->Unit={})
 
 /** Files has no owned pending row. Never truncate or delete the URI returned by its picker. */
 internal sealed interface StillDocumentOpen {
@@ -23,7 +23,7 @@ internal object StillPublication {
     }
     private enum class Readback { MATCH, DIFFERENT, UNAVAILABLE }
     private const val CHUNK_BYTES=64*1024
-    private const val MAX_BYTES=20*1024*1024 // 2048px still output; do not accept an arbitrary stream.
+    const val MAX_BYTES=20*1024*1024 // 2048px still output; do not accept an arbitrary stream.
 
     fun validate(bytes: ByteArray) { require(bytes.size in 1..MAX_BYTES) }
 
@@ -67,6 +67,14 @@ internal object StillPublication {
         } catch (_:Exception) { false }
         if(!verified) return rollback(target,attempt)
 
+        // Checkpoint the exact row and expected digest before making the
+        // first visibility request. A failed checkpoint is still unpublished.
+        try {
+            attempt.checkPending()
+            target.beforeVisibility()
+        } catch (_:Exception) {
+            return rollback(target,attempt)
+        }
         // A concurrent Stop and the single visibility update have one winner.
         if (!attempt.claimPublication()) return rollback(target,attempt)
         try { target.publish() } catch (_:Exception) { /* Verify the exact row below. */ }

@@ -83,6 +83,15 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
 
     fun assertActionable(id:Int,tag:String) { target(id,tag) }
 
+    /** Used only after a positive, fresh assertion established this window. */
+    fun assertAbsent(tag:String) {
+        if(Build.VERSION.SDK_INT>=33) ui.clearCache()
+        val owner=checkNotNull(foregroundStudioRoots().singleOrNull())
+        assertTrue("Unexpected foreground action '$tag'",nodesIn(listOf(owner)).none {
+            it.viewIdResourceName?.substringAfterLast('/')==tag && it.refresh() && it.isVisibleToUser
+        })
+    }
+
     /** Read the visible UI from a fresh tagged node after a successful gesture.
      * The foreground canvas can visibly change before Android's cached virtual
      * descendants update. An internal renderer getter is not a display assertion.

@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import android.content.Intent
@@ -364,6 +365,8 @@ class MainActivity : ComponentActivity() {
             restoreReview=resumeStartupReview && resumeReview==null)
         photoWorker.execute {
             val opened = runCatching { future.get() }
+            val savedStill=opened.getOrNull()?.document?.projectId?.takeIf { Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q }
+                ?.let { (applicationContext as StudioApplication).galleryStillCheckpoint.forProject(it) }
             runOnUiThread {
                 val result = opened.getOrNull()
                 if (isDestroyed) { result?.bitmap?.recycle(); return@runOnUiThread }
@@ -393,6 +396,9 @@ class MainActivity : ComponentActivity() {
                 photoImportCancelled=false
                 val value = result.document
                 exportHolder.keepGalleryFor(value.projectId)
+                savedStill?.let {
+                    exportHolder.restoreGalleryCheck(value.projectId,GalleryStillIdentity(it.uri.toUri(),it.name,it.format,it.proof))
+                }
                 val cleanOpen=!result.recovered && !result.missingMedia
                 val review=when {
                     resumeReview!=null -> resumeReview.restore(value,cleanOpen)
@@ -745,6 +751,7 @@ class MainActivity : ComponentActivity() {
         if (holder.session.destination == StillDestination.GALLERY) {
             val bytes = holder.session.galleryBytes() ?: return
             val token = holder.session.generation
+            val id=document?.projectId ?: run { holder.finish(token,R.string.still_error); return }
             val name = holder.session.name
             val format = holder.session.format
             val context = applicationContext
@@ -753,9 +760,18 @@ class MainActivity : ComponentActivity() {
             holder.stageGallery(token,attempt)
             holder.worker.execute {
                 val failed=GalleryStillWrite(StillPublication.Result.FAILED)
-                val receipt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                    runCatching { StillPng.writeGallery(context,name,bytes,format,attempt) }.getOrDefault(failed)
-                else failed
+                val receipt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val checkpoint=(context as StudioApplication).galleryStillCheckpoint
+                    var saved:GalleryStillCheckpoint.Entry?=null
+                    val result=runCatching { StillPng.writeGallery(context,name,bytes,format,attempt) { still ->
+                        val entry=GalleryStillCheckpoint.Entry(id,still.uri.toString(),still.name,still.format,still.proof)
+                        checkpoint.remember(entry)
+                        saved=entry
+                    } }.getOrDefault(failed)
+                    if(result.identity==null && !attempt.publicationClaimed)
+                        saved?.let { runCatching { checkpoint.forgetIfCurrent(it) } }
+                    result
+                } else failed
                 handler.post { holder.finishGallery(token,receipt,receipt.result.message()) }
             }
             return
@@ -942,7 +958,7 @@ class MainActivity : ComponentActivity() {
             }
             val galleryPanel=review.state?.takeIf {
                 hasOpenProject && !projectLoading && exportHolder.galleryCheckFor(document?.projectId)!=null
-            }?.let { GalleryReviewPanel(it,exportMessage==R.string.still_gallery_publish_unconfirmed,
+            }?.let { GalleryReviewPanel(it,exportHolder.needsGalleryVerification,
                 review.canShare && exportHolder.galleryShareFor(document?.projectId)!=null,
                 review::dismiss,::requestGalleryShare,{review.revokeShare(galleryShareOwner)}) }
             if (!hasOpenProject) {

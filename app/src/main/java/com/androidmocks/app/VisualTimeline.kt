@@ -82,6 +82,20 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                 Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
             }
         }
+        // A restored custom review needs both boundary actions in the transport,
+        // not buried below the scrubber, settings and storyboard in a compact dock.
+        if (seek && review.scope==MotionReviewScope.CUSTOM && scopedRange!=null) {
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick={seekExact(timeline,scopedRange.startUs)},enabled=organizeReady,
+                    modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.JUMP_REVIEW_IN)) {
+                    Text(stringResource(R.string.motion_review_jump_in))
+                }
+                TextButton(onClick={seekExact(timeline,scopedRange.endUs)},enabled=organizeReady,
+                    modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.JUMP_REVIEW_OUT)) {
+                    Text(stringResource(R.string.motion_review_jump_out))
+                }
+            }
+        }
         if (duration>0) {
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick={scrub(duration)},enabled=seek && cursor<duration,
@@ -134,7 +148,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                 MotionSeek(timeline,cursor,seek && organizeReady,seekExact)
             }
             MotionReviewControls(timeline,time,review,scopedRange,selectedRange!=null,index,
-                enabled && organizeReady && !playing,seekExact)
+                enabled && organizeReady && !playing)
         }
         MotionDuration(timeline,enabled && organizeReady && !playing && time==null,retime)
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -268,7 +282,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
 }
 
 @Composable private fun MotionReviewControls(timeline:MotionTimeline,cursor:Long?,review:MotionReviewOptions,window:MotionPreviewWindow?,
-    hasSelectedRange:Boolean,index:Int,enabled:Boolean,seekExact:(MotionTimeline,Long)->Unit) {
+    hasSelectedRange:Boolean,index:Int,enabled:Boolean) {
     val configured=review.custom?.forTimeline(timeline)
     var editing by remember(timeline,enabled) { mutableStateOf<MotionTimeline?>(null) }
     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -296,14 +310,6 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         MotionReviewScope.CUSTOM -> if (window!=null) {
             Text(stringResource(R.string.motion_review_custom_limits,MotionSeconds.format(window.startUs),MotionSeconds.format(window.endUs)),
                 style=MaterialTheme.typography.bodySmall)
-            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick={seekExact(timeline,window.startUs)},enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
-                    Text(stringResource(R.string.motion_review_jump_in))
-                }
-                TextButton(onClick={seekExact(timeline,window.endUs)},enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
-                    Text(stringResource(R.string.motion_review_jump_out))
-                }
-            }
             review.custom?.let { TrimReviewedMotion(timeline,it,window,enabled,review.trimRange,review.copyRange) }
         }
     }

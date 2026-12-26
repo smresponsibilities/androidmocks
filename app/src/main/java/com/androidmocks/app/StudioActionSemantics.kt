@@ -10,6 +10,8 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
  * Do not add extra accessibility nodes or replace a control's visible label.
  */
 internal object StudioActionId {
+    const val JUMP_REVIEW_IN="motion_review_jump_in_action"
+    const val JUMP_REVIEW_OUT="motion_review_jump_out_action"
     const val ORBIT_REVEAL="studio_action_orbit_reveal"
     const val END_POSE="studio_action_end_pose"
     const val NEXT_FRAME="studio_action_next_frame"

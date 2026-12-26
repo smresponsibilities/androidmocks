@@ -15,14 +15,55 @@ adb_cmd shell dumpsys SurfaceFlinger > "$out/surfaceflinger.txt"
 
 run_suite() {
   local suite="$1"
+  shift
   local selector rc=0
   selector="$(python3 -m scripts.studio_push_instrumentation "$suite")" || return 1
   adb_cmd shell am force-stop com.androidmocks.app || return 1
   timeout -k 5s 360s adb -s "$serial" shell am instrument -w -r \
-    -e class "$selector" com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner \
+    -e class "$selector" "$@" com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner \
     | tr -d '\r' | tee "$out/$suite.log" || rc=$?
   python3 -m scripts.studio_push_instrumentation "$suite" "$out/$suite.log" | tee "$out/$suite.json" || return 1
   [[ "$rc" == 0 ]]
+}
+
+run_gallery_process_death() {
+  local package=com.androidmocks.app path=cache/gallery-process-stop-ready.txt
+  local writer="$out/gallery-process-writer.log" stopped="$out/gallery-process-stopped.txt"
+  local resumed="$out/gallery-process-restarted.txt" pid="" current="" job cutoff
+  adb_cmd shell am force-stop "$package" || return 1
+  adb_cmd shell run-as "$package" rm -f "$path" cache/gallery-process-restarted.txt || return 1
+  timeout -k 5s 95s adb -s "$serial" shell am instrument -w -r \
+    -e gallery_process_death writer -e class com.androidmocks.app.GalleryStillProcessWriter#prepareVisibleButUnacknowledged \
+    "$package.test/androidx.test.runner.AndroidJUnitRunner" > "$writer" 2>&1 &
+  job=$!
+  cutoff=$((SECONDS+52))
+  while (( SECONDS < cutoff )) && kill -0 "$job" 2>/dev/null; do
+    pid="$(adb_cmd exec-out run-as "$package" cat "$path" 2>/dev/null)" || pid=""
+    [[ "$pid" =~ ^[1-9][0-9]{0,8}$ ]] && break
+    sleep .25
+  done
+  current="$(adb_cmd shell pidof "$package" | tr -d '\r')" || current=""
+  if [[ ! "$pid" =~ ^[1-9][0-9]{0,8}$ || "$pid" != "$current" ]] || ! kill -0 "$job" 2>/dev/null; then
+    echo 'FAIL gallery-process-death: no live fixture PID at visible-before-reply boundary' >&2
+    adb_cmd shell am force-stop "$package" || true
+    wait "$job" || true
+    return 1
+  fi
+  if ! adb_cmd shell am force-stop "$package"; then
+    wait "$job" || true
+    return 1
+  fi
+  wait "$job" || true
+  if ! adb_cmd shell 'pidof com.androidmocks.app >/dev/null; test "$?" = 1' ||
+     grep -Fq 'OK (1 test)' "$writer"; then
+    echo 'FAIL gallery-process-death: writer survived or acknowledged the fixture' >&2
+    return 1
+  fi
+  printf '%s\n' "$pid" > "$stopped"
+  run_suite gallery-process-death -e gallery_process_death relaunch || return 1
+  adb_cmd exec-out run-as "$package" cat cache/gallery-process-restarted.txt > "$resumed" || return 1
+  python3 -m scripts.studio_push_instrumentation gallery-process-death --gallery-process "$stopped" "$resumed" \
+    | tee "$out/gallery-process-death-journey.json"
 }
 
 verify_crashes() {
@@ -59,6 +100,7 @@ if [[ "$mode" == studio-min-sdk ]]; then
   exit 0
 fi
 run_suite persistence || failed=1
+run_gallery_process_death || failed=1
 run_suite codec-probe || failed=1
 for kind in encoder-probe encoder-markers; do
   mkdir -p "$out/$kind"

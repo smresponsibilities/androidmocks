@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from scripts.studio_push_instrumentation import (
-    PREFIX, SUITES, verify_compact_still_journey, verify_instrumentation, verify_recording_journey,
+    PREFIX, SUITES, verify_compact_still_journey, verify_gallery_process_death, verify_instrumentation, verify_recording_journey,
 )
 
 
@@ -30,8 +30,12 @@ class StudioPushInstrumentationTest(unittest.TestCase):
             for cls, methods in expected.items():
                 source = Path(f"app/src/androidTest/java/com/androidmocks/app/{cls}.kt").read_text()
                 self.assertEqual(set(methods), set(re.findall(r"@Test\s+fun\s+(\w+)\(", source)))
-                self.assertNotRegex(source, r"@Ignore\b|assume(?:True|False)\(")
-                if cls != "GalleryStillCommitTest":
+                self.assertNotRegex(source, r"@Ignore\b")
+                if cls == "GalleryStillProcessDeathTest":
+                    self.assertIn('GalleryProcessFixture.requireHostPhase("relaunch")', source)
+                else:
+                    self.assertNotRegex(source, r"assume(?:True|False)\(")
+                if cls not in {"GalleryStillCommitTest", "GalleryStillProcessDeathTest"}:
                     self.assertNotIn("@SdkSuppress", source)
 
     def test_accepts_exact_completed_suites_with_crlf(self):
@@ -88,6 +92,42 @@ class StudioPushInstrumentationTest(unittest.TestCase):
                         start + finish + tail + "INSTRUMENTATION_STATUS: class=unfinished\n"):
             with self.subTest(variant=variant), self.assertRaises(ValueError):
                 verify_instrumentation(variant, expected)
+
+
+class GalleryProcessDeathTest(unittest.TestCase):
+    GOOD = ("stoppedPid=1044\nrestartedPid=2135\nwrongProjectNoCheck=true\npreviewOnlyAfterExplicitCheck=true\n"
+            "exactVisibleBytes=true\noneSyntheticGalleryRow=true\nsyntheticRowRemoved=true\n")
+
+    def test_exact_killed_writer_and_fresh_ui_receipts_agree(self):
+        self.assertEqual({"stoppedPid": 1044, "restartedPid": 2135, "actions": 1,
+                          "sameProjectOnly": True, "exactBytes": True, "noDuplicate": True, "syntheticCleanup": True},
+                         verify_gallery_process_death("1044\n", self.GOOD))
+
+    def test_reject_same_process_wrong_writer_and_missing_user_or_cleanup_evidence(self):
+        for stopped, result in [
+            ("2136\n", self.GOOD), ("1044", self.GOOD), ("0\n", self.GOOD),
+            ("1044\n", self.GOOD.replace("2135", "1044")),
+            ("1044\n", self.GOOD.replace("previewOnlyAfterExplicitCheck=true\n", "")),
+            ("1044\n", self.GOOD.replace("syntheticRowRemoved=true", "syntheticRowRemoved=false")),
+            ("1044\n", self.GOOD + "syntheticRowRemoved=true\n"),
+        ]:
+            with self.subTest(stopped=stopped, result=result), self.assertRaises(ValueError):
+                verify_gallery_process_death(stopped, result)
+
+    def test_min_sdk_does_not_execute_api29_media_store(self):
+        source = Path("scripts/studio_push_acceptance.sh").read_text()
+        narrow = source.split('if [[ "$mode" == studio-min-sdk ]]', 1)[1].split('exit 0', 1)[0]
+        self.assertNotIn("run_gallery_process_death", narrow)
+        self.assertIn('run_gallery_process_death || failed=1', source)
+        self.assertNotIn("GalleryStillProcessDeathTest", SUITES["persistence-min-sdk"])
+        self.assertIn("-e gallery_process_death writer", source)
+        self.assertIn("run_suite gallery-process-death -e gallery_process_death relaunch", source)
+        writer = Path("app/src/androidTest/java/com/androidmocks/app/GalleryStillProcessWriter.kt").read_text()
+        self.assertIn('GalleryProcessFixture.requireHostPhase("writer")', writer)
+        expected = SUITES["gallery-process-death"]
+        skipped = record(expected).replace("INSTRUMENTATION_STATUS_CODE: 0", "INSTRUMENTATION_STATUS_CODE: -4")
+        with self.assertRaises(ValueError):
+            verify_instrumentation(skipped, expected)
 
 
 class RecordingJourneyTest(unittest.TestCase):

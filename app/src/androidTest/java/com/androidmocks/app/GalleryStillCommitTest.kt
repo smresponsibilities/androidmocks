@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
+import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +24,49 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=29)
 class GalleryStillCommitTest {
+    @Test fun freshCheckpointRechecksTheExactVisibleRowAfterALostResult() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver=context.contentResolver
+        val bytes=png(0xff589c67.toInt())
+        val name="AndroidMocks-${UUID.randomUUID()}.png"
+        val item=insertPending(name)
+        val folder=java.nio.file.Files.createTempDirectory(context.noBackupFilesDir.toPath(),"gallery-checkpoint-").toFile()
+        val identity=GalleryStillIdentity(item,name,StillFormat.PNG,PublishedStillBytes(bytes))
+        val entry=GalleryStillCheckpoint.Entry("GalleryRecoveryFixture",item.toString(),name,StillFormat.PNG,identity.proof)
+        var writes=0
+        try {
+            val result=StillPublication.saveGallery(bytes,StillOutputTarget(
+                write={resolver.openOutputStream(item,"wt")},read={resolver.openInputStream(item)},
+                publish={
+                    writes++
+                    makeVisible(item)
+                    throw IOException("Lost reply after visibility changed")
+                },
+                discard={error("Never discard a possibly visible image")},
+                beforeVisibility={
+                    assertFalse(StillPng.canConfirmGalleryVisibility(resolver,item))
+                    GalleryStillCheckpoint(folder).remember(entry)
+                },
+            )) { false } // The initial attempt has no acknowledged visible readback.
+            assertEquals(StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED,result)
+            val fresh=GalleryStillCheckpoint(folder)
+            assertNull(fresh.forProject("DifferentProject"))
+            val checked=checkNotNull(fresh.forProject(entry.projectId))
+            assertEquals(item,checked.uri.toUri())
+            val still=GalleryStillIdentity(checked.uri.toUri(),checked.name,checked.format,checked.proof)
+            assertArrayEquals(bytes,StillPng.readPublishedGallery(resolver,still))
+            assertEquals(1,writes)
+            val changed=png(0xff6c3f92.toInt())
+            checkNotNull(resolver.openOutputStream(item,"wt")).use { it.write(changed) }
+            assertNull(StillPng.readPublishedGallery(resolver,still))
+            assertArrayEquals(changed,checkNotNull(resolver.openInputStream(item)).use { it.readBytes() })
+            assertEquals(1,writes)
+        } finally {
+            folder.deleteRecursively()
+            assertEquals(1,resolver.delete(item,null,null))
+        }
+    }
+
     @Test fun recoversAConfirmedVisibleImageWhenTheVisibilityReplyIsLost() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val resolver=context.contentResolver
@@ -366,10 +410,10 @@ class GalleryStillCommitTest {
         },null,null))
     }
 
-    private fun insertPending():Uri {
+    private fun insertPending(name:String="androidmocks-commit-test-${UUID.randomUUID()}.png"):Uri {
         val resolver=InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
         return checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME,"androidmocks-commit-test-${UUID.randomUUID()}.png")
+            put(MediaStore.Images.Media.DISPLAY_NAME,name)
             put(MediaStore.Images.Media.MIME_TYPE,"image/png")
             put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/AndroidMocks")
             put(MediaStore.Images.Media.IS_PENDING,1)

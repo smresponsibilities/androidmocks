@@ -49,10 +49,21 @@ internal class StillExportRetainer {
 
     fun markGalleryProject(id:String) { galleryProject=id }
 
+    fun restoreGalleryCheck(projectId:String,still:GalleryStillIdentity) {
+        if(session.stage!=StillExportSession.Stage.IDLE || galleryWrite!=null) return
+        galleryProject=projectId
+        galleryWrite=GalleryStillWrite(StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED,still)
+        message=R.string.still_gallery_recovery_available
+    }
+
+    val needsGalleryVerification:Boolean get() =
+        galleryWrite?.result==StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED
+
     fun galleryCheckFor(id:String?):GalleryStillIdentity? =
         galleryWrite?.identity.takeIf {
             id!=null && galleryProject==id &&
-                (message==R.string.still_saved || message==R.string.still_gallery_publish_unconfirmed)
+                (message==R.string.still_saved || message==R.string.still_gallery_publish_unconfirmed ||
+                    message==R.string.still_gallery_recovery_available)
         }
 
     fun galleryShareFor(id:String?):GalleryStillIdentity? =
@@ -84,7 +95,8 @@ internal class StillExportRetainer {
     fun clearGalleryReview() {
         galleryReview.dismiss()
         if(galleryWrite!=null &&
-            (message==R.string.still_saved || message==R.string.still_gallery_publish_unconfirmed)) message=0
+            (message==R.string.still_saved || message==R.string.still_gallery_publish_unconfirmed ||
+                message==R.string.still_gallery_recovery_available)) message=0
         galleryWrite=null
         galleryProject=null
     }

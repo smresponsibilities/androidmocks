@@ -4,10 +4,23 @@ import java.io.InputStream
 import java.security.MessageDigest
 
 /** Identity of the attempted output bytes, not an image cache or proof of publication. */
-internal class PublishedStillBytes(bytes:ByteArray) {
-    private val size=bytes.size
-    init { StillPublication.validate(bytes) }
-    private val digest=MessageDigest.getInstance("SHA-256").digest(bytes)
+internal class PublishedStillBytes private constructor(val size:Int, private val digest:ByteArray) {
+    init { require(size in 1..StillPublication.MAX_BYTES && digest.size==32) }
+
+    constructor(bytes:ByteArray):this(bytes.size, hash(bytes))
+
+    fun checkpointDigest():String = digest.joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    companion object {
+        private fun hash(bytes:ByteArray):ByteArray {
+            StillPublication.validate(bytes)
+            return MessageDigest.getInstance("SHA-256").digest(bytes)
+        }
+        fun restore(size:Int,hex:String):PublishedStillBytes {
+            require(Regex("[0-9a-f]{64}").matches(hex))
+            return PublishedStillBytes(size,ByteArray(32){ i -> hex.substring(i*2,i*2+2).toInt(16).toByte() })
+        }
+    }
 
     /** Decode from the same verified byte snapshot, never a separate provider read. */
     fun readExact(open:()->InputStream?):ByteArray? {

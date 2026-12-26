@@ -20,15 +20,39 @@ class MotionPreviewWindow private constructor(val startUs: Long,val endUs: Long)
     }
 
     companion object {
-        fun entire(timeline: MotionTimeline): MotionPreviewWindow? =
-            timeline.durationUs.takeIf { it > 0L }?.let { MotionPreviewWindow(0,it) }
+        fun entire(timeline: MotionTimeline): MotionPreviewWindow? = between(timeline,0,timeline.durationUs)
+
+        fun between(timeline: MotionTimeline,startUs: Long,endUs: Long): MotionPreviewWindow? =
+            if (startUs>=0 && endUs>startUs && endUs<=timeline.durationUs) MotionPreviewWindow(startUs,endUs)
+            else null
 
         /** Hold and outgoing move of the selected pose. A zero-length cut is not a playable range. */
         fun selected(timeline: MotionTimeline,index: Int): MotionPreviewWindow? {
             val starts = TimelineLayout.starts(timeline)
             val start = starts.getOrNull(index) ?: return null
             val end = starts.getOrNull(index+1) ?: timeline.durationUs
-            return if (end>start) MotionPreviewWindow(start,end) else null
+            return between(timeline,start,end)
         }
+    }
+}
+
+
+/** A review range is tied to the authored sequence it was chosen on, not merely the same duration. */
+class MotionReviewRange private constructor(private val source: MotionTimeline,private val bounds: MotionPreviewWindow) {
+    fun forTimeline(timeline: MotionTimeline?): MotionPreviewWindow? = bounds.takeIf { timeline===source }
+
+    companion object {
+        fun create(timeline: MotionTimeline,startUs: Long,endUs: Long): MotionReviewRange? =
+            MotionPreviewWindow.between(timeline,startUs,endUs)?.let { MotionReviewRange(timeline,it) }
+    }
+}
+
+enum class MotionReviewScope {
+    WHOLE, SELECTED, CUSTOM;
+
+    fun window(timeline: MotionTimeline,index: Int,custom: MotionReviewRange?): MotionPreviewWindow? = when (this) {
+        WHOLE -> MotionPreviewWindow.entire(timeline)
+        SELECTED -> MotionPreviewWindow.selected(timeline,index)
+        CUSTOM -> custom?.forTimeline(timeline)
     }
 }

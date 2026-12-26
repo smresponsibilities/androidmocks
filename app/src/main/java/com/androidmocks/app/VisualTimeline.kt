@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.androidmocks.model.MotionEase
 import com.androidmocks.model.MotionKeyframe
 import com.androidmocks.model.MotionPreviewWindow
+import com.androidmocks.model.MotionReviewRange
+import com.androidmocks.model.MotionReviewScope
 import com.androidmocks.model.MotionRetiming
 import com.androidmocks.model.MotionSeconds
 import com.androidmocks.model.MotionStoryboard
@@ -38,8 +41,8 @@ import com.androidmocks.model.MotionTimeline
 import com.androidmocks.model.StudioMotionPreset
 import com.androidmocks.model.TimelineLayout
 
-internal data class MotionReviewOptions(val selectedOnly: Boolean,val repeat: Boolean,
-    val chooseScope:(Boolean)->Unit,val chooseRepeat:(Boolean)->Unit)
+internal data class MotionReviewOptions(val scope: MotionReviewScope,val custom: MotionReviewRange?,val repeat: Boolean,
+    val chooseScope:(MotionReviewScope)->Unit,val setRange:(MotionTimeline,Long,Long)->Unit,val chooseRepeat:(Boolean)->Unit)
 
 @Composable
 internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boolean, index: Int,
@@ -52,9 +55,12 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     val selected = keys.getOrNull(index)
     val duration = timeline?.durationUs ?: 0L
     val selectedRange = remember(timeline,index) { timeline?.let { MotionPreviewWindow.selected(it,index) } }
-    val scopedRange = selectedRange.takeIf { review.selectedOnly }
+    val reviewWindow = remember(timeline,index,review.scope,review.custom) {
+        timeline?.let { review.scope.window(it,index,review.custom) }
+    }
+    val scopedRange = reviewWindow.takeUnless { review.scope==MotionReviewScope.WHOLE }
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        Button(onClick=toggle,enabled=enabled && (playing || duration>0 && (!review.selectedOnly || scopedRange!=null))) {
+        Button(onClick=toggle,enabled=enabled && (playing || reviewWindow!=null)) {
             Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
         }
         TextButton(onClick=exit,enabled=enabled && time!=null) { Text(stringResource(R.string.motion_edit)) }
@@ -65,7 +71,8 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     if (timeline!=null) {
         Text(stringResource(R.string.motion_time,MotionSeconds.format(time ?: 0L),MotionSeconds.format(duration)))
         MotionDuration(timeline,enabled && organizeReady && !playing && time==null,retime)
-        if (duration>0) MotionReviewControls(review,scopedRange,selectedRange!=null,index,enabled && organizeReady && !playing)
+        if (duration>0) MotionReviewControls(timeline,time,review,scopedRange,selectedRange!=null,index,
+            enabled && organizeReady && !playing,seekExact)
         val native=LocalView.current
         TimelineTrack(timeline,time ?: 0L,index,enabled,select,move,scopedRange)
         var lastSnap by remember(timeline) { mutableLongStateOf(-1L) }
@@ -209,22 +216,79 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         dismissButton={TextButton(onClick={requested=null}) { Text(stringResource(android.R.string.cancel)) }})
 }
 
-@Composable private fun MotionReviewControls(review:MotionReviewOptions,window:MotionPreviewWindow?,
-    hasSelectedRange:Boolean,index:Int,enabled:Boolean) {
+@Composable private fun MotionReviewControls(timeline:MotionTimeline,cursor:Long?,review:MotionReviewOptions,window:MotionPreviewWindow?,
+    hasSelectedRange:Boolean,index:Int,enabled:Boolean,seekExact:(MotionTimeline,Long)->Unit) {
+    val configured=review.custom?.forTimeline(timeline)
+    var editing by remember(timeline,enabled) { mutableStateOf<MotionTimeline?>(null) }
     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected=!review.selectedOnly,onClick={review.chooseScope(false)},enabled=enabled,
+        FilterChip(selected=review.scope==MotionReviewScope.WHOLE,onClick={review.chooseScope(MotionReviewScope.WHOLE)},enabled=enabled,
             modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.motion_review_all))})
-        FilterChip(selected=review.selectedOnly,onClick={review.chooseScope(true)},enabled=enabled && hasSelectedRange,
+        FilterChip(selected=review.scope==MotionReviewScope.SELECTED,onClick={review.chooseScope(MotionReviewScope.SELECTED)},enabled=enabled && hasSelectedRange,
             modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.motion_review_selected))})
+        if (configured!=null) FilterChip(selected=review.scope==MotionReviewScope.CUSTOM,
+            onClick={review.chooseScope(MotionReviewScope.CUSTOM)},enabled=enabled,modifier=Modifier.heightIn(min=48.dp),
+            label={Text(stringResource(R.string.motion_review_custom))})
         FilterChip(selected=review.repeat,onClick={review.chooseRepeat(!review.repeat)},enabled=enabled,
             modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.motion_review_repeat))})
+        TextButton(onClick={editing=timeline},enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
+            Text(stringResource(R.string.motion_review_set_range))
+        }
     }
-    if (review.selectedOnly) {
-        val text = if (window==null) stringResource(R.string.motion_review_no_duration)
-        else stringResource(R.string.motion_review_limits,stringResource(R.string.motion_pose,index+1),
-            MotionSeconds.format(window.startUs),MotionSeconds.format(window.endUs))
-        Text(text,style=MaterialTheme.typography.bodySmall)
+    when (review.scope) {
+        MotionReviewScope.WHOLE -> Unit
+        MotionReviewScope.SELECTED -> {
+            val text = if (window==null) stringResource(R.string.motion_review_no_duration)
+            else stringResource(R.string.motion_review_limits,stringResource(R.string.motion_pose,index+1),
+                MotionSeconds.format(window.startUs),MotionSeconds.format(window.endUs))
+            Text(text,style=MaterialTheme.typography.bodySmall)
+        }
+        MotionReviewScope.CUSTOM -> if (window!=null) {
+            Text(stringResource(R.string.motion_review_custom_limits,MotionSeconds.format(window.startUs),MotionSeconds.format(window.endUs)),
+                style=MaterialTheme.typography.bodySmall)
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick={seekExact(timeline,window.startUs)},enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(R.string.motion_review_jump_in))
+                }
+                TextButton(onClick={seekExact(timeline,window.endUs)},enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(R.string.motion_review_jump_out))
+                }
+            }
+        }
     }
+    val source=editing
+    if (source!=null && source===timeline && enabled) ReviewRangeDialog(source,cursor,configured,{editing=null}) { bounds ->
+        review.setRange(source,bounds.startUs,bounds.endUs)
+        editing=null
+    }
+}
+
+@Composable private fun ReviewRangeDialog(timeline:MotionTimeline,cursor:Long?,previous:MotionPreviewWindow?,
+    close:()->Unit,apply:(MotionPreviewWindow)->Unit) {
+    var startText by remember(timeline) { mutableStateOf(MotionSeconds.format(previous?.startUs ?: 0L)) }
+    var endText by remember(timeline) { mutableStateOf(MotionSeconds.format(previous?.endUs ?: timeline.durationUs)) }
+    val start=MotionSeconds.parse(startText)
+    val end=MotionSeconds.parse(endText)
+    val valid=if(start!=null && end!=null) MotionPreviewWindow.between(timeline,start,end) else null
+    val playhead=cursor?.takeIf { it in 0..timeline.durationUs }
+    AlertDialog(onDismissRequest=close,title={Text(stringResource(R.string.motion_review_set_range))},
+        text={Column(Modifier.heightIn(max=320.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.motion_review_range_help))
+            OutlinedTextField(startText,{if(it.length<=12) startText=it},modifier=Modifier.fillMaxWidth(),singleLine=true,
+                isError=start==null || start>timeline.durationUs,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+                label={Text(stringResource(R.string.motion_review_in_seconds))})
+            if (playhead!=null) TextButton(onClick={ startText=MotionSeconds.format(playhead) },modifier=Modifier.heightIn(min=48.dp)) {
+                Text(stringResource(R.string.motion_review_in_playhead))
+            }
+            OutlinedTextField(endText,{if(it.length<=12) endText=it},modifier=Modifier.fillMaxWidth(),singleLine=true,
+                isError=end==null || end>timeline.durationUs,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+                label={Text(stringResource(R.string.motion_review_out_seconds))})
+            if (playhead!=null) TextButton(onClick={ endText=MotionSeconds.format(playhead) },modifier=Modifier.heightIn(min=48.dp)) {
+                Text(stringResource(R.string.motion_review_out_playhead))
+            }
+            if (valid==null) Text(stringResource(R.string.motion_review_range_invalid,MotionSeconds.format(timeline.durationUs)),
+                color=MaterialTheme.colorScheme.error)
+        }},confirmButton={TextButton(onClick={valid?.let(apply)},enabled=valid!=null) { Text(stringResource(R.string.motion_review_range_apply)) }},
+        dismissButton={TextButton(onClick=close) { Text(stringResource(android.R.string.cancel)) }})
 }
 
 @Composable private fun PoseStoryboard(timeline: MotionTimeline,index: Int,enabled: Boolean,

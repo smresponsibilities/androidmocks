@@ -51,4 +51,48 @@ class MotionPreviewWindowTest {
         assertArrayEquals(existing,aTrack.encode(),0.0)
         assertEquals(aTrack,MotionTimeline.decode(existing))
     }
+
+    @Test fun customRangeValidatesTheAuthoredDomainRatherThanClamping() {
+        for ((inPoint,outPoint) in listOf(-1L to 500L,127L to 127L,900L to 700L,0L to 1077L,
+            Long.MIN_VALUE to 0L,0L to Long.MAX_VALUE)) {
+            assertNull(MotionReviewRange.create(aTrack,inPoint,outPoint))
+        }
+        assertNull(MotionReviewScope.CUSTOM.window(aTrack,0,null))
+        assertNull(MotionReviewRange.create(MotionTimeline(listOf(MotionKeyframe(rig,0,0))),0,1))
+        val last=checkNotNull(MotionReviewRange.create(aTrack,1075,1076))
+        assertEquals(1076L,checkNotNull(last.forTimeline(aTrack)).endUs)
+    }
+
+    @Test fun customReviewNeverSilentlyAppliesToAnEquivalentNewOrEditedTimeline() {
+        val custom=checkNotNull(MotionReviewRange.create(aTrack,141,901))
+        val first=checkNotNull(MotionReviewScope.CUSTOM.window(aTrack,0,custom))
+        assertSame(first,MotionReviewScope.CUSTOM.window(aTrack,3,custom))
+        val rebuilt=MotionTimeline.decode(aTrack.encode())
+        assertEquals(aTrack,rebuilt)
+        assertNull(custom.forTimeline(null))
+        assertNull(MotionReviewScope.CUSTOM.window(rebuilt,0,custom))
+        val changed=checkNotNull(MotionRetiming.rescale(aTrack,1700))
+        assertNull(MotionReviewScope.CUSTOM.window(changed,1,custom))
+        assertNotNull(MotionReviewScope.WHOLE.window(changed,1,custom))
+        assertEquals(736L,MotionReviewScope.SELECTED.window(aTrack,1,custom)?.startUs)
+    }
+
+    @Test fun unquantizedCustomLoopAndExactOutPoseLeaveTheAuthoredSequenceUntouched() {
+        val original=aTrack.encode()
+        val inPoint=159L
+        val outPoint=779L // Authored cut, not an editor-frame boundary.
+        val range=checkNotNull(MotionReviewRange.create(aTrack,inPoint,outPoint)?.forTimeline(aTrack))
+        assertEquals(inPoint,range.startPlaybackFrom(0))
+        assertEquals(700L,range.startPlaybackFrom(700))
+        assertEquals(inPoint,range.startPlaybackFrom(outPoint))
+        assertEquals(MotionPreviewWindow.Frame(778,false),range.frame(inPoint,619,false))
+        val end=range.frame(inPoint,620,false)
+        assertEquals(MotionPreviewWindow.Frame(outPoint,true),end)
+        assertEquals(aTrack.evaluate(outPoint),aTrack.evaluate(end.timeUs))
+        assertEquals(MotionPreviewWindow.Frame(inPoint,false),range.frame(inPoint,620,true))
+        assertEquals(MotionPreviewWindow.Frame(inPoint+Long.MAX_VALUE%620,false),range.frame(inPoint,Long.MAX_VALUE,true))
+        assertArrayEquals(original,aTrack.encode(),0.0)
+        assertEquals(1L,aTrack.frameCount(30))
+    }
+
 }

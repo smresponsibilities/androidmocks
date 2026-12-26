@@ -181,3 +181,21 @@ hid. The renderer and supported formats are unchanged. Host regressions check
 an off-grid right-continuous cut, all 9,000 positions in a maximum-length
 motion, invalid input, and the deliberately separate end pose; the APK build
 is not a native pixel or picker receipt.
+
+
+## Review a custom in/out range (B10/T05)
+
+**Motion → Set preview in/out** accepts exact seconds for an arbitrary range.
+While paused, use the current playhead for either point or enter it directly.
+Confirming cues the in point without autoplay. Jump to in/out can inspect
+those stills, and the timeline highlights the active range. One-shot review
+shows the out pose; Repeat stays in the half-open range and never flashes the
+out boundary. Whole motion and Selected move remain available.
+
+This is a session-only review setting, not a timeline trim or MP4 export
+setting. It uses the existing [Choreographer clock](https://developer.android.com/reference/android/view/Choreographer.FrameCallback)
+and exact microsecond evaluator. Edits that replace the authored sequence,
+including retiming, drop the custom range instead of borrowing it for an unrelated
+sequence. Projects, keyframes, still recipes, and video sample timestamps are
+unchanged. Host tests cover off-grid cuts, very long loop stalls, stale
+sequences and invalid ranges; native Studio UI execution remains unverified.

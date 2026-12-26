@@ -47,7 +47,8 @@ class MainActivity : ComponentActivity() {
     private var motionIndex by mutableIntStateOf(0)
     private var motionError by mutableStateOf(false)
     private var motionStartNs = 0L
-    private var motionReviewSegment by mutableStateOf(false)
+    private var motionReviewScope by mutableStateOf(MotionReviewScope.WHOLE)
+    private var motionReviewRange by mutableStateOf<MotionReviewRange?>(null)
     private var motionReviewRepeat by mutableStateOf(false)
     private var motionPlayback: MotionPlayback? = null
     private val motionClock = Choreographer.getInstance()
@@ -239,7 +240,8 @@ class MainActivity : ComponentActivity() {
                 editor = EditorState.create(value.scene)
                 motionIndex = value.motionIndex
                 motionPreviewUs = null
-                motionReviewSegment = false
+                motionReviewScope = MotionReviewScope.WHOLE
+                motionReviewRange = null
                 motionReviewRepeat = false
                 screenFit = ScreenFit.valueOf(value.screenFit)
                 stillExport = value.stillExport
@@ -664,8 +666,8 @@ class MainActivity : ComponentActivity() {
                     ::selectGlare,canEditScenePreset(),::selectLookPreset),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
-                    ::editMotionStoryboard,::retimeMotion,::seekExactMotion,MotionReviewOptions(motionReviewSegment,motionReviewRepeat,
-                        ::chooseMotionReviewSegment,::chooseMotionReviewRepeat),::pauseMotion),
+                    ::editMotionStoryboard,::retimeMotion,::seekExactMotion,MotionReviewOptions(motionReviewScope,motionReviewRange,motionReviewRepeat,
+                        ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat),::pauseMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
@@ -698,6 +700,10 @@ class MainActivity : ComponentActivity() {
         editor = editor.reduce(action)
         if (previous.motion != editor.scene.motion) {
             motionIndex = motionIndex.coerceIn(0,(editor.scene.motion?.keyframes?.lastIndex ?: 0))
+        }
+        if (motionReviewRange!=null && motionReviewRange?.forTimeline(editor.scene.motion)==null) {
+            motionReviewRange=null
+            if (motionReviewScope==MotionReviewScope.CUSTOM) motionReviewScope=MotionReviewScope.WHOLE
         }
         studioViewport?.showStudioScene(editor.scene)
         if (editor.activeGestureId == null) saveEditor()
@@ -806,8 +812,7 @@ class MainActivity : ComponentActivity() {
         if (motionPlaying) { pauseMotion(); return }
         val motion = editor.scene.motion ?: return
         if (!started || exportBusy || projectLoading || editor.activeGestureId != null) return
-        val window = (if (motionReviewSegment) MotionPreviewWindow.selected(motion,motionIndex)
-            else MotionPreviewWindow.entire(motion)) ?: return
+        val window = motionReviewScope.window(motion,motionIndex,motionReviewRange) ?: return
         val start = window.startPlaybackFrom(motionPreviewUs)
         motionPlayback = MotionPlayback(motion,window,start,motionReviewRepeat)
         motionStartNs = 0L // anchor to the first Choreographer callback
@@ -816,15 +821,25 @@ class MainActivity : ComponentActivity() {
         motionClock.postFrameCallback(motionFrame)
     }
 
-    private fun chooseMotionReviewSegment(selected: Boolean) {
-        if (motionPlaying || exportBusy || projectLoading || editor.activeGestureId != null) return
+    private fun canChangeMotionReview(): Boolean =
+        !motionPlaying && !exportBusy && !projectLoading && editor.activeGestureId==null
+
+    private fun chooseMotionReviewScope(scope: MotionReviewScope) {
+        if (!canChangeMotionReview()) return
         val motion=editor.scene.motion ?: return
-        if (selected && MotionPreviewWindow.selected(motion,motionIndex)==null) return
-        motionReviewSegment=selected
+        if (scope.window(motion,motionIndex,motionReviewRange)==null) return
+        motionReviewScope=scope
+    }
+
+    private fun setMotionReviewRange(expected: MotionTimeline,startUs: Long,endUs: Long) {
+        if (!canChangeMotionReview() || editor.scene.motion !== expected) return
+        motionReviewRange=MotionReviewRange.create(expected,startUs,endUs) ?: return
+        motionReviewScope=MotionReviewScope.CUSTOM
+        showMotionTime(startUs)
     }
 
     private fun chooseMotionReviewRepeat(repeat: Boolean) {
-        if (motionPlaying || exportBusy || projectLoading || editor.activeGestureId != null) return
+        if (!canChangeMotionReview()) return
         motionReviewRepeat=repeat
     }
 

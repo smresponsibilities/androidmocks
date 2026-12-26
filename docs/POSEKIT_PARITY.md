@@ -287,3 +287,15 @@ AndroidMocks saves no destination URI or encoded pixels in its export state.
 An expired selection
 cannot write or remove a file, including an empty placeholder created by a
 provider; issue a fresh export. Gallery and Sharesheet behavior are unchanged.
+
+
+### Verify the actual private Sharesheet copy
+
+A share is byte-verified before Studio offers it. A separate
+receipt outside the [Android FileProvider](https://developer.android.com/training/secure-file-sharing/setup-sharing)
+root records the exact length and checksum; the shared URI stays random.
+Metadata checks are lightweight. Before returning a read descriptor, the
+provider checks those exact bytes on a [duplicate of that descriptor](https://developer.android.com/reference/android/os/ParcelFileDescriptor#dup(java.io.FileDescriptor))
+and rewinds it. A changed, missing or expired copy is refused even if the
+replacement has the same size. Gallery and Files are unaffected. Native
+descriptor verification remains a separate Android instrumentation gate.

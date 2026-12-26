@@ -2,10 +2,14 @@ package com.androidmocks.app
 
 import java.io.File
 import java.io.IOException
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardOpenOption.READ
 import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
 import java.util.UUID
 
 /** Moves only complete images into the FileProvider root. The staging directory is not shared. */
@@ -27,6 +31,7 @@ internal class StillShareCache(private val root: File) {
         require(now >= 0)
         for ((name, recognizes) in listOf(
             READY_DIR to ::isSharedFile,
+            SEALS_DIR to { n: String -> n.endsWith(SEAL_SUFFIX) && isSharedFile(n.removeSuffix(SEAL_SUFFIX)) },
             STAGING_DIR to { n: String -> n.startsWith("write-") && n.endsWith(".part") },
         )) {
             val dir = directory(name, create = false) ?: continue
@@ -48,37 +53,84 @@ internal class StillShareCache(private val root: File) {
             throw IOException("Sharing cache is full")
         }
         val staging = requireNotNull(directory(STAGING_DIR, create = true))
-        val temp = Files.createTempFile(staging.toPath(), "write-", ".part").toFile()
+        val seals = requireNotNull(directory(SEALS_DIR, create = true))
         val token = UUID.randomUUID().toString().replace("-", "")
         val complete = File(ready, "AndroidMocks-$token.${format.extension}")
+        val receipt = File(seals,complete.name+SEAL_SUFFIX)
+        val seal = StillShareSeal(now,bytes.size.toLong(),StillShareSeal.digest(bytes))
+        val temp = Files.createTempFile(staging.toPath(), "write-", ".part").toFile()
+        var stagedSeal: File?=null
+        var movedImage=false
+        var movedReceipt=false
+        var committed=false
         try {
-            temp.outputStream().buffered().use { it.write(bytes) }
-            if (!temp.setLastModified(now) || complete.exists()) throw IOException("Cannot publish sharing copy")
-            Files.move(temp.toPath(), complete.toPath(), ATOMIC_MOVE)
+            if (Files.exists(complete.toPath(),NOFOLLOW_LINKS) || Files.exists(receipt.toPath(),NOFOLLOW_LINKS)) {
+                throw IOException("Existing sharing identity")
+            }
+            sync(temp,bytes)
+            if (!temp.setLastModified(now)) throw IOException("Cannot prepare sharing copy")
+            stagedSeal=Files.createTempFile(staging.toPath(),"write-",".part").toFile()
+            sync(stagedSeal,seal.encode())
+            if (!stagedSeal.setLastModified(now)) throw IOException("Cannot publish sharing receipt")
+            Files.move(temp.toPath(),complete.toPath(),ATOMIC_MOVE)
+            movedImage=true
+            Files.move(stagedSeal.toPath(),receipt.toPath(),ATOMIC_MOVE)
+            movedReceipt=true
+            if (lookup(complete.name,now)==null) throw IOException("Cannot verify sharing copy")
+            committed=true
             return complete
         } finally {
+            if(!committed) {
+                if(movedReceipt) receipt.delete()
+                if(movedImage) complete.delete()
+            }
+            stagedSeal?.delete()
             temp.delete()
         }
     }
 
-    /** A single metadata/read eligibility rule for the chooser and provider. */
+    private fun sync(file:File,bytes:ByteArray) {
+        FileOutputStream(file).use { output ->
+            output.write(bytes)
+            output.fd.sync()
+        }
+    }
+
+    /** Full verification for a private path; the Android provider instead
+     * verifies the very descriptor it hands off. */
     fun lookup(name: String,now: Long): StillShareFile? {
+        val candidate=metadata(name,now) ?: return null
+        val same=try {
+            Files.newInputStream(candidate.data.file.toPath(),READ,NOFOLLOW_LINKS).use(candidate.seal::confirms)
+        } catch (_: IOException) { false }
+        return candidate.data.takeIf { same }
+    }
+
+    /** The small receipt is in a private sibling folder, not the provider root. */
+    fun metadata(name: String,now: Long): StillShareCandidate? {
         if (!isSharedFile(name)) return null
         val ready=try { directory(READY_DIR,create=false) } catch (_: IOException) { null } ?: return null
-        return readableFile(File(ready,name),now)
+        val seals=try { directory(SEALS_DIR,create=false) } catch (_: IOException) { null } ?: return null
+        val item=readableFile(File(ready,name),now) ?: return null
+        val seal=StillShareSeal.read(File(seals,name+SEAL_SUFFIX)) ?: return null
+        if(seal.bytes!=item.bytes || !isFresh(seal.writtenAt,now)) return null
+        return StillShareCandidate(item,seal)
     }
 
     @Synchronized fun discard(file: File) {
         val dir = directory(READY_DIR, create = false) ?: return
-        if (file.absoluteFile.parentFile == dir && isSharedFile(file.name) &&
-            Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) {
-            file.delete()
-        }
+        if (file.absoluteFile.parentFile!=dir || !isSharedFile(file.name)) return
+        if (Files.isRegularFile(file.toPath(),NOFOLLOW_LINKS)) file.delete()
+        val receipts=directory(SEALS_DIR,create=false) ?: return
+        val receipt=File(receipts,file.name+SEAL_SUFFIX)
+        if (Files.isRegularFile(receipt.toPath(),NOFOLLOW_LINKS)) receipt.delete()
     }
 
     companion object {
         const val READY_DIR = "outgoing-stills"
         const val STAGING_DIR = "still-share-staging"
+        const val SEALS_DIR = "still-share-receipts"
+        private const val SEAL_SUFFIX = ".seal"
         const val TTL_MS = 15 * 60_000L
         const val MAX_FILES = 8
         const val MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -102,6 +154,55 @@ internal class StillShareCache(private val root: File) {
 
 internal data class StillShareFile(val file: File,val format: StillFormat,val bytes: Long)
 
+internal data class StillShareCandidate(val data: StillShareFile,val seal: StillShareSeal)
+
+internal data class StillShareSeal(val writtenAt: Long,val bytes: Long,private val sha: String) {
+    fun encode(): ByteArray = "1\n$writtenAt\n$bytes\n$sha\n".toByteArray(Charsets.US_ASCII)
+
+    fun confirms(input: InputStream): Boolean {
+        val digest=MessageDigest.getInstance("SHA-256")
+        val buffer=ByteArray(minOf(64*1024L,bytes).toInt())
+        var remaining=bytes
+        while (remaining>0) {
+            if (Thread.currentThread().isInterrupted) return false
+            val n=input.read(buffer,0,minOf(buffer.size.toLong(),remaining).toInt())
+            if(n<=0) return false
+            digest.update(buffer,0,n)
+            remaining-=n
+        }
+        return !Thread.currentThread().isInterrupted && input.read()==-1 && hex(digest.digest())==sha
+    }
+
+    companion object {
+        private const val MAX_SEAL=128
+        private val HEX=Regex("[a-f0-9]{64}")
+
+        fun digest(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+
+        fun read(file: File): StillShareSeal? = try {
+            if (!Files.isRegularFile(file.toPath(),NOFOLLOW_LINKS)) null
+            else Files.newInputStream(file.toPath(),READ,NOFOLLOW_LINKS).use { input ->
+                val result=ByteArray(MAX_SEAL+1)
+                var size=0
+                while (size<result.size) {
+                    val n=input.read(result,size,result.size-size)
+                    if(n<0) break
+                    if(n==0) return@use null
+                    size+=n
+                }
+                if(size>MAX_SEAL) return@use null
+                val fields=String(result,0,size,Charsets.US_ASCII).split('\n')
+                if(fields.size!=5 || fields[0]!="1" || fields[4].isNotEmpty()) return@use null
+                val at=fields[1].toLongOrNull()?.takeIf { it>=0 } ?: return@use null
+                val bytes=fields[2].toLongOrNull()?.takeIf { it in 1L..StillShareCache.MAX_FILE_BYTES } ?: return@use null
+                val sha=fields[3].takeIf(HEX::matches) ?: return@use null
+                StillShareSeal(at,bytes,sha)
+            }
+        } catch (_: IOException) { null }
+    }
+}
+
 /** A retained reference to an immutable file. The discard callback never retains an Activity. */
 internal class PreparedStillShare(
     val file: File,
@@ -111,7 +212,12 @@ internal class PreparedStillShare(
     private val onDiscard: (File) -> Unit,
 ) {
     fun availableAt(now: Long): Boolean = StillShareCache.isFresh(preparedAt, now)
-    fun readyForChooser(now: Long): Boolean = availableAt(now) &&
-        StillShareCache.readableFile(file,now)?.let { it.bytes==expectedBytes && it.format==format }==true
+    fun readyForChooser(now: Long): Boolean {
+        if (!availableAt(now)) return false
+        val root=file.absoluteFile.parentFile?.parentFile ?: return false
+        val candidate=StillShareCache(root).metadata(file.name,now) ?: return false
+        return candidate.data.file==file.absoluteFile && candidate.data.bytes==expectedBytes &&
+            candidate.data.format==format && candidate.seal.writtenAt==preparedAt
+    }
     fun discard() = onDiscard(file)
 }

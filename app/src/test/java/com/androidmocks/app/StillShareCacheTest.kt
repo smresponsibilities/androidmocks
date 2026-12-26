@@ -40,6 +40,39 @@ class StillShareCacheTest {
         assertNull(store.lookup(jpeg.name,now))
     }
 
+    @Test fun equallySizedChangedStillMustNotBecomeAnEligibleShare() {
+        val store=StillShareCache(temp.root)
+        val still=store.stage(StillFormat.PNG,byteArrayOf(2,3,5,7),now)
+        assertNotNull(store.lookup(still.name,now))
+        still.writeBytes(byteArrayOf(9,3,5,7))
+        assertTrue(still.setLastModified(now))
+        assertNull("Format, size and TTL alone cannot prove which image would be shared",store.lookup(still.name,now))
+    }
+
+    @Test fun malformedMissingOrMisboundReceiptsCannotAuthorizeAnyPayload() {
+        val store=StillShareCache(temp.root)
+        val first=store.stage(StillFormat.PNG,byteArrayOf(33,43,53,63),now)
+        val second=store.stage(StillFormat.PNG,byteArrayOf(44,54,64,74),now)
+        val seals=File(temp.root,StillShareCache.SEALS_DIR)
+        val receipt=File(seals,first.name+".seal")
+        val original=receipt.readBytes()
+        assertTrue(receipt.delete())
+        assertNull(store.metadata(first.name,now))
+        assertNull(store.lookup(first.name,now))
+        receipt.writeBytes(ByteArray(129) { 'a'.code.toByte() })
+        assertNull(store.metadata(first.name,now))
+        receipt.writeBytes(File(seals,second.name+".seal").readBytes())
+        assertNull("Another same-sized receipt cannot prove this image",store.lookup(first.name,now))
+        receipt.writeBytes(original)
+        assertNotNull(store.lookup(first.name,now))
+        assertNotNull(store.lookup(second.name,now))
+        store.discard(first)
+        assertFalse(receipt.exists())
+        assertTrue(second.exists())
+        store.prune(now+StillShareCache.TTL_MS)
+        assertTrue(seals.listFiles()!!.isEmpty())
+    }
+
     @Test fun nonRegularOrEmptyFilesDoNotLookShareable() {
         val store=StillShareCache(temp.root)
         val file=store.stage(StillFormat.PNG,byteArrayOf(1,2,3),now)

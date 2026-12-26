@@ -64,6 +64,20 @@ class StillShareProviderTest {
                 assertThrows(SecurityException::class.java) { resolver.openFileDescriptor(uri,"rw")?.close() }
                 assertThrows(SecurityException::class.java) { resolver.delete(uri,null,null) }
                 assertArrayEquals(bytes,requireNotNull(resolver.openInputStream(uri)).use { it.readBytes() })
+                val modified=prepared.file.lastModified()
+                val changed=bytes.copyOf().apply { this[lastIndex]=(this[lastIndex].toInt() xor 2).toByte() }
+                prepared.file.writeBytes(changed)
+                assertTrue(prepared.file.setLastModified(modified))
+                assertThrows(java.io.FileNotFoundException::class.java) { resolver.openInputStream(uri)?.close() }
+                prepared.file.writeBytes(bytes)
+                assertTrue(prepared.file.setLastModified(modified))
+                // After checking the duplicate, the returned descriptor still starts at byte zero.
+                assertArrayEquals(bytes,requireNotNull(resolver.openInputStream(uri)).use { it.readBytes() })
+                val receipt=File(context.cacheDir,StillShareCache.SEALS_DIR+"/"+prepared.file.name+".seal")
+                assertTrue(receipt.isFile)
+                assertThrows(IllegalArgumentException::class.java) {
+                    FileProvider.getUriForFile(context,authority,receipt)
+                }
                 assertTrue(prepared.file.setLastModified(System.currentTimeMillis()-StillShareCache.TTL_MS-1_000))
                 assertThrows(java.io.FileNotFoundException::class.java) { resolver.openInputStream(uri)?.close() }
                 requireNotNull(resolver.query(uri,null,null,null,null)).use { assertFalse(it.moveToFirst()) }

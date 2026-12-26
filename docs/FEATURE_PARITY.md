@@ -34,6 +34,10 @@ the exact native playhead and to a different initial pose. Production likewise
 requires a visible row with exact byte readback, even on an acknowledged
 MediaStore update. Only the attempt's still-pending row can be rolled back. It times the visible
 controls and durable save separately from renderer reference captures.
+A further **Share image** action rechecks the reviewed Gallery item without
+rendering or saving it again. It stages a private read-only copy of those exact
+bytes. Leaving Studio or dismissing the review revokes a pending handoff.
+The test intercepts the Android chooser request before a recipient can open.
 A different, test-only Gallery route measures camera-motion MP4 encoding and
 verified visibility. Public MP4 remains off. Neither guest measurement is a
 physical-device or timed PoseKit comparison.

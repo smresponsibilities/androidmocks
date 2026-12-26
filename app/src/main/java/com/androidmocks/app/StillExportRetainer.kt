@@ -55,6 +55,9 @@ internal class StillExportRetainer {
                 (message==R.string.still_saved || message==R.string.still_gallery_publish_unconfirmed)
         }
 
+    fun galleryShareFor(id:String?):GalleryStillIdentity? =
+        galleryWrite?.image.takeIf { id!=null && galleryProject==id && message==R.string.still_saved }
+
     @RequiresApi(Build.VERSION_CODES.Q)
     fun checkGallery(resolver:ContentResolver,id:String) {
         val identity=galleryCheckFor(id) ?: return

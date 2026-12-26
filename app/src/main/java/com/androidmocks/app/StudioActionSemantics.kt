@@ -18,6 +18,7 @@ internal object StudioActionId {
     const val EXPORT="studio_action_export"
     const val SAVE_GALLERY="studio_action_save_gallery"
     const val REVIEW_GALLERY="studio_action_review_gallery"
+    const val SHARE_REVIEW="studio_action_share_gallery_review"
     const val CLOSE_REVIEW="studio_action_close_gallery_review"
     const val DISPLAYED_PLAYHEAD="studio_state_playhead"
     const val EXPORT_PLAYHEAD="studio_state_export_playhead"

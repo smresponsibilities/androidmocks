@@ -154,6 +154,8 @@
     <string name="still_gallery_review_loading">Reading and checking the saved image…</string>
     <string name="still_gallery_review_closing">The previous Gallery read is still closing. Try again in a moment.</string>
     <string name="still_gallery_review_unavailable">Could not verify the saved image. It may have been moved, changed, or deleted. Nothing was changed by this review.</string>
+    <string name="still_gallery_share">Share image</string>
+    <string name="still_gallery_share_checking">Checking the exact saved image before sharing…</string>
     <string name="still_gallery_review_close">Close image review</string>
     <string name="still_saved_unverified">Image written. This provider did not let AndroidMocks verify it. Open the file before sharing.</string>
     <string name="still_destination_error">Could not write a complete image. Try another destination.</string>

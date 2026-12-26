@@ -136,21 +136,32 @@ internal object StillPng {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    fun previewPublishedGallery(resolver:ContentResolver,still:GalleryStillIdentity):GalleryStillPreview? {
+    fun readPublishedGallery(resolver:ContentResolver,still:GalleryStillIdentity):ByteArray? {
         if(!canConfirmGalleryVisibility(resolver,still.uri)) return null
         val bytes=still.proof.readExact { openReadback(resolver,still.uri) } ?: return null
-        if(!canConfirmGalleryVisibility(resolver,still.uri)) return null
+        if(!runCatching { canConfirmGalleryVisibility(resolver,still.uri) }.getOrDefault(false)) {
+            bytes.fill(0)
+            return null
+        }
+        return bytes
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun previewPublishedGallery(resolver:ContentResolver,still:GalleryStillIdentity):GalleryStillPreview? {
+        val bytes=readPublishedGallery(resolver,still) ?: return null
         // Metadata and preview pixels come from the very same verified snapshot.
-        val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
-        BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
-        if(options.outMimeType!=still.format.mimeType || options.outWidth !in 1..2048 || options.outHeight !in 1..2048) return null
-        val size=StillSize(options.outWidth,options.outHeight)
-        val sample=if(maxOf(size.width,size.height)>1024) 2 else 1
-        val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply {
-            inSampleSize=sample
-            inPreferredConfig=Bitmap.Config.ARGB_8888
-        }) ?: return null
-        return GalleryStillPreview(size,bitmap)
+        return try {
+            val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+            BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+            if(options.outMimeType!=still.format.mimeType || options.outWidth !in 1..2048 ||
+                options.outHeight !in 1..2048) return null
+            val size=StillSize(options.outWidth,options.outHeight)
+            val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply {
+                inSampleSize=if(maxOf(size.width,size.height)>1024) 2 else 1
+                inPreferredConfig=Bitmap.Config.ARGB_8888
+            }) ?: return null
+            GalleryStillPreview(size,bitmap)
+        } finally { bytes.fill(0) }
     }
 
     /** Never treat an unreadable exact item as absent or visible. */

@@ -3,6 +3,7 @@ package com.androidmocks.app
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Application
+import android.app.Instrumentation
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
@@ -272,6 +273,7 @@ class RecordingSystemPickerTest {
             VerifiedStudioTouch(ui,context).awaitVisibleLabel(StudioActionId.REVIEW_IMAGE,description)
             VerifiedStudioTouch(ui,context).awaitVisibleLabel(StudioActionId.REVIEW_DIMENSIONS,exactDimensions)
             steps["reviewToVerifiedPreviewMs"]=SystemClock.elapsedRealtime()-reviewAt
+            steps["shareToChooserRequestMs"]=shareReviewedGalleryStill(item,pngEvidence.readBytes())
             tapCompactControl(R.string.still_gallery_review_close,StudioActionId.CLOSE_REVIEW)
             assertEquals(setOf(item),ownedGalleryPngs()-before)
             assertArrayEquals(pngEvidence.readBytes(),checkNotNull(context.contentResolver.openInputStream(item)).use { it.readBytes() })
@@ -287,7 +289,58 @@ class RecordingSystemPickerTest {
             "originalSceneUnchanged=true\nsyntheticImageRemoved=true\nexactGalleryReviewUserActions=1\n" +
             "compactInput=foreground-tagged-touch\ncompactMinimumTargetDp=48\n" +
             "compactUiState=foreground-tagged-fresh\n" +
+            "exactGalleryShareUserActions=1\nexactGalleryShare=read-only-private-copy\n" +
+            "galleryShareRecipientStarted=false\n" +
             steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun shareReviewedGalleryStill(galleryItem:Uri,bytes:ByteArray):Long {
+        val invoked=CountDownLatch(1)
+        val outgoing=AtomicReference<Intent>()
+        val monitor=object:Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent:Intent):Instrumentation.ActivityResult? {
+                if(intent.action!=Intent.ACTION_CHOOSER) return null
+                outgoing.set(Intent(intent))
+                invoked.countDown()
+                // Exercise Studio's actual startActivity call. Do not open a
+                // target app, grant anyone access or send this fixture.
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED,null)
+            }
+        }
+        var staged:File?=null
+        instrument.addMonitor(monitor)
+        try {
+            val tapped=tapCompactControl(R.string.still_gallery_share,StudioActionId.SHARE_REVIEW)
+            assertTrue("One real Share touch must request the Android chooser",invoked.await(10,TimeUnit.SECONDS))
+            val elapsed=SystemClock.elapsedRealtime()-tapped
+            instrument.waitForIdleSync()
+            assertEquals(1,monitor.hits)
+            val chooser=checkNotNull(outgoing.get())
+            val send=checkNotNull(chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
+            assertEquals(Intent.ACTION_SEND,send.action)
+            assertEquals("image/png",send.type)
+            val uri=checkNotNull(send.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            assertNotEquals(galleryItem,uri)
+            assertEquals("content",uri.scheme)
+            assertEquals("${context.packageName}.still-shares",uri.authority)
+            val filename=checkNotNull(uri.lastPathSegment)
+            assertTrue(StillShareCache.isSharedFile(filename))
+            staged=File(context.cacheDir,"${StillShareCache.READY_DIR}/$filename")
+            for(intent in listOf(chooser,send)) {
+                assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,intent.flags)
+                assertEquals(1,intent.clipData?.itemCount)
+                assertEquals(uri,intent.clipData?.getItemAt(0)?.uri)
+            }
+            val resolver=context.contentResolver
+            assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() })
+            assertThrows(SecurityException::class.java) { resolver.openFileDescriptor(uri,"rw")?.close() }
+            assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(galleryItem)).use { it.readBytes() })
+            return elapsed
+        } finally {
+            instrument.removeMonitor(monitor)
+            staged?.let { StillShareCache(context.cacheDir).discard(it) }
+        }
     }
 
     @androidx.annotation.RequiresApi(29)

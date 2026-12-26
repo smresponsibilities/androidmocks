@@ -102,9 +102,11 @@ class CompactStillJourneyTest(unittest.TestCase):
     GOOD = (
         "motionExportUserActions=5\ncompactNoScroll=true\nexactVisiblePlayheadPng=true\n"
         "originalSceneUnchanged=true\nsyntheticImageRemoved=true\nexactGalleryReviewUserActions=1\n"
+        "exactGalleryShareUserActions=1\nexactGalleryShare=read-only-private-copy\n"
+        "galleryShareRecipientStarted=false\n"
         "compactInput=foreground-tagged-touch\ncompactMinimumTargetDp=48\ncompactUiState=foreground-tagged-fresh\n"
         "motionTabToOrbitMs=299\nendToPlayheadMs=51\nexportToGalleryActionMs=311\nsaveToConfirmedGalleryMs=767\n"
-        "reviewToVerifiedPreviewMs=93\n"
+        "reviewToVerifiedPreviewMs=93\nshareToChooserRequestMs=82\n"
     )
 
     def test_reports_real_action_count_and_monotonic_times(self):
@@ -118,6 +120,9 @@ class CompactStillJourneyTest(unittest.TestCase):
         self.assertEqual(48, result["minimumTargetDp"])
         self.assertEqual("foreground-tagged-fresh", result["visibleUiState"])
         self.assertEqual(93, result["observedMs"]["reviewToVerifiedPreviewMs"])
+        self.assertEqual(1, result["galleryShareActions"])
+        self.assertFalse(result["shareRecipientStarted"])
+        self.assertEqual(82, result["observedMs"]["shareToChooserRequestMs"])
 
     def test_needs_a_visible_exact_png_unchanged_project_and_cleanup(self):
         for variant in (
@@ -126,6 +131,10 @@ class CompactStillJourneyTest(unittest.TestCase):
             self.GOOD.replace("originalSceneUnchanged=true\n", ""),
             self.GOOD.replace("syntheticImageRemoved=true\n", ""),
             self.GOOD.replace("exactGalleryReviewUserActions=1\n", ""),
+            self.GOOD.replace("exactGalleryShareUserActions=1", "exactGalleryShareUserActions=2"),
+            self.GOOD.replace("exactGalleryShare=read-only-private-copy", "exactGalleryShare=raw-gallery-uri"),
+            self.GOOD.replace("galleryShareRecipientStarted=false", "galleryShareRecipientStarted=true"),
+            self.GOOD.replace("shareToChooserRequestMs=82\n", ""),
             self.GOOD.replace("foreground-tagged-touch", "unverified-coordinates"),
             self.GOOD.replace("compactMinimumTargetDp=48", "compactMinimumTargetDp=47"),
             self.GOOD.replace("foreground-tagged-fresh", "cached-or-internal"),

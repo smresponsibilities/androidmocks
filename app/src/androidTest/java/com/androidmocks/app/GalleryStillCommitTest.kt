@@ -267,6 +267,59 @@ class GalleryStillCommitTest {
         }
     }
 
+    @Test fun reviewedGalleryImageCannotShareAfterPauseOrIfItsBytesChange() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val resolver=context.contentResolver
+        val bytes=png(0xff589c39.toInt())
+        val changed=png(0xff307084.toInt())
+        val published=checkNotNull(StillPng.writeGallery(context,
+            "androidmocks-share-proof-"+UUID.randomUUID()+".png",bytes).image)
+        val installed=Any()
+        val laterActivity=Any()
+        val shares=(context.applicationContext as StudioApplication).stillShares
+        lateinit var review:GalleryStillReview
+        instrumentation.runOnMainSync { review=GalleryStillReview() }
+        fun await(expected:()->Boolean) {
+            val deadline=SystemClock.elapsedRealtime()+8_000
+            do {
+                var matched=false
+                instrumentation.runOnMainSync { matched=expected() }
+                if(matched) return
+                SystemClock.sleep(20)
+            } while(SystemClock.elapsedRealtime()<deadline)
+            error("Gallery share did not reach its exact expected state")
+        }
+        try {
+            instrumentation.runOnMainSync { review.open(resolver,published) {} }
+            await { review.canShare }
+            instrumentation.runOnMainSync {
+                review.requestShare(resolver,shares,installed,published)
+                assertTrue(review.state is GalleryStillReview.State.PreparingShare)
+                review.revokeShare(installed)
+                assertFalse("A revoked in-flight read can't be replaced until it drains",review.canShare)
+                assertNull(review.takeShare(laterActivity,published))
+            }
+            await { review.canShare }
+            instrumentation.runOnMainSync {
+                assertNull(review.takeShare(installed,published))
+                assertNull(review.takeShare(laterActivity,published))
+            }
+            checkNotNull(resolver.openOutputStream(published.uri,"wt")).use { it.write(changed) }
+            instrumentation.runOnMainSync { review.requestShare(resolver,shares,laterActivity,published) }
+            await { review.state===GalleryStillReview.State.Unavailable }
+            instrumentation.runOnMainSync {
+                assertNull(review.takeShare(laterActivity,published))
+                assertFalse(review.canShare)
+            }
+            assertTrue(StillPng.canConfirmGalleryVisibility(resolver,published.uri))
+            assertArrayEquals(changed,checkNotNull(resolver.openInputStream(published.uri)).use { it.readBytes() })
+        } finally {
+            instrumentation.runOnMainSync { review.dispose() }
+            assertEquals(1,resolver.delete(published.uri,null,null))
+        }
+    }
+
     @Test fun rollbackRemovesOnlyItsStillPendingRow() {
         val resolver=InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
         val pending=insertPending()

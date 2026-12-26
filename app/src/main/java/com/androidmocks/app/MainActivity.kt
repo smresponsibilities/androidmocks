@@ -596,6 +596,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private var exportHolder = StillExportRetainer()
+    // Identity of this Activity only, never a retained Context or chooser authorization.
+    private val galleryShareOwner=Any()
+    private var galleryShareTopResumed=false
     private val exportHandler = Handler(Looper.getMainLooper())
     private var resumed = false
     private val exportBusy: Boolean get() { exportHolder.revision; return exportHolder.session.stage != StillExportSession.Stage.IDLE }
@@ -772,6 +775,29 @@ class MainActivity : ComponentActivity() {
         exportHolder.checkGallery(applicationContext.contentResolver,id)
     }
 
+    private fun requestGalleryShare() {
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q || !resumed || !galleryShareTopResumed || isFinishing || isDestroyed ||
+            projectLoading || exportBusy) return
+        val exact=exportHolder.galleryShareFor(document?.projectId) ?: return
+        val app=applicationContext as StudioApplication
+        exportHolder.galleryReview.requestShare(app.contentResolver,app.stillShares,galleryShareOwner,exact)
+    }
+
+    private fun dispatchGalleryShare() {
+        val review=exportHolder.galleryReview
+        val exact=exportHolder.galleryShareFor(document?.projectId)
+        if(!resumed || !galleryShareTopResumed || isFinishing || isDestroyed || projectLoading || exportBusy || exact==null) {
+            review.revokeShare(galleryShareOwner)
+            return
+        }
+        val file=review.takeShare(galleryShareOwner,exact) ?: return
+        try { startActivity(StillShares.chooser(applicationContext,file)) }
+        catch (_:RuntimeException) {
+            file.discard()
+            review.shareLaunchFailed(exact)
+        }
+    }
+
     private fun stillExportBlock(): StillExportBlock? = StillExportPreflight.block(
         projectReady=document!=null && !projectLoading,missingMedia=missingMedia,
         mediaActive=photoPickerWaiting || importing || originalPhotoRequest!=null || recordingPickerWaiting || recording.ui!=null,
@@ -912,8 +938,13 @@ class MainActivity : ComponentActivity() {
             }
             RecordingFrameDialog(recording)
             val review=exportHolder.galleryReview
+            LaunchedEffect(review.state) {
+                if(review.state is GalleryStillReview.State.ShareReady) dispatchGalleryShare()
+            }
             if(hasOpenProject && !projectLoading && exportHolder.galleryCheckFor(document?.projectId)!=null)
-                review.state?.let { GalleryStillReviewDialog(it,exportMessage==R.string.still_gallery_publish_unconfirmed,review::dismiss) }
+                review.state?.let { GalleryStillReviewDialog(it,exportMessage==R.string.still_gallery_publish_unconfirmed,
+                    review.canShare && exportHolder.galleryShareFor(document?.projectId)!=null,
+                    review::dismiss,::requestGalleryShare) }
             if (!hasOpenProject) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
@@ -1298,7 +1329,23 @@ class MainActivity : ComponentActivity() {
         projectStore.rememberMotionReview(session,source,captureMotionReview(source))
     }
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
-    override fun onPause() { resumed=false; pauseMotion(); super.onPause() }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    override fun onTopResumedActivityChanged(isTopResumedActivity:Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        // Both panes may stay resumed in Android split-screen. Losing the
+        // top Activity still revokes a pending launch from the old pane.
+        galleryShareTopResumed=isTopResumedActivity
+        if(!isTopResumedActivity) exportHolder.galleryReview.revokeShare(galleryShareOwner)
+    }
+
+    override fun onPause() {
+        resumed=false
+        galleryShareTopResumed=false
+        exportHolder.galleryReview.revokeShare(galleryShareOwner)
+        pauseMotion()
+        super.onPause()
+    }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
     override fun onStop() {
         motionExportAuthority.invalidate(); recording.stopLoop(); pauseMotion(); touch.cancel(); saveEditor(immediate=true)
@@ -1334,6 +1381,7 @@ class MainActivity : ComponentActivity() {
         // Native readback belongs to the old viewport; encoded data and publication do not.
         exportHolder.viewportDestroyed()
         // Do not remove holder-owned completion callbacks; they target only the retained state.
+        exportHolder.galleryReview.revokeShare(galleryShareOwner)
         if(!isChangingConfigurations) exportHolder.dispose()
         studioViewport?.dispose(); studioViewport = null
         super.onDestroy()

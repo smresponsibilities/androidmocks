@@ -46,6 +46,7 @@ SUITES = {
             "acknowledgedVisibleRowWithChangedBytesIsNotReportedSavedOrDeleted",
             "pendingGalleryCancellationRollsBackItsRowAndAFreshRetryCommitsExactBytes",
             "uncertainGallerySaveRechecksOnlyItsExactVisibleImageWithoutWritingAgain",
+            "reviewedGalleryImageCannotShareAfterPauseOrIfItsBytesChange",
             "rollbackRemovesOnlyItsStillPendingRow",
         ),
         "ScreenshotRegistryContractTest": (
@@ -159,13 +160,16 @@ def verify_compact_still_journey(receipt: str) -> dict:
         "originalSceneUnchanged=true",
         "syntheticImageRemoved=true",
         "exactGalleryReviewUserActions=1",
+        "exactGalleryShareUserActions=1",
+        "exactGalleryShare=read-only-private-copy",
+        "galleryShareRecipientStarted=false",
         "compactInput=foreground-tagged-touch",
         "compactMinimumTargetDp=48",
         "compactUiState=foreground-tagged-fresh",
     ], ("motionTabToOrbitMs", "endToPlayheadMs", "exportToGalleryActionMs", "saveToConfirmedGalleryMs",
-        "reviewToVerifiedPreviewMs"))
+        "reviewToVerifiedPreviewMs", "shareToChooserRequestMs"))
     return {"guestActions": 5, "scrolled": False, "matchesSelectedPlayhead": True,
-            "galleryReviewActions": 1, "input": "foreground-tagged-touch", "minimumTargetDp": 48,
+            "galleryReviewActions": 1, "galleryShareActions": 1, "shareRecipientStarted": False, "input": "foreground-tagged-touch", "minimumTargetDp": 48,
             "visibleUiState": "foreground-tagged-fresh", "observedMs": durations}
 
 

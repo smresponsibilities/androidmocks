@@ -331,10 +331,13 @@ internal fun RecordingFrameDialog(controller: RecordingFrameController) {
             }),
                 color=if(state.unavailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         } },
-        confirmButton={ TextButton(onClick=controller::useFrame,
-            enabled=state.preview!=null && !state.loading && !state.unavailable && !state.preparingLoop && playing==null) {
-                Text(stringResource(R.string.recording_use_frame))
-        } },
+        confirmButton={
+            if(state.preview!=null && !state.unavailable && playing==null) {
+                TextButton(onClick=controller::useFrame,enabled=!state.loading && !state.preparingLoop) {
+                    Text(stringResource(R.string.recording_use_frame))
+                }
+            }
+        },
         dismissButton={ TextButton(onClick=controller::dismiss,enabled=!state.saving) {
             Text(stringResource(android.R.string.cancel))
         } },

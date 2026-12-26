@@ -160,6 +160,8 @@
     <string name="still_go_to_device">Go to Device</string>
     <string name="still_error">Could not export image. Try again when the preview is ready.</string>
     <string name="recording_title">Frame from recording</string>
+    <string name="recording_picker_reselect">Recording selection expired. Choose the recording again.</string>
+    <string name="recording_picker_unavailable">Could not open the video picker. Try again.</string>
     <string name="recording_preview">Selected recording frame preview</string>
     <string name="recording_time">%1$.3f s · Sample %2$d of %3$d</string>
     <string name="recording_use_frame">Use preview as screen image</string>

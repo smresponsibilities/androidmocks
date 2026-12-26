@@ -118,25 +118,87 @@ class MainActivity : ComponentActivity() {
     private var stillExport by mutableStateOf(StillExportRecipe())
     private var stillSurface by mutableStateOf<StudioSurfaceSize?>(null)
     private var stillScreenPreparation by mutableStateOf(StillScreenPreparation.READY)
-    private var recordingTarget: String? = null
+    private var recordingRoute=RecordingPickerRoute<Uri>()
+    private var recordingPickerWaiting by mutableStateOf(false)
+    private var freshRecordingRequest=false
+    private var recordingNotice by mutableStateOf<Int?>(null)
+    private val recordingPickers=mutableMapOf<String,ActivityResultLauncher<PickVisualMediaRequest>>()
+    private val retiredRecordingPickers=linkedSetOf<String>()
+    private val recordingPickerHandler=Handler(Looper.getMainLooper())
     private val recording by lazy {
         RecordingFrameController(applicationContext,projectStore) { id,photo ->
             if (isDestroyed || document?.projectId != id || projectLoading) projectStore.release(photo)
             else acceptImported(photo)
         }
     }
-    private val recordingPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val target = recordingTarget
-        recordingTarget = null
-        if (uri != null && target != null && document?.projectId == target && !projectLoading &&
-            !exportingOrImporting()) recording.open(target,uri)
+    // Keep the old contract slot, but legacy results never authorize another import.
+    @Suppress("unused")
+    private val retiredVideoSlot=registerForActivityResult(ActivityResultContracts.PickVisualMedia(),::discardRecordingResult)
+
+    private fun discardRecordingResult(uri:Uri?) {
+        if(uri!=null && !isDestroyed && !freshRecordingRequest && !recordingRoute.unresolved && recording.ui==null)
+            recordingNotice=R.string.recording_picker_reselect
     }
-    private fun pickRecording() {
-        if (projectLoading || exportingOrImporting() || recordingTarget != null) return
-        recordingTarget = document?.projectId ?: return
+
+    private fun forgetRecordingPicker(key:String) {
+        retiredRecordingPickers.remove(key)
+        // A pending restored result can be delivered synchronously in register().
+        recordingPickerHandler.post { recordingPickers.remove(key)?.unregister() }
+    }
+
+    private fun registerRecordingPicker(attempt:RecordingPickerRoute.Attempt):ActivityResultLauncher<PickVisualMediaRequest> {
+        val launcher=activityResultRegistry.register(attempt.key,ActivityResultContracts.PickVisualMedia()) { uri ->
+            forgetRecordingPicker(attempt.key)
+            val accepted=uri?.takeIf { it.scheme=="content" && !it.authority.isNullOrBlank() }
+            if(recordingRoute.result(attempt,accepted) && !isDestroyed) {
+                if(uri!=null && accepted==null) recordingNotice=R.string.recording_picker_reselect
+                deliverRecording()
+            }
+        }
+        recordingPickers[attempt.key]=launcher
+        return launcher
+    }
+
+    private fun restoreRecordingPickers(prior:List<String>?) {
+        val waiting=recordingRoute.waiting
+        for(key in RecordingPickerRoute.restorableKeys(prior,null)) {
+            if(key==waiting?.key) continue
+            retiredRecordingPickers.add(key)
+            recordingPickers[key]=activityResultRegistry.register(key,ActivityResultContracts.PickVisualMedia()) { uri ->
+                forgetRecordingPicker(key)
+                discardRecordingResult(uri)
+            }
+        }
+        waiting?.let(::registerRecordingPicker)
+    }
+
+    private fun deliverRecording() {
+        if(isDestroyed || isFinishing) { recordingRoute.clear(); recordingPickerWaiting=false; return }
+        val busy=exportBusy || photoPickerWaiting || importing || originalPhotoRequest!=null || recording.ui!=null
+        when(val outcome=recordingRoute.resolve(document,projectLoading,busy)) {
+            is RecordingPickerRoute.Delivery.Open -> recording.open(outcome.project,outcome.item)
+            RecordingPickerRoute.Delivery.RetiredProject,RecordingPickerRoute.Delivery.Busy ->
+                recordingNotice=R.string.recording_picker_reselect
+            null -> Unit
+        }
+        recordingPickerWaiting=recordingRoute.unresolved
+    }
+
+    internal fun pickRecording() {
+        if (projectLoading || exportingOrImporting()) return
+        val attempt=recordingRoute.begin(document) ?: return
+        freshRecordingRequest=true
+        recordingPickerWaiting=true
+        recordingNotice=null
         pauseMotion()
-        try { recordingPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
-        catch (_: RuntimeException) { recordingTarget = null; photoError = true }
+        try {
+            registerRecordingPicker(attempt).launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        } catch (_:RuntimeException) {
+            forgetRecordingPicker(attempt.key)
+            recordingRoute.result(attempt,null)
+            recordingPickerWaiting=false
+            recordingNotice=R.string.recording_picker_unavailable
+        }
     }
     // Retain the prior registry slot so restored video, document and relink results
     // keep their original contracts. Legacy screenshot results cannot authorize import.
@@ -165,7 +227,7 @@ class MainActivity : ComponentActivity() {
     private fun onScreenshotPicked(attempt: ScreenshotPickerSession.Attempt,uri: Uri?) {
         forgetPhotoPicker(attempt.key)
         val blocked=isDestroyed || projectLoading || exportBusy || importing || originalPhotoRequest!=null ||
-            recordingTarget!=null || recording.ui!=null
+            recordingPickerWaiting || recording.ui!=null
         val scheme=uri?.let { it.scheme ?: "" }
         val outcome=photoPickTransaction.accept(attempt,projectEditorSession,document,scheme,blocked)
         if (outcome==ScreenshotPickerSession.Outcome.UNKNOWN || isDestroyed) return
@@ -292,6 +354,7 @@ class MainActivity : ComponentActivity() {
                         projectIds = projectIds.filterNot { it == request.id }
                     }
                     if (prior != null && !projectsOpen) projectActionFailed = true
+                    deliverRecording()
                     return@runOnUiThread
                 }
                 projectsOpen = false
@@ -323,6 +386,7 @@ class MainActivity : ComponentActivity() {
                 status = R.string.fixture_waiting
                 pendingPreview = result.bitmap
                 projectLoading = false
+                deliverRecording()
             }
         }
     }
@@ -352,7 +416,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    private fun exportingOrImporting() = exportBusy || photoPickerWaiting || importing || originalPhotoRequest!=null || recording.ui!=null
+    private fun exportingOrImporting() = exportBusy || photoPickerWaiting || importing || originalPhotoRequest!=null ||
+        recordingPickerWaiting || recording.ui!=null
     private fun deleteProject(id: String) {
         if (id == document?.projectId || exportingOrImporting() || projectLoading || projectsLoading) return
         projectDelete = null
@@ -511,7 +576,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pickOriginalPhoto() {
-        if (!missingMedia || projectLoading || exportingOrImporting() || recordingTarget!=null) return
+        if (!missingMedia || projectLoading || exportingOrImporting()) return
         val current=document ?: return
         val media=current.screenMedia ?: return
         originalPhotoRequest=OriginalPhotoRequest(current.projectId,media)
@@ -660,7 +725,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun stillExportBlock(): StillExportBlock? = StillExportPreflight.block(
         projectReady=document!=null && !projectLoading,missingMedia=missingMedia,
-        mediaActive=photoPickerWaiting || importing || originalPhotoRequest!=null || recording.ui!=null,
+        mediaActive=photoPickerWaiting || importing || originalPhotoRequest!=null || recordingPickerWaiting || recording.ui!=null,
         cameraActive=editor.activeGestureId!=null,busy=exportBusy,previewReady=status==R.string.fixture_ready,
         previewFailed=status==R.string.fixture_error,surface=stillSurface,screen=stillScreenPreparation)
 
@@ -712,7 +777,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pickPhoto() {
-        if (projectLoading || exportingOrImporting() || recordingTarget!=null) return
+        if (projectLoading || exportingOrImporting()) return
         val attempt=photoPickTransaction.begin(projectEditorSession,document) ?: return
         originalRestoreMessage=null
         photoPickerRetry=false
@@ -739,7 +804,7 @@ class MainActivity : ComponentActivity() {
         saveEditor()
     }
     private fun clearPhoto() {
-        if (photoPickerWaiting || importing || originalPhotoRequest!=null || restoringOriginal) return
+        if (exportingOrImporting() || restoringOriginal) return
         val current=document ?: return
         val next=editOpenProject(current) { it.edit(screenMedia=null) } ?: return
         originalRestoreMessage=null
@@ -769,8 +834,17 @@ class MainActivity : ComponentActivity() {
         val explicit = if(debug) intent.getStringExtra("studio_test_project") else null
         testProject = explicit != null
         @Suppress("DEPRECATION")
-        val retained = lastCustomNonConfigurationInstance as? StillExportRetainer
-        if(retained!=null) { exportHolder.dispose(); exportHolder=retained }
+        val retained = lastCustomNonConfigurationInstance as? RetainedStudioTasks
+        if(retained!=null) {
+            exportHolder.dispose()
+            exportHolder=retained.stills
+            recordingRoute=retained.recordingPicker
+            recordingPickerWaiting=recordingRoute.unresolved
+            freshRecordingRequest=retained.freshRecordingRequest
+        }
+        if(savedInstanceState?.getBoolean("studio.interruptedRecordingReview")==true && !recordingPickerWaiting)
+            recordingNotice=R.string.recording_picker_reselect
+        restoreRecordingPickers(savedInstanceState?.getStringArrayList("studio.retiredRecordingKeys"))
         restoreDocumentPickers(savedInstanceState?.getStringArrayList("studio.retiredStillFilesKeys"))
         // The persisted selection is authoritative for real projects, including a rotation during a switch.
         val restored = if(testProject) savedInstanceState?.getString("studio.projectId") ?: explicit else null
@@ -800,7 +874,7 @@ class MainActivity : ComponentActivity() {
             } else key(projectId) { StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,photoPickerWaiting,photoPickerRetry,screenFit,
                     ::pickPhoto,::pickRecording,::clearPhoto,::changeFit,::cancelActivePhotoRead,photoImportCancelled,::pickOriginalPhoto,
-                    originalPhotoRequest!=null || restoringOriginal,originalRestoreMessage),
+                    originalPhotoRequest!=null || restoringOriginal,originalRestoreMessage,recordingPickerWaiting,recordingNotice),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,
                     ::selectGlare,canEditScenePreset(),::selectLookPreset),
@@ -1139,10 +1213,15 @@ class MainActivity : ComponentActivity() {
             ArrayList(ScreenshotPickerSession.restorableKeys(retiredPhotoPickers.toList(),photoPickTransaction.waitingKey)))
         outState.putStringArrayList("studio.retiredStillFilesKeys",ArrayList(
             StillFilesRequest.restorableKeys(retiredDocumentPickers.toList(),exportHolder.session.filesRequest?.key)))
+        outState.putStringArrayList("studio.retiredRecordingKeys",ArrayList(
+            RecordingPickerRoute.restorableKeys(retiredRecordingPickers.toList(),recordingRoute.waiting?.key)))
+        outState.putBoolean("studio.interruptedRecordingReview",recording.ui!=null)
         super.onSaveInstanceState(outState)
     }
+    private class RetainedStudioTasks(val stills:StillExportRetainer,val recordingPicker:RecordingPickerRoute<Uri>,
+        val freshRecordingRequest:Boolean)
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onRetainCustomNonConfigurationInstance(): Any = exportHolder
+    override fun onRetainCustomNonConfigurationInstance(): Any = RetainedStudioTasks(exportHolder,recordingRoute,freshRecordingRequest)
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
     override fun onPause() { resumed=false; pauseMotion(); super.onPause() }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
@@ -1162,6 +1241,10 @@ class MainActivity : ComponentActivity() {
         documentLaunchers.values.forEach { it.unregister() }
         documentLaunchers.clear()
         documentPickerHandler.removeCallbacksAndMessages(null)
+        recordingPickers.values.forEach { it.unregister() }
+        recordingPickers.clear()
+        recordingPickerHandler.removeCallbacksAndMessages(null)
+        if(!isChangingConfigurations) recordingRoute.clear()
         recording.dismiss()
         // Pending imports/restores still own results; let their stale callbacks dispose safely.
         photoWorker.shutdown()
@@ -1249,7 +1332,7 @@ private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseF
     val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val photoPickerWaiting:Boolean,val photoPickerRetry:Boolean,val fit:ScreenFit,
     val pickPhoto:()->Unit,val pickRecording:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit,
     val cancelPhotoRead:()->Unit,val photoImportCancelled:Boolean,
-    val pickOriginal:()->Unit,val originalBusy:Boolean,val originalMessage:Int?)
+    val pickOriginal:()->Unit,val originalBusy:Boolean,val originalMessage:Int?,val recordingPickerWaiting:Boolean,val recordingNotice:Int?)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
     val saveNamed:(String)->Unit,val recallNamed:(String)->Unit,val removeNamed:(String)->Unit)
@@ -1313,7 +1396,8 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                                 Button(onClick=device.pickPhoto,enabled=!device.importing && !device.photoPickerWaiting) {
                                     Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
                                 }
-                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=!device.originalBusy && !device.importing && !device.photoPickerWaiting) { Text(stringResource(R.string.photo_clear)) }
+                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=!device.originalBusy && !device.importing && !device.photoPickerWaiting &&
+                                    !device.recordingPickerWaiting && !output.exportBusy) { Text(stringResource(R.string.photo_clear)) }
                             }
                         }
                         if(largeText) photoActions()
@@ -1322,15 +1406,20 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         if(!largeText) photoActions()
                         if (project.missingMedia) {
                             OutlinedButton(onClick=device.pickOriginal,
-                                enabled=!device.importing && !device.photoPickerWaiting && !device.originalBusy && !output.exportBusy,
+                                enabled=!device.importing && !device.photoPickerWaiting && !device.recordingPickerWaiting && !device.originalBusy && !output.exportBusy,
                                 modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.photo_relink_action)) }
                             Text(stringResource(R.string.photo_relink_help),style=MaterialTheme.typography.bodySmall)
                         }
                         device.originalMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
-                        OutlinedButton(onClick=device.pickRecording,enabled=!device.importing && !device.photoPickerWaiting && !output.exportBusy,
+                        OutlinedButton(onClick=device.pickRecording,enabled=!device.importing && !device.photoPickerWaiting && !device.recordingPickerWaiting && !output.exportBusy,
                             modifier=Modifier.heightIn(min=48.dp)) {
                             Text(stringResource(R.string.recording_title))
                         }
+                        device.recordingNotice?.let { note ->
+                            Text(stringResource(note),style=MaterialTheme.typography.bodySmall,
+                                modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                        }
+
                         if (device.photoPickerWaiting) Text(stringResource(R.string.photo_picker_waiting))
                         if (device.photoPickerRetry) Text(stringResource(R.string.photo_picker_retry),
                             modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })

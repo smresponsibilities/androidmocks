@@ -82,6 +82,7 @@ grep -Fxq mediaStoreRoundTripExact=true "$out/studio-motion-native/receipt.txt" 
 grep -Fxq mediaStoreSyntheticRowRemoved=true "$out/studio-motion-native/receipt.txt" || failed=1
 python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion.mp4" \
   | tee "$out/studio-motion-native/decoded-report.json" || failed=1
+run_suite system-recording-picker || failed=1
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$2/live-logcat.txt" || failed=1

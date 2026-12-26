@@ -28,6 +28,13 @@ pool allows one retry while the old provider is blocked; only an already
 local, unlinked descriptor can enter the single decoder lane. Late results
 are discarded and cannot replace the new recording.
 
+An in-flight video selection can follow the same Studio project through
+Activity recreation, without saving the video's URI or grant. Android may
+return a pending picker result after a cold start; this is never authorized
+by the saved request key, and Studio asks you to select the recording again.
+Recreation after opening a review also asks you to reselect, rather than
+holding a decoder or bitmap across Activity destruction.
+
 The seek bar resolves a requested time against the last indexed presentation
 timestamp at or before it, and frame buttons step through that index rather than
 assuming constant FPS or decode order. The editing clock starts at zero even when

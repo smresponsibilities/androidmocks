@@ -61,6 +61,11 @@ SUITES = {
             "cancelAfterNativeOutputAndRetryTheExact720pMarkerSequence",
         ),
     },
+    "system-recording-picker": {
+        "RecordingSystemPickerTest": (
+            "heldVideoSelectionSurvivesRecreateAndOnlyReviewedFrameIsSaved",
+        ),
+    },
     "studio-motion-native": {
         "NativeMotionCandidateTest": (
             "studioMotionCancelsBeforePublicationAndRetriesExact720pWithItsScreen",

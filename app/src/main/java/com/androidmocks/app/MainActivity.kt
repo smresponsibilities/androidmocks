@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var photoGeneration = 0L
     private val projectStore by lazy { ProjectStore.get(applicationContext) }
     private var document: ProjectDocument? = null
+    private var projectEditorSession: ProjectEditorSession? = null
     private var projectId by mutableStateOf("default")
     private var testProject = false
     private var projectsOpen by mutableStateOf(false)
@@ -145,22 +146,27 @@ class MainActivity : ComponentActivity() {
     internal fun acceptImported(result: ProjectStore.ImportedPhoto) {
         val current = document
         if (current == null || isDestroyed) { projectStore.release(result); return }
+        val next = editOpenProject(current) { it.edit(screenMedia=result.media) }
+        if (next==null) { projectStore.release(result); return }
         val bitmap = result.takeBitmap()
         photoPalette = result.palette
-        val next = current.edit(screenMedia=result.media)
         document = next
         hasPhoto = true
         missingMedia = false
         photoError = false
         // Transfer the pin to the serialized save queue before transferring the bitmap.
-        enqueueProject(next,result,immediate=true)
+        if (next!=current) enqueueProject(next,result,immediate=true) else projectStore.release(result)
         viewport().showPhoto(bitmap,screenFit)
     }
 
-    private fun enqueueProject(value: ProjectDocument, pin: AutoCloseable? = null, immediate: Boolean = false) {
-        projectStore.enqueueSave(value,pin) { result ->
+    private fun editOpenProject(current: ProjectDocument,change:(ProjectDocument)->ProjectDocument): ProjectDocument? =
+        projectEditorSession?.edit(current,change).also { if(it==null) projectSaveFailed=true }
+
+    private fun enqueueProject(value: ProjectDocument,pin: AutoCloseable? = null,immediate: Boolean = false) {
+        val session=checkNotNull(projectEditorSession)
+        projectStore.enqueueSave(session,value,pin) { result ->
             runOnUiThread {
-                if (!isDestroyed && document?.revision == value.revision && document?.projectId == value.projectId) {
+                if (!isDestroyed && projectEditorSession===session && document?.revision==value.revision && document?.projectId==value.projectId) {
                     projectSaveFailed = result.isFailure
                     if (result.isSuccess) projectRecovered = false
                 }
@@ -172,10 +178,10 @@ class MainActivity : ComponentActivity() {
     private fun saveEditor(immediate: Boolean = false) {
         val current = document ?: return
         if (editor.activeGestureId != null || projectLoading) return
-        val next = current.edit(scene=editor.scene,screenFit=screenFit.name,
-            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0),stillExport=stillExport)
+        val next = editOpenProject(current) { base -> base.edit(scene=editor.scene,screenFit=screenFit.name,
+            motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0),stillExport=stillExport) } ?: return
         if (next != current) { document = next; enqueueProject(next,immediate=immediate) }
-        else if (immediate) enqueueProject(current,immediate=true)
+        else if (immediate && projectEditorSession?.hasNewEdit(current)==true) enqueueProject(current,immediate=true)
     }
 
     internal fun changeStillExport(value: StillExportRecipe) {
@@ -227,6 +233,7 @@ class MainActivity : ComponentActivity() {
                 stillScreenPreparation=StillScreenPreparation.READY
                 pendingPreview?.recycle(); pendingPreview = null
                 projectId = value.projectId
+                projectEditorSession = result.editorSession
                 document = value
                 editor = EditorState.create(value.scene)
                 motionIndex = value.motionIndex
@@ -568,6 +575,8 @@ class MainActivity : ComponentActivity() {
     }
     private fun clearPhoto() {
         if (originalPhotoRequest!=null || restoringOriginal) return
+        val current=document ?: return
+        val next=editOpenProject(current) { it.edit(screenMedia=null) } ?: return
         originalRestoreMessage=null
         photoGeneration++
         importing = false
@@ -575,11 +584,8 @@ class MainActivity : ComponentActivity() {
         hasPhoto = false
         photoPalette = emptyList()
         missingMedia = false
-        document?.let { current ->
-            val next = current.edit(screenMedia=null)
-            document = next
-            enqueueProject(next,immediate=true)
-        }
+        document = next
+        if (next!=current) enqueueProject(next,immediate=true)
         studioViewport?.showPhoto(null,screenFit)
     }
 

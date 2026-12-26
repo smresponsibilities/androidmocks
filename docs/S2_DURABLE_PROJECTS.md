@@ -97,3 +97,24 @@ does not introduce new storage permissions or provider grants. JVM tests
 exercise real temporary files and the ProjectStore queue; the Android JSON
 and Bitmap recovery case also compiles into the test APK but that does not
 establish that it ran on a device.
+
+
+### Save the first edit after opening a recovered revision
+
+When an unreadable primary falls back to a valid backup, reopening Studio
+keeps the recovered scene but does not rewrite either manifest. Previously the
+same running save queue could remember a higher revision and reject the first
+new camera, timing or artwork edit as stale. Now a real edit advances beyond
+both the recovered revision and the last revision committed by that running
+queue. Before the first edit, opening, backgrounding, and closing the recovered project do not repair the manifest.
+
+The serialized I/O lane issues one in-memory writer per successfully opened
+project. Reopening that project or deleting it retires the previous writer;
+delayed callbacks cannot override the new session even with a larger revision.
+Pending writes still drain before a successful open, rejected image pins are
+released, and the existing atomic backup transaction remains unchanged.
+[Android's atomic-file guidance](https://developer.android.com/reference/android/util/AtomicFile)
+likewise separates atomic replacement from concurrent access; the Studio lane
+continues to own ordering. The edit session is neither an Activity saved-state
+payload nor a project schema change. Real temporary-file regressions exercise
+recovery, stale writes, ID reuse, manifest preservation and revision bounds.

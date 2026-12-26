@@ -48,7 +48,7 @@ class OriginalMediaRecoveryTest {
                 assertTrue(reopened.missingMedia)
                 val edited = reopened.document.edit(scene=document.scene.copy(canvas=CanvasSize(648,720)),
                     screenFit="CONTAIN",stillExport=StillExportRecipe(StillAspect.SQUARE,1080))
-                store.enqueueSave(edited)
+                store.enqueueSave(reopened.editorSession,edited)
                 store.flush(edited.projectId).get(10,TimeUnit.SECONDS).getOrThrow()
                 assertEquals(edited,store.open(ProjectOpenRequest.Existing(edited.projectId)).get(10,TimeUnit.SECONDS).document)
                 edited

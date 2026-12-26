@@ -119,7 +119,7 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             StillExportRecipe(StillAspect.valueOf(string(ro,"aspect")),integer(ro,"longEdge",1080,2048).toInt(),
                 StillFormat.valueOf(string(ro,"format")),ro.get("transparent") as? Boolean ?: error("Expected transparency boolean"))
         }
-        return ProjectDocument(string(o,"projectId"),integer(o,"revision",0,Long.MAX_VALUE-1),s,m,
+        return ProjectDocument(string(o,"projectId"),integer(o,"revision",0,ProjectDocument.MAX_REVISION),s,m,
             string(o,"screenFit"),integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt(),recipe)
     }
 }

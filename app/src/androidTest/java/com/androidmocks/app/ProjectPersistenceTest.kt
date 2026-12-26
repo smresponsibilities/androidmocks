@@ -40,9 +40,10 @@ class ProjectPersistenceTest {
             val saved=base.edit(scene=base.scene.copy(motion=source),motionIndex=1,
                 stillExport=StillExportRecipe(StillAspect.STORY,1080))
             files.createNew(saved)
-            val before=store.open(ProjectOpenRequest.Existing(saved.projectId)).get(10,TimeUnit.SECONDS).document
+            val opened=store.open(ProjectOpenRequest.Existing(saved.projectId)).get(10,TimeUnit.SECONDS)
+            val before=opened.document
             val edited=before.edit(scene=checkNotNull(MotionRetiming.edit(before.scene,checkNotNull(before.scene.motion),2_750_000)))
-            store.enqueueSave(edited)
+            store.enqueueSave(opened.editorSession,edited)
             store.flush(edited.projectId).get(10,TimeUnit.SECONDS).getOrThrow()
             val reopened=store.open(ProjectOpenRequest.Existing(edited.projectId)).get(10,TimeUnit.SECONDS).document
             assertEquals(edited,reopened)

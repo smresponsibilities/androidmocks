@@ -20,9 +20,15 @@ internal class ProjectSaveQueue<T>(private val io: ScheduledExecutorService,
     private val committed = mutableMapOf<String, T>()
 
     /** Ownership of pin transfers only after executor accepts this operation. */
-    fun enqueue(value: T, pin: AutoCloseable? = null, completed: (Result<Unit>) -> Unit = {}) {
+    fun enqueue(value: T,pin: AutoCloseable? = null,accept: ()->Boolean = { true },
+        completed: (Result<Unit>) -> Unit = {}) {
         val id = projectId(value)
         io.execute {
+            if (!accept()) {
+                runCatching { pin?.close() }
+                notify(completed,Result.failure(IllegalStateException("Editor session cannot save this revision")))
+                return@execute
+            }
             val old = pending[id]
             val latest = old?.value ?: committed[id]
             if (latest != null && (revision(value) < revision(latest) ||
@@ -65,6 +71,9 @@ internal class ProjectSaveQueue<T>(private val io: ScheduledExecutorService,
         notify(observer, result)
         return result
     }
+
+    /** Call only on the serial I/O lane. Recovery must not reuse an already issued revision. */
+    fun committedRevision(id: String): Long? = committed[id]?.let(revision)
 
     /** Delete must never race a pending save; caller runs this on the serial I/O lane. */
     fun forget(id: String) {

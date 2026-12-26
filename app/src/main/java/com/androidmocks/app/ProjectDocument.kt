@@ -25,7 +25,7 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
     val motionIndex: Int = 0, val stillExport: StillExportRecipe = StillExportRecipe()) {
     init {
         require(projectId.matches(Regex("[A-Za-z0-9_-]{1,64}")))
-        require(revision in 0..Long.MAX_VALUE-1)
+        require(revision in 0..MAX_REVISION)
         require(screenFit in setOf("CONTAIN", "COVER"))
         val rig = requireNotNull(scene.studioRig)
         require(scene == scene.withStudioRig(rig)) { "Studio camera and rig must agree" }
@@ -51,6 +51,7 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
     }
 
     companion object {
+        const val MAX_REVISION=Long.MAX_VALUE-1
         fun empty(id: String) = ProjectDocument(id, 0,
             Scene().withStudioRig(StudioDevice.PHONE.homeRig()), null, "CONTAIN")
     }

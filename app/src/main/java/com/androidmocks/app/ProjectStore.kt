@@ -28,6 +28,8 @@ internal class ProjectStore(
         },
     )
     private val storage by lazy(storageProvider)
+    // Same serialized I/O lane as save and delete; the latest successful open owns the writer.
+    private val editorSessions=mutableMapOf<String,ProjectEditorSession>()
     private val saves = ProjectSaveQueue(io,ProjectDocument::projectId,ProjectDocument::revision, { storage.save(it,existingOnly=true) })
 
     companion object {
@@ -57,7 +59,7 @@ internal class ProjectStore(
         storage.load(id)
     })
     internal class OpenProject(val document: ProjectDocument, val recovered: Boolean,
-        val bitmap: Bitmap?, val missingMedia: Boolean) {
+        val bitmap: Bitmap?, val missingMedia: Boolean,val editorSession: ProjectEditorSession) {
         val palette: List<Int> = bitmap?.let(::photoPalette).orEmpty()
     }
 
@@ -102,7 +104,10 @@ internal class ProjectStore(
         val bitmap = document.screenMedia?.let { media ->
             try { decodeVerified(media) } catch (_: Exception) { null }
         }
-        OpenProject(document,opened.recovered,bitmap,document.screenMedia != null && bitmap == null)
+        val floor=maxOf(document.revision,saves.committedRevision(document.projectId) ?: 0L)
+        val session=ProjectEditorSession(document.projectId,floor)
+        editorSessions[document.projectId]=session
+        OpenProject(document,opened.recovered,bitmap,document.screenMedia != null && bitmap == null,session)
     })
 
     private fun requireExisting(id: String): ProjectStorage.Loaded.Found<ProjectDocument> = when (val loaded=storage.load(id)) {
@@ -135,12 +140,15 @@ internal class ProjectStore(
         result
     })
 
-    fun enqueueSave(value: ProjectDocument, pin: AutoCloseable? = null,
-        completed: (Result<Unit>) -> Unit = {}) = saves.enqueue(value,pin,completed)
+    fun enqueueSave(session: ProjectEditorSession,value: ProjectDocument,pin: AutoCloseable? = null,
+        completed: (Result<Unit>) -> Unit = {}) = saves.enqueue(value,pin,accept={
+            editorSessions[session.projectId]===session && session.hasNewEdit(value)
+        },completed=completed)
     fun flush(id: String): Future<Result<Unit>> = saves.flush(id)
     fun delete(id: String): Future<Unit> = io.submit(Callable {
         saves.drain(id).getOrThrow()
         storage.delete(id)
+        editorSessions.remove(id)
         saves.forget(id)
     })
     fun release(imported: ImportedPhoto) { io.execute { imported.close() } }

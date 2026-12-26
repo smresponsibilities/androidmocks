@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Runs inside an already-booted, isolated API 36 KVM guest. These are not physical-release gates.
+set -euo pipefail
+serial="$1"
+out="$2/studio-push"
+test_apk="$3"
+mkdir -p "$out"
+adb_cmd() { timeout -k 5s 45s adb -s "$serial" "$@"; }
+adb_cmd install -t "$test_apk" 2>&1 | tee "$out/install-test.txt"
+grep -Fxq Success "$out/install-test.txt"
+adb_cmd shell dumpsys SurfaceFlinger > "$out/surfaceflinger.txt"
+
+run_suite() {
+  local suite="$1"
+  local selector rc=0
+  selector="$(python3 -m scripts.studio_push_instrumentation "$suite")" || return 1
+  adb_cmd shell am force-stop com.androidmocks.app || return 1
+  timeout -k 5s 360s adb -s "$serial" shell am instrument -w -r \
+    -e class "$selector" com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner \
+    | tr -d '\r' | tee "$out/$suite.log" || rc=$?
+  python3 -m scripts.studio_push_instrumentation "$suite" "$out/$suite.log" | tee "$out/$suite.json" || return 1
+  [[ "$rc" == 0 ]]
+}
+
+# Keep independent test groups running after one failure. Never certify a partial run.
+failed=0
+run_suite studio || failed=1
+mkdir -p "$out/visual"
+for name in phone-editor.png tablet-editor.png phone-hero.png; do
+  adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-visual/$name" > "$out/visual/$name" || failed=1
+  /usr/bin/python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format == "PNG"; im.verify()' "$out/visual/$name" || failed=1
+done
+run_suite persistence || failed=1
+run_suite codec-probe || failed=1
+for kind in encoder-probe encoder-markers; do
+  mkdir -p "$out/$kind"
+  for name in codec-config.txt samples.csv route-a.mp4; do
+    adb_cmd exec-out run-as com.androidmocks.app cat "cache/$kind/$name" > "$out/$kind/$name" || failed=1
+    test -s "$out/$kind/$name" || failed=1
+  done
+done
+python3 -m scripts.video_surface_markers "$out/encoder-markers/route-a.mp4" \
+  | tee "$out/encoder-markers/decoded-report.json" || failed=1
+adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1
+python3 scripts/fixture_smoke.py crashes "$out/crashes.txt" || failed=1
+python3 scripts/fixture_smoke.py crashes "$2/live-logcat.txt" || failed=1
+[[ "$failed" == 0 ]]
+echo 'PASS: API 36 Studio, persistence, VFR decode, and isolated 320px encoder probes (MP4 export not certified)'

@@ -28,7 +28,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    lint { abortOnError = true; warningsAsErrors = true }
+    lint {
+        abortOnError = true
+        warningsAsErrors = true
+        lintConfig = file("lint.xml")
+    }
 }
 dependencies {
     implementation(project(":core-model"))

@@ -20,13 +20,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feat/studio-integration' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/studio-s4-validation')
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feat/studio-integration' || (github.event_name == 'push' && (github.ref == 'refs/heads/feat/studio-integration' || github.ref == 'refs/heads/feat/studio-s4-validation'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 36]
+        # One focused guest per normal Studio push; keep both full release lanes.
+        api: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/feat/studio-integration' && '[36]' || '[26,36]') }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -62,15 +63,18 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             # The caller depends on the successful build job; use its uploaded
             # artifact, not a completed workflow search (this run is still active).
-            [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/feat/studio-s4-validation ]]
+            case "$GITHUB_REF" in
+              refs/heads/feat/studio-integration|refs/heads/feat/studio-s4-validation) branch="${GITHUB_REF#refs/heads/}" ;;
+              *) exit 1 ;;
+            esac
             [[ "$sha" == "$GITHUB_SHA" && "$FAST_ARTIFACT_ID" =~ ^[0-9]+$ ]]
             run="$GITHUB_RUN_ID"
             id="$FAST_ARTIFACT_ID"
             digest="${FAST_ARTIFACT_DIGEST#sha256:}"
             [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > "$RUNNER_TEMP/fast-artifact.json"
-            jq -e --argjson id "$id" --argjson run "$run" --arg sha "$sha" --arg digest "sha256:$digest" \
-              '.id==$id and .name=="studio-fast-evidence" and .expired==false and .digest==$digest and .workflow_run.id==$run and .workflow_run.head_sha==$sha and .workflow_run.head_branch=="feat/studio-s4-validation"' "$RUNNER_TEMP/fast-artifact.json"
+            jq -e --argjson id "$id" --argjson run "$run" --arg sha "$sha" --arg digest "sha256:$digest" --arg branch "$branch" \
+              '.id==$id and .name=="studio-fast-evidence" and .expired==false and .digest==$digest and .workflow_run.id==$run and .workflow_run.head_sha==$sha and .workflow_run.head_branch==$branch' "$RUNNER_TEMP/fast-artifact.json"
           else
             gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs" -f head_sha="$sha" -f event=push -f status=success -f per_page=50 > "$RUNNER_TEMP/fast-runs.json"
             run="$(jq -er --arg sha "$sha" '[.workflow_runs[] | select(.name=="Studio fast build" and .head_sha==$sha and .head_branch=="feat/studio-integration" and .conclusion=="success")] | first | .id' "$RUNNER_TEMP/fast-runs.json")"
@@ -111,7 +115,9 @@ jobs:
           python3 -m unittest discover -s tests -p test_analyze_retained_surface_stress.py -v
           python3 -m unittest discover -s tests -p test_analyze_retained_asset_stress.py -v
           python3 -m unittest discover -s tests -p test_video_surface_markers.py -v
+          python3 -m unittest discover -s tests -p test_studio_push_instrumentation.py -v
           bash -n scripts/bounded_emulator_smoke.sh
+          bash -n scripts/studio_push_acceptance.sh
           /usr/bin/python3 -m unittest discover -s tests_renderer -p test_fixture_smoke.py -v
       - name: Enable KVM
         run: |
@@ -161,17 +167,20 @@ jobs:
           test -s "$ANDROID_AVD_HOME/mocks-ci-$API.avd/config.ini"
           emulator -list-avds | grep -Fx "mocks-ci-$API"
           emulator -accel-check | tee evidence/acceleration.txt
-      - name: Install and launch twice
+      - name: Run native acceptance for this event
         timeout-minutes: 40
         env:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_GPU: swangle
+          MOCKS_EMULATOR_SUITE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/studio-integration' && 'studio-push' || 'full' }}
         run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Report classified FD trends
+        if: github.event_name != 'push' || github.ref != 'refs/heads/feat/studio-integration'
         run: |
           set -euo pipefail
           python3 -m scripts.analyze_fd_classes evidence/telemetry | tee evidence/telemetry/fd-class-analysis.txt
       - name: Report device descriptor subtypes and surface control
+        if: github.event_name != 'push' || github.ref != 'refs/heads/feat/studio-integration'
         run: |
           set -euo pipefail
           python3 -m scripts.analyze_device_fd evidence/telemetry | tee evidence/telemetry/device-fd-analysis.txt

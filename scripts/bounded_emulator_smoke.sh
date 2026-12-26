@@ -18,9 +18,18 @@ emulator -list-avds | grep -Fx "$avd"
 export ANDROID_SERIAL="$serial"
 adb_cmd() { timeout -k 5s 45s adb -s "$serial" "$@"; }
 gpu_mode="${MOCKS_EMULATOR_GPU:-swangle}"
+suite="${MOCKS_EMULATOR_SUITE:-full}"
+accel=()
+case "$suite" in
+  studio-push) [[ "$api" == 36 ]]; accel=(-accel on) ;;
+  full) ;;
+  *) echo "Unknown emulator suite: $suite" >&2; exit 2 ;;
+esac
+printf 'suite=%s\napi=%s\n' "$suite" "$api" > "$out/native-suite.txt"
+
 echo "Emulator graphics mode: $gpu_mode" | tee "$out/gpu-mode.txt"
 emulator -version > "$out/emulator-version.txt" 2>&1
-emulator -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -gpu "$gpu_mode" -no-snapshot > "$out/emulator.log" 2>&1 &
+emulator -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -gpu "$gpu_mode" "${accel[@]}" -no-snapshot > "$out/emulator.log" 2>&1 &
 emu_pid=$!
 log_pid=''
 release_tmp=''
@@ -78,6 +87,11 @@ grep -q '^Success' "$out/install.txt"
 # clear operation on the main log buffer (fails on API 26).
 adb_cmd logcat -b crash -d -v brief > "$out/crashes-before.txt"
 python3 scripts/fixture_smoke.py crashes "$out/crashes-before.txt"
+if [[ "$suite" == studio-push ]]; then
+  bash scripts/studio_push_acceptance.sh "$serial" "$out" "$test_apk"
+  kill -0 "$emu_pid"
+  exit 0
+fi
 for attempt in 1 2; do
   echo "Launch $attempt"
   adb_cmd shell am force-stop com.androidmocks.app

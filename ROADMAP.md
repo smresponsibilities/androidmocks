@@ -16,6 +16,17 @@ An assembled APK or emulator smoke test is not a supported-device certificate.
 
 ## Native stop line
 
+The Studio branch push reuses its successful exact-head build artifact on a
+GitHub-hosted Ubuntu API 36 KVM guest. The focused run checks the installed
+Studio viewport, still destinations, project/recovery, calibrated recording
+fixtures, and the separate 320px encoder probe with decoded marker evidence.
+It does not replace the full API 26/36 release matrix or OEM/device tests.
+KVM accelerates the guest CPU, not the software ANGLE GPU. The isolated probe
+does not test 720p product export, cancellation, or cleanup. Strict lint
+still gates these artifacts. Only routine upgrade hints for the exact
+checksum-checked Gradle and Filament pins are excluded; compatibility and
+dependency risk findings still fail the build.
+
 Start with one synthetic short 720p H.264/30 fps run on a supported Android lane.
 Record device/API, renderer/backend, encoder and candidate SHA. Match unique
 decoded pixel markers and presentation timestamps to the exact integer timeline;

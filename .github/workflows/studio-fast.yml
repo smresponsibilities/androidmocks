@@ -160,7 +160,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   candidate-native:
-    if: github.ref == 'refs/heads/feat/studio-s4-validation'
+    if: github.ref == 'refs/heads/feat/studio-integration' || github.ref == 'refs/heads/feat/studio-s4-validation'
     needs: build
     permissions:
       contents: read

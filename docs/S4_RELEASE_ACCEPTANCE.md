@@ -15,7 +15,7 @@ This is a candidate gate, not a release certificate. Preserve the blocked S3 rev
 | Check | Required evidence |
 | --- | --- |
 | Install/launch | Actual signed candidate on a supported physical device; APK hash, build fingerprint, GPU, API level, clean and repeated launch |
-| Import and persistence | Offline photo picker, EXIF orientation, bounded image decode, relaunch/rotation and process-death recovery |
+| Import and persistence | Offline synthetic screenshot, EXIF orientation and bounded decode; rotate/recreate while picker is outstanding, confirm its retired result is not imported, then choose again and verify only the current project changes |
 | Output | PNG transparent edges and orientation, opaque JPEG, file picker cancellation and Gallery publication on API 29+ |
 | Look development | Matched front/rear renders; glare Off/Subtle/Crisp with an unchanged imported screenshot; no false claim of transmission or exact palette color |
 | Accessibility | 48dp controls, 200% font scale, real modal dismissal and preserved crop |

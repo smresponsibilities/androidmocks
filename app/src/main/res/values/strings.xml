@@ -181,6 +181,8 @@
     <string name="photo_replace">Replace photo</string>
     <string name="photo_clear">Clear</string>
     <string name="photo_loading">Preparing photo…</string>
+    <string name="photo_picker_waiting">Waiting for photo selection…</string>
+    <string name="photo_picker_retry">That selection couldn’t be used here. Choose the screenshot again.</string>
     <string name="photo_error">Could not open this image. Try a JPEG, PNG or WebP under 50 MiB.</string>
     <string name="photo_relink_action">Restore original image</string>
     <string name="photo_relink_help">Choose the same file to keep your artwork and crop. To use a different file, choose Replace photo.</string>

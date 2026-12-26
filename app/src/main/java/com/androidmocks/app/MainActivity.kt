@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -99,6 +100,12 @@ class MainActivity : ComponentActivity() {
     private var photoPalette by mutableStateOf<List<Int>>(emptyList())
     private var importing by mutableStateOf(false)
     private var photoError by mutableStateOf(false)
+    private var photoPickerWaiting by mutableStateOf(false)
+    private var photoPickerRetry by mutableStateOf(false)
+    private val photoPickTransaction=ScreenshotPickerSession()
+    private val photoPickLaunchers=mutableMapOf<String,ActivityResultLauncher<PickVisualMediaRequest>>()
+    private val retiredPhotoPickers=linkedSetOf<String>()
+    private val photoPickerHandler=Handler(Looper.getMainLooper())
     private var originalPhotoRequest by mutableStateOf<OriginalPhotoRequest?>(null)
     private var restoringOriginal by mutableStateOf(false)
     private var originalRestoreMessage by mutableStateOf<Int?>(null)
@@ -126,22 +133,56 @@ class MainActivity : ComponentActivity() {
         try { recordingPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
         catch (_: RuntimeException) { recordingTarget = null; photoError = true }
     }
-    private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && document != null && !projectLoading && !exportingOrImporting()) {
-            val generation = ++photoGeneration
-            importing = true
-            photoError = false
-            // Do not cancel a Future that may already own a bitmap and a media pin.
-            val future = projectStore.importPhoto(uri)
-            photoWorker.execute {
-                val result = runCatching { future.get() }.getOrNull()
-                runOnUiThread {
-                    if (isDestroyed || generation != photoGeneration) result?.let(projectStore::release)
-                    else {
-                        importing = false
-                        if (result == null) photoError = true
-                        else acceptImported(result)
-                    }
+    // Retain the prior registry slot so restored video, document and relink results
+    // keep their original contracts. Legacy screenshot results cannot authorize import.
+    @Suppress("unused")
+    private val retiredPhotoSlot = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri!=null && !photoPickerWaiting && !importing && !isDestroyed) photoPickerRetry=true
+    }
+
+    private fun forgetPhotoPicker(key: String) {
+        retiredPhotoPickers.remove(key)
+        // AndroidX removes its launched key after invoking our callback. Unregister
+        // after that return, including when a restored result delivered synchronously.
+        photoPickerHandler.post { photoPickLaunchers.remove(key)?.unregister() }
+    }
+
+    private fun drainRetiredPhotoPickers(keys: List<String>?) {
+        for (key in ScreenshotPickerSession.restorableKeys(keys,null)) {
+            retiredPhotoPickers.add(key)
+            photoPickLaunchers[key]=activityResultRegistry.register(key,ActivityResultContracts.PickVisualMedia()) { uri ->
+                forgetPhotoPicker(key)
+                if(uri!=null && !photoPickerWaiting && !importing && !isDestroyed) photoPickerRetry=true
+            }
+        }
+    }
+
+    private fun onScreenshotPicked(attempt: ScreenshotPickerSession.Attempt,uri: Uri?) {
+        forgetPhotoPicker(attempt.key)
+        val blocked=isDestroyed || projectLoading || exportBusy || importing || originalPhotoRequest!=null ||
+            recordingTarget!=null || recording.ui!=null
+        val scheme=uri?.let { it.scheme ?: "" }
+        val outcome=photoPickTransaction.accept(attempt,projectEditorSession,document,scheme,blocked)
+        if (outcome==ScreenshotPickerSession.Outcome.UNKNOWN || isDestroyed) return
+        photoPickerWaiting=false
+        if (outcome!=ScreenshotPickerSession.Outcome.DECODE) {
+            if (outcome==ScreenshotPickerSession.Outcome.REJECTED) photoPickerRetry=true
+            return
+        }
+        importing=true
+        photoError=false
+        // Keep the future alive so an orphaned result can release both bitmap and pin.
+        val future=projectStore.importPhoto(checkNotNull(uri))
+        photoWorker.execute {
+            val result=runCatching { future.get() }.getOrNull()
+            runOnUiThread {
+                val owns=photoPickTransaction.finish(attempt,projectEditorSession,document)
+                if (isDestroyed || !owns) {
+                    result?.let(projectStore::release)
+                    if (!isDestroyed) { importing=false; photoPickerRetry=true }
+                } else {
+                    importing=false
+                    if (result==null) photoError=true else acceptImported(result)
                 }
             }
         }
@@ -287,7 +328,7 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    private fun exportingOrImporting() = exportBusy || importing || originalPhotoRequest!=null || recording.ui != null
+    private fun exportingOrImporting() = exportBusy || photoPickerWaiting || importing || originalPhotoRequest!=null || recording.ui!=null
     private fun deleteProject(id: String) {
         if (id == document?.projectId || exportingOrImporting() || projectLoading || projectsLoading) return
         projectDelete = null
@@ -564,7 +605,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun stillExportBlock(): StillExportBlock? = StillExportPreflight.block(
         projectReady=document!=null && !projectLoading,missingMedia=missingMedia,
-        mediaActive=importing || originalPhotoRequest!=null || recording.ui!=null,
+        mediaActive=photoPickerWaiting || importing || originalPhotoRequest!=null || recording.ui!=null,
         cameraActive=editor.activeGestureId!=null,busy=exportBusy,previewReady=status==R.string.fixture_ready,
         previewFailed=status==R.string.fixture_error,surface=stillSurface,screen=stillScreenPreparation)
 
@@ -616,9 +657,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pickPhoto() {
-        if (projectLoading || exportingOrImporting()) return
+        if (projectLoading || exportingOrImporting() || recordingTarget!=null) return
+        val attempt=photoPickTransaction.begin(projectEditorSession,document) ?: return
         originalRestoreMessage=null
-        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        photoPickerRetry=false
+        photoError=false
+        photoPickerWaiting=true
+        pauseMotion()
+        try {
+            val launcher=activityResultRegistry.register(attempt.key,ActivityResultContracts.PickVisualMedia()) {
+                onScreenshotPicked(attempt,it)
+            }
+            photoPickLaunchers[attempt.key]=launcher
+            launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } catch (_: RuntimeException) {
+            photoPickTransaction.failLaunch(attempt)
+            forgetPhotoPicker(attempt.key)
+            photoPickerWaiting=false
+            photoPickerRetry=true
+        }
     }
     internal fun changeFit(mode: ScreenFit) {
         screenFit = mode
@@ -626,13 +683,14 @@ class MainActivity : ComponentActivity() {
         saveEditor()
     }
     private fun clearPhoto() {
-        if (originalPhotoRequest!=null || restoringOriginal) return
+        if (photoPickerWaiting || importing || originalPhotoRequest!=null || restoringOriginal) return
         val current=document ?: return
         val next=editOpenProject(current) { it.edit(screenMedia=null) } ?: return
         originalRestoreMessage=null
         photoGeneration++
         importing = false
         photoError = false
+        photoPickerRetry=false
         hasPhoto = false
         photoPalette = emptyList()
         missingMedia = false
@@ -643,6 +701,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        drainRetiredPhotoPickers(savedInstanceState?.getStringArrayList("studio.retiredScreenshotKeys"))
         val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         if (debug && intent.getBooleanExtra("fixture_diagnostics", false)) {
             setContent { MaterialTheme { FoundationScreen(Scene()) { startActivity(Intent(this, FixtureActivity::class.java)) } } }
@@ -682,7 +741,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else key(projectId) { StudioScreen(editor,status,::viewport,
-                DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,screenFit,
+                DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,photoPickerWaiting,photoPickerRetry,screenFit,
                     ::pickPhoto,::pickRecording,::clearPhoto,::changeFit,::pickOriginalPhoto,
                     originalPhotoRequest!=null || restoringOriginal,originalRestoreMessage),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
@@ -1019,6 +1078,8 @@ class MainActivity : ComponentActivity() {
         touch.cancel()
         saveEditor(immediate=true)
         outState.putString("studio.projectId",projectId)
+        outState.putStringArrayList("studio.retiredScreenshotKeys",
+            ArrayList(ScreenshotPickerSession.restorableKeys(retiredPhotoPickers.toList(),photoPickTransaction.waitingKey)))
         super.onSaveInstanceState(outState)
     }
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -1030,6 +1091,12 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         pauseMotion()
         photoGeneration++
+        photoPickTransaction.invalidate()
+        // In-flight registry keys are restored only as discard callbacks. Do not
+        // carry the old project authorization across an Activity recreation.
+        photoPickLaunchers.values.forEach { it.unregister() }
+        photoPickLaunchers.clear()
+        photoPickerHandler.removeCallbacksAndMessages(null)
         recording.dismiss()
         // Pending imports/restores still own results; let their stale callbacks dispose safely.
         photoWorker.shutdown()
@@ -1114,7 +1181,7 @@ private enum class ProjectCreation(val label: Int) {
 
 // UI state and actions are grouped by inspector domain rather than passed as a flat screen signature.
 private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseFinish:(StudioFinish)->Unit,
-    val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val fit:ScreenFit,
+    val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val photoPickerWaiting:Boolean,val photoPickerRetry:Boolean,val fit:ScreenFit,
     val pickPhoto:()->Unit,val pickRecording:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit,
     val pickOriginal:()->Unit,val originalBusy:Boolean,val originalMessage:Int?)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
@@ -1159,7 +1226,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
         if (tab==MOTION_INSPECTOR_TAB && next!=tab) motion.pausePreview()
         tab=next
     }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
-        project.undo,project.redo,project.projects,!output.exportBusy && !device.importing,
+        project.undo,project.redo,project.projects,!output.exportBusy && !device.importing && !device.photoPickerWaiting,
         {motion.pausePreview(); showExport=true},viewport,longEdge,
         project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave) {
             when (tab) {
@@ -1168,18 +1235,18 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         val largeText=androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f
                         val photoActions: @Composable ()->Unit = {
                             if(largeText) Column(Modifier.fillMaxWidth()) {
-                                Button(onClick=device.pickPhoto,enabled=!device.importing,
+                                Button(onClick=device.pickPhoto,enabled=!device.importing && !device.photoPickerWaiting,
                                     modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
                                     Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
                                 }
-                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=!device.originalBusy,modifier=Modifier.heightIn(min=48.dp)) {
+                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=!device.originalBusy && !device.importing && !device.photoPickerWaiting,modifier=Modifier.heightIn(min=48.dp)) {
                                     Text(stringResource(R.string.photo_clear))
                                 }
                             } else Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                Button(onClick=device.pickPhoto,enabled=!device.importing) {
+                                Button(onClick=device.pickPhoto,enabled=!device.importing && !device.photoPickerWaiting) {
                                     Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
                                 }
-                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=!device.originalBusy) { Text(stringResource(R.string.photo_clear)) }
+                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=!device.originalBusy && !device.importing && !device.photoPickerWaiting) { Text(stringResource(R.string.photo_clear)) }
                             }
                         }
                         if(largeText) photoActions()
@@ -1188,15 +1255,18 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         if(!largeText) photoActions()
                         if (project.missingMedia) {
                             OutlinedButton(onClick=device.pickOriginal,
-                                enabled=!device.importing && !device.originalBusy && !output.exportBusy,
+                                enabled=!device.importing && !device.photoPickerWaiting && !device.originalBusy && !output.exportBusy,
                                 modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.photo_relink_action)) }
                             Text(stringResource(R.string.photo_relink_help),style=MaterialTheme.typography.bodySmall)
                         }
                         device.originalMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
-                        OutlinedButton(onClick=device.pickRecording,enabled=!device.importing && !output.exportBusy,
+                        OutlinedButton(onClick=device.pickRecording,enabled=!device.importing && !device.photoPickerWaiting && !output.exportBusy,
                             modifier=Modifier.heightIn(min=48.dp)) {
                             Text(stringResource(R.string.recording_title))
                         }
+                        if (device.photoPickerWaiting) Text(stringResource(R.string.photo_picker_waiting))
+                        if (device.photoPickerRetry) Text(stringResource(R.string.photo_picker_retry),
+                            modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
                         if (device.importing && !device.originalBusy) Text(stringResource(R.string.photo_loading))
                         if (device.photoError) Text(stringResource(R.string.photo_error))
                         if (device.hasPhoto) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(8.dp)) {

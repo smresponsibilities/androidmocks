@@ -247,3 +247,16 @@ zoom is clamped to its supported range where necessary and reported in the
 review. The edit does not start playback and is one Undo. A stale editor,
 device or prior sequence cannot accept an old confirmation. Build and
 model/storage checks are not native Studio UI verification.
+
+
+### Bind screenshot import to the editor that asked for it
+
+The [Android Activity Result API](https://developer.android.com/training/basics/intents/result)
+can deliver a result after Activity recreation. Each screenshot request now
+owns a fresh registry key and is bound to its exact open project and prior
+image. Invalid URI schemes, old callbacks and late decode completions cannot
+replace a different image. Recreation retains only a short list of opaque
+keys to discard old results; it does not save the picker URI or resume an
+import. If a retired selection returns, choose the screenshot again. Local
+transaction tests and Android build checks do not certify a real OEM picker
+or renderer.

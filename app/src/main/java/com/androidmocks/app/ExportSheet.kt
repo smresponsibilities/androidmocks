@@ -12,6 +12,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.androidmocks.model.MotionSeconds
 import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StillSize
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -46,7 +47,7 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
                         modifier=Modifier.heightIn(min=48.dp).semantics { contentDescription=name },label={Text(name)})
                 }
             }
-            if(motionTime!=null) Text(stringResource(R.string.motion_export_frame,motionTime/1_000_000.0))
+            if(motionTime!=null) Text(stringResource(R.string.motion_export_frame,MotionSeconds.format(motionTime)))
             Text(stringResource(R.string.still_resolution),style=MaterialTheme.typography.labelMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 for(edge in listOf(1080,1440,2048)) FilterChip(selected=longEdge==edge,enabled=optionsEnabled,onClick={chooseEdge(edge)},

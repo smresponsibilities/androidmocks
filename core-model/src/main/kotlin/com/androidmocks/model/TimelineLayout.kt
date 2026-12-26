@@ -13,6 +13,30 @@ object TimelineLayout {
     fun frameCount(durationUs: Long): Long = rate.frameCount(durationUs)
     private const val US_PER_SECOND = 1_000_000L
 
+    /** Unlike the slider, deliberate exact-time entry never snaps the requested position. */
+    fun seekSeconds(durationUs: Long,text: String): Long? {
+        require(durationUs in 0..MotionTimeline.MAX_DURATION_US)
+        return MotionSeconds.parse(text)?.takeIf { it <= durationUs }
+    }
+
+    /** Human-facing frame numbers start at one. The exact end pose isn't a sampled frame. */
+    fun seekFrame(durationUs: Long,text: String): Long? {
+        val count = frameCount(durationUs)
+        val value = text.trim()
+        if (value.length !in 1..4 || value.any { it !in '0'..'9' }) return null
+        val number = value.toLong().takeIf { it in 1..count } ?: return null
+        return rate.frameTimeUs(number-1,durationUs)
+    }
+
+    fun frameNumberAt(durationUs: Long,timeUs: Long): Long? {
+        require(durationUs in 0..MotionTimeline.MAX_DURATION_US)
+        if (timeUs !in 0 until durationUs) return null
+        val index = lowerSampleIndex(timeUs)
+        return (index+1).takeIf { rate.frameTimeUs(index,durationUs)==timeUs }
+    }
+
+    private fun lowerSampleIndex(timeUs: Long) = ((timeUs+1)*EDITOR_FPS-1)/US_PER_SECOND
+
     /** Frame timestamps use the same rational floor as export; the timeline end
      * is offered as an extra preview position, never as an export frame. */
     fun step(timeUs: Long,durationUs: Long,forward: Boolean): Long {
@@ -22,7 +46,7 @@ object TimelineLayout {
         val count = rate.frameCount(durationUs)
         if (t == durationUs) return rate.frameTimeUs(count-1,durationUs)
         // floor(n*1e6/30) <= t is equivalent to n*1e6 < (t+1)*30.
-        val i = ((t+1)*EDITOR_FPS-1)/US_PER_SECOND
+        val i = lowerSampleIndex(t)
         val lower = rate.frameTimeUs(i,durationUs)
         return when {
             forward && i+1 < count -> rate.frameTimeUs(i+1,durationUs)
@@ -36,7 +60,7 @@ object TimelineLayout {
         require(durationUs in 0..MotionTimeline.MAX_DURATION_US)
         val t = timeUs.coerceIn(0,durationUs)
         if (t==durationUs || durationUs==0L) return t
-        val i = ((t+1)*EDITOR_FPS-1)/US_PER_SECOND
+        val i = lowerSampleIndex(t)
         val low = rate.frameTimeUs(i,durationUs)
         val high = step(t,durationUs,forward=true)
         return if(abs(t-low)<=abs(high-t)) low else high

@@ -26,7 +26,7 @@
     <string name="motion_play">Play</string>
     <string name="motion_pause">Pause</string>
     <string name="motion_edit">Return to edit</string>
-    <string name="motion_time">%1$.2f / %2$.2f s</string>
+    <string name="motion_time">%1$s / %2$s s</string>
     <string name="motion_review_all">Whole motion</string>
     <string name="motion_review_selected">Selected move</string>
     <string name="motion_review_repeat">Repeat preview</string>
@@ -36,6 +36,16 @@
     <string name="motion_previous_frame">Previous frame</string>
     <string name="motion_next_frame">Next frame</string>
     <string name="motion_end_frame">End pose</string>
+    <string name="motion_seek">Jump to playhead</string>
+    <string name="motion_seek_seconds">Seconds</string>
+    <string name="motion_seek_frame">Frame number</string>
+    <string name="motion_seek_target_time">Target time in seconds</string>
+    <string name="motion_seek_target_frame">Target frame number</string>
+    <string name="motion_seek_preview">Preview at %1$s s</string>
+    <string name="motion_seek_preview_action">Preview position</string>
+    <string name="motion_seek_frame_range">Enter a frame from 1 to %1$d. Use Seconds for the exact end pose.</string>
+    <string name="motion_seek_time_range">Enter 0 to %1$s seconds, with up to six decimal places.</string>
+    <string name="motion_seek_no_edit">This only moves the preview. Your saved poses and timing won’t change.</string>
     <string name="motion_insert_at_playhead">Insert pose at playhead</string>
     <string name="motion_show_precision">Set exact timing</string>
     <string name="motion_hide_precision">Hide exact timing</string>
@@ -76,7 +86,7 @@
     <string name="motion_push">Push in</string>
     <string name="motion_error">Motion exceeds the five-minute or 128-pose limit.</string>
     <string name="motion_help">Edit the camera, then add or update a pose. Return to edit to move the camera after playback.</string>
-    <string name="motion_export_frame">Still at playhead: %1$.2f s</string>
+    <string name="motion_export_frame">Still at playhead: %1$s s</string>
     <string name="studio_undo">Undo</string>
     <string name="studio_redo">Redo</string>
     <string name="studio_phone">Phone</string>

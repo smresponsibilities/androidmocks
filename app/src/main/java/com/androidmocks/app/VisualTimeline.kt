@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.MotionEase
@@ -44,7 +46,8 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     error: Boolean, enabled: Boolean, add: () -> Unit, select: (Int) -> Unit, replace: () -> Unit,
     remove: () -> Unit, update: (Long,Long,MotionEase) -> Unit, preset: (StudioMotionPreset) -> Unit,
     scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit,
-    organize:(MotionStoryboard.Command)->Unit,retime:(MotionTimeline,Long)->Unit,organizeReady:Boolean,review:MotionReviewOptions) {
+    organize:(MotionStoryboard.Command)->Unit,retime:(MotionTimeline,Long)->Unit,seekExact:(MotionTimeline,Long)->Unit,
+    organizeReady:Boolean,review:MotionReviewOptions) {
     val keys = timeline?.keyframes.orEmpty()
     val selected = keys.getOrNull(index)
     val duration = timeline?.durationUs ?: 0L
@@ -60,7 +63,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         }
     }
     if (timeline!=null) {
-        Text(stringResource(R.string.motion_time,(time ?: 0L)/1_000_000.0,duration/1_000_000.0))
+        Text(stringResource(R.string.motion_time,MotionSeconds.format(time ?: 0L),MotionSeconds.format(duration)))
         MotionDuration(timeline,enabled && organizeReady && !playing && time==null,retime)
         if (duration>0) MotionReviewControls(review,scopedRange,selectedRange!=null,index,enabled && organizeReady && !playing)
         val native=LocalView.current
@@ -84,6 +87,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
             }
             TextButton(onClick={scrub(duration)},enabled=seek && cursor<duration) { Text(stringResource(R.string.motion_end_frame)) }
         }
+        MotionSeek(timeline,cursor,seek && organizeReady,seekExact)
         if (time!=null) {
             OutlinedButton(onClick=insert,enabled=seek && TimelineLayout.canInsert(timeline,cursor)) {
                 Text(stringResource(R.string.motion_insert_at_playhead))
@@ -139,6 +143,43 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     }
     if (error) Text(stringResource(R.string.motion_error),color=MaterialTheme.colorScheme.error)
     Text(stringResource(R.string.motion_help),style=MaterialTheme.typography.bodySmall)
+}
+
+@Composable private fun MotionSeek(timeline: MotionTimeline,cursor: Long,enabled: Boolean,seek:(MotionTimeline,Long)->Unit) {
+    var source by remember(timeline,enabled) { mutableStateOf<MotionTimeline?>(null) }
+    OutlinedButton(onClick={source=timeline},enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
+        Text(stringResource(R.string.motion_seek))
+    }
+    val expected=source ?: return
+    if (expected !== timeline || !enabled) return
+    val duration=expected.durationUs
+    var frames by remember(expected) { mutableStateOf(false) }
+    var secondsText by remember(expected) { mutableStateOf(MotionSeconds.format(cursor)) }
+    var frameText by remember(expected) { mutableStateOf(TimelineLayout.frameNumberAt(duration,cursor)?.toString().orEmpty()) }
+    val destination=if (frames) TimelineLayout.seekFrame(duration,frameText) else TimelineLayout.seekSeconds(duration,secondsText)
+    val requestPreview: ()->Unit = { destination?.let { seek(expected,it); source=null } }
+    AlertDialog(onDismissRequest={source=null},title={Text(stringResource(R.string.motion_seek))},
+        text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected=!frames,onClick={frames=false},modifier=Modifier.heightIn(min=48.dp),
+                    label={Text(stringResource(R.string.motion_seek_seconds))})
+                FilterChip(selected=frames,onClick={frames=true},modifier=Modifier.heightIn(min=48.dp),
+                    label={Text(stringResource(R.string.motion_seek_frame))})
+            }
+            val input=if(frames) frameText else secondsText
+            OutlinedTextField(input,{ if(it.length<=12) { if(frames) frameText=it else secondsText=it } },
+                modifier=Modifier.fillMaxWidth(),singleLine=true,isError=input.isNotBlank() && destination==null,
+                keyboardOptions=KeyboardOptions(keyboardType=if(frames) KeyboardType.Number else KeyboardType.Decimal,imeAction=ImeAction.Done),
+                keyboardActions=KeyboardActions(onDone={requestPreview()}),
+                label={Text(stringResource(if(frames) R.string.motion_seek_target_frame else R.string.motion_seek_target_time))},supportingText={
+                    if (destination!=null) Text(stringResource(R.string.motion_seek_preview,MotionSeconds.format(destination)))
+                    else if (frames) Text(stringResource(R.string.motion_seek_frame_range,TimelineLayout.frameCount(duration)))
+                    else Text(stringResource(R.string.motion_seek_time_range,MotionSeconds.format(duration)))
+                })
+            Text(stringResource(R.string.motion_seek_no_edit),style=MaterialTheme.typography.bodySmall)
+        }},confirmButton={TextButton(onClick=requestPreview,enabled=destination!=null) {
+            Text(stringResource(R.string.motion_seek_preview_action))
+        }},dismissButton={TextButton(onClick={source=null}) { Text(stringResource(android.R.string.cancel)) }})
 }
 
 @Composable private fun MotionDuration(timeline: MotionTimeline,enabled: Boolean,apply:(MotionTimeline,Long)->Unit) {

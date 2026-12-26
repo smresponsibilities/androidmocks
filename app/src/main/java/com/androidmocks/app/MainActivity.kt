@@ -627,7 +627,7 @@ class MainActivity : ComponentActivity() {
                     ::selectGlare,canEditScenePreset(),::selectLookPreset),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
-                    ::editMotionStoryboard,::retimeMotion,MotionReviewOptions(motionReviewSegment,motionReviewRepeat,
+                    ::editMotionStoryboard,::retimeMotion,::seekExactMotion,MotionReviewOptions(motionReviewSegment,motionReviewRepeat,
                         ::chooseMotionReviewSegment,::chooseMotionReviewRepeat),::pauseMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill),
@@ -758,6 +758,11 @@ class MainActivity : ComponentActivity() {
         if (exportBusy || editor.activeGestureId != null) return
         pauseMotion()
         showMotionTime(timeUs)
+    }
+
+    internal fun seekExactMotion(expected: MotionTimeline,timeUs: Long) {
+        if (projectLoading || motionPlaying || editor.scene.motion !== expected || timeUs !in 0..expected.durationUs) return
+        scrubMotion(timeUs)
     }
 
     internal fun toggleMotion() {
@@ -968,7 +973,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit,val insertPose:()->Unit,
-    val organize:(MotionStoryboard.Command)->Unit,val retime:(MotionTimeline,Long)->Unit,
+    val organize:(MotionStoryboard.Command)->Unit,val retime:(MotionTimeline,Long)->Unit,val seekExact:(MotionTimeline,Long)->Unit,
     val review:MotionReviewOptions,val pausePreview:()->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
     val block:StillExportBlock?,val surface:StudioSurfaceSize?,val canCancel:Boolean,val cancelPreparation:()->Unit,
@@ -1107,7 +1112,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                     }
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
                         !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
-                        motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose,motion.insertPose,motion.organize,motion.retime,
+                        motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose,motion.insertPose,motion.organize,motion.retime,motion.seekExact,
                         state.activeGestureId==null,motion.review)
             }
     }

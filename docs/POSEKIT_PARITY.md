@@ -164,3 +164,20 @@ exact cuts, curve/path agreement at proportional times, cumulative rounding,
 128-pose bounds, hundreds of generated timelines, frame steps, and undo.
 The native-JSON persistence test is built into the APK but is not a device UI
 or MP4 receipt.
+
+## Jump to an exact preview position (B10/T05)
+
+Use **Jump to playhead** to preview an exact timestamp or a numbered editor
+frame. The slider and Previous/Next still use the 30 fps grid. Seconds can land
+on a cut between sample positions without snapping. Frame numbers start at one
+and refer only to the sampled half-open range; the end pose is still available
+via Seconds or End pose. Invalid and out-of-range entries are refused rather
+than silently moved to the first or last frame.
+
+Jump is preview-only. It neither updates the selected pose nor rewrites the
+camera, saved timing, or project manifest. The Export sheet shows the exact
+same timestamp, including fractional digits that the old two-decimal label
+hid. The renderer and supported formats are unchanged. Host regressions check
+an off-grid right-continuous cut, all 9,000 positions in a maximum-length
+motion, invalid input, and the deliberately separate end pose; the APK build
+is not a native pixel or picker receipt.

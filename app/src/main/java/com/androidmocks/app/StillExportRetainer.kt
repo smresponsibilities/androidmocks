@@ -10,11 +10,26 @@ import java.util.concurrent.Executors
 internal class StillExportRetainer {
     val session = StillExportSession()
     val galleryReview = GalleryStillReview()
-    var galleryImage by mutableStateOf<PublishedGalleryStill?>(null)
-        private set
+    private var galleryImage by mutableStateOf<PublishedGalleryStill?>(null)
+    private var galleryProject by mutableStateOf<String?>(null)
+
+    fun markGalleryProject(id:String) { galleryProject=id }
+
+    fun galleryImageFor(id:String?):PublishedGalleryStill? =
+        galleryImage.takeIf { id!=null && galleryProject==id }
+
+    fun keepGalleryFor(id:String) {
+        if(galleryProject!=null && galleryProject!=id) {
+            clearGalleryReview()
+            message=0
+        }
+    }
+
     fun clearGalleryReview() {
         galleryReview.dismiss()
+        if(galleryImage!=null && message==R.string.still_saved) message=0
         galleryImage=null
+        galleryProject=null
     }
     val worker = Executors.newSingleThreadExecutor()
     var revision by mutableIntStateOf(0)
@@ -31,8 +46,8 @@ internal class StillExportRetainer {
     fun finishGallery(token:Long,receipt:GalleryStillWrite,message:Int) {
         if(session.stage!=StillExportSession.Stage.PUBLISHING || session.destination!=StillDestination.GALLERY) return
         if(session.finish(token)) {
-            galleryImage=receipt.image
-            this.message=message
+            galleryImage=receipt.image.takeIf { galleryProject!=null }
+            this.message=if(galleryProject!=null) message else 0
             changed()
         }
     }

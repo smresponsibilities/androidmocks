@@ -13,6 +13,7 @@ SUITES = {
             "gradientExportHasColorVariationAndTransparentModeExcludesIt",
             "contactShadowsKeepScreenAndTransparentExportAcrossDeviceReplacement",
             "timelineScrubUsesDisplayedPoseAndDoesNotPolluteUndo",
+            "exactPausedMotionReviewSurvivesRecreationAndCannotFollowAnotherProject",
             "opticalFocusKeepsTransparentReadbackAndRetainedEngine",
             "launchSwitchZoomUndoWithoutRecreatingEngine",
         ),

@@ -40,7 +40,12 @@ preparation, active camera movement, or unavailable preview. **Go to Device**
 opens the relevant recovery controls for unavailable screen art. Opening the
 sheet pauses motion at the visible frame. Render and
 publish gates remain separate: enabled does not claim a frame was read, and
-native readback still checks the live surface and screen preparation.
+native readback still checks the live surface and screen preparation. If Android
+recreates Studio while you are reviewing a motion frame, the same project and
+revision reopen at that exact frame, paused. The preview in/out range also
+survives. A different project, a missing source, backup recovery, or a fresh
+app process starts from the saved scene instead; the preview never rewrites
+the authored camera or resumes playback automatically.
 
 Match Preview displays dimensions from the renderer's current surface pixels,
 not the screen aspect or Compose layout. Fixed frames show their exact recipe

@@ -545,6 +545,90 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun exactPausedMotionReviewSurvivesRecreationAndCannotFollowAnotherProject() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        val other="test-motion-reopen-"+java.util.UUID.randomUUID()
+        var originalId:String?=null
+        try {
+            launchProject().use { scenario ->
+                val started=frame(scenario,0)
+                clickStudioText(R.string.studio_motion)
+                lateinit var saved:ProjectDocument
+                val reviewUs=733_333L
+                val inUs=600_000L
+                scenario.onActivity { activity ->
+                    activity.appendMotionPreset(com.androidmocks.model.StudioMotionPreset.ORBIT_REVEAL)
+                    saved=checkNotNull(activity.activeDocument)
+                    originalId=saved.projectId
+                    val timeline=checkNotNull(saved.scene.motion)
+                    activity.setMotionReviewRange(timeline,inUs,1_000_000L)
+                    activity.scrubMotion(reviewUs)
+                    assertEquals(timeline.evaluate(reviewUs),checkNotNull(activity.studioViewport).displayedStudioRig)
+                    assertSame(saved,activity.activeDocument)
+                }
+                frame(scenario,started)
+                val originalTimeline=checkNotNull(saved.scene.motion)
+                assertNotEquals(saved.scene.studioRig,originalTimeline.evaluate(reviewUs))
+                store.flush(saved.projectId).get(15,TimeUnit.SECONDS).getOrThrow()
+
+                withProjectLoadBlocked(store) {
+                    // Keep both recreated activities in the real loading route.
+                    // A second rotation cannot consume the first activity's ticket.
+                    repeat(2) {
+                        scenario.recreate()
+                        scenario.onActivity { activity ->
+                            assertNull(activity.activeDocument)
+                            assertNull(activity.studioViewport)
+                        }
+                    }
+                }
+                val recreated=frame(scenario,0)
+                scenario.onActivity { activity ->
+                    val loaded=checkNotNull(activity.activeDocument)
+                    assertEquals(saved,loaded)
+                    assertNotSame(originalTimeline,loaded.scene.motion)
+                    assertEquals(originalTimeline.evaluate(reviewUs),checkNotNull(activity.studioViewport).displayedStudioRig)
+                }
+                // Use real controls to prove playback stayed paused and the
+                // rebound range belongs to the fresh editable timeline.
+                clickStudioText(R.string.motion_play,performClick=false,scrollInspector=true)
+                scenario.onActivity { activity ->
+                    assertEquals(originalTimeline.evaluate(reviewUs),checkNotNull(activity.studioViewport).displayedStudioRig)
+                }
+                clickStudioText(R.string.motion_review_jump_in,scrollInspector=true)
+                frame(scenario,recreated)
+                scenario.onActivity { activity ->
+                    assertEquals(originalTimeline.evaluate(inUs),checkNotNull(activity.studioViewport).displayedStudioRig)
+                    assertEquals(saved,activity.activeDocument)
+                }
+                assertEquals(saved,(store.load(saved.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+
+                fun open(request:ProjectOpenRequest,id:String) {
+                    scenario.onActivity { it.openProject(request) }
+                    val deadline=SystemClock.elapsedRealtime()+15_000
+                    var loaded=false
+                    while(!loaded && SystemClock.elapsedRealtime()<deadline) {
+                        scenario.onActivity { loaded=it.activeDocument?.projectId==id }
+                        if(!loaded) SystemClock.sleep(50)
+                    }
+                    assertTrue("The selected project must actually open",loaded)
+                    frame(scenario,0)
+                    scenario.onActivity { activity ->
+                        assertEquals(checkNotNull(activity.activeDocument).scene.studioRig,
+                            checkNotNull(activity.studioViewport).displayedStudioRig)
+                    }
+                }
+                open(ProjectOpenRequest.DebugFixture(other),other)
+                open(ProjectOpenRequest.Existing(saved.projectId),saved.projectId)
+                scenario.onActivity { assertEquals(saved,it.activeDocument) }
+            }
+        } finally {
+            store.delete(other).get(15,TimeUnit.SECONDS)
+            originalId?.let { store.delete(it).get(15,TimeUnit.SECONDS) }
+        }
+    }
+
     @Test fun opticalFocusKeepsTransparentReadbackAndRetainedEngine() {
         launchProject().use { scenario ->
             val before = frame(scenario,0)

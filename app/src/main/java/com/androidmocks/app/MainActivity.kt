@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private var motionReviewRange by mutableStateOf<MotionReviewRange?>(null)
     private var motionReviewRepeat by mutableStateOf(false)
     private var motionReuse by mutableStateOf<MotionReuseUi?>(null)
+    private var initialMotionReview:MotionReviewResume?=null
     private var motionPlayback: MotionPlayback? = null
     private val motionClock = Choreographer.getInstance()
     private val motionFrame = object : Choreographer.FrameCallback {
@@ -346,6 +347,9 @@ class MainActivity : ComponentActivity() {
         if (openingProject || projectsLoading || document != null && exportingOrImporting()) return
         motionExportAuthority.invalidate()
         val prior = document
+        // This ticket can survive another configuration change while the
+        // first load is pending, but only one live startup attempt can claim it.
+        val resumeReview=initialMotionReview
         if (prior != null) {
             exportHolder.clearGalleryReview()
             pauseMotion(); touch.cancel(); saveEditor(immediate=true)
@@ -361,6 +365,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 val result = opened.getOrNull()
                 if (isDestroyed) { result?.bitmap?.recycle(); return@runOnUiThread }
+                if(initialMotionReview===resumeReview) initialMotionReview=null
                 openingProject = false
                 if (result == null) {
                     projectLoading = false
@@ -385,6 +390,8 @@ class MainActivity : ComponentActivity() {
                 projectsOpen = false
                 photoImportCancelled=false
                 val value = result.document
+                exportHolder.keepGalleryFor(value.projectId)
+                val review=resumeReview?.restore(value,!result.recovered && !result.missingMedia)
                 studioViewport?.dispose(); studioViewport = null
                 stillSurface=null
                 stillScreenPreparation=StillScreenPreparation.READY
@@ -394,10 +401,10 @@ class MainActivity : ComponentActivity() {
                 document = value
                 editor = EditorState.create(value.scene)
                 motionIndex = value.motionIndex
-                motionPreviewUs = null
-                motionReviewScope = MotionReviewScope.WHOLE
-                motionReviewRange = null
-                motionReviewRepeat = false
+                motionPreviewUs = review?.timeUs
+                motionReviewScope = review?.scope ?: MotionReviewScope.WHOLE
+                motionReviewRange = review?.range
+                motionReviewRepeat = review?.repeat ?: false
                 motionReuse = null
                 screenFit = ScreenFit.valueOf(value.screenFit)
                 stillExport = value.stillExport
@@ -753,7 +760,7 @@ class MainActivity : ComponentActivity() {
     private fun reviewSavedGallery() {
         if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q || !resumed || isDestroyed || projectLoading ||
             document==null || exportBusy || exportMessage!=R.string.still_saved) return
-        val receipt=exportHolder.galleryImage ?: return
+        val receipt=exportHolder.galleryImageFor(document?.projectId) ?: return
         exportHolder.galleryReview.open(applicationContext.contentResolver,receipt)
     }
 
@@ -775,6 +782,7 @@ class MainActivity : ComponentActivity() {
         pauseMotion()
         val holder = exportHolder
         holder.clearGalleryReview()
+        if(destination==StillDestination.GALLERY) holder.markGalleryProject(checkNotNull(document).projectId)
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
         val token = holder.session.begin(name,format,destination)
         holder.message = R.string.still_working
@@ -876,6 +884,7 @@ class MainActivity : ComponentActivity() {
             recordingRoute=retained.recordingPicker
             recordingPickerWaiting=recordingRoute.unresolved
             freshRecordingRequest=retained.freshRecordingRequest
+            initialMotionReview=retained.motionReview
         }
         if(savedInstanceState?.getBoolean("studio.interruptedRecordingReview")==true && !recordingPickerWaiting)
             recordingNotice=R.string.recording_picker_reselect
@@ -895,7 +904,8 @@ class MainActivity : ComponentActivity() {
             }
             RecordingFrameDialog(recording)
             val review=exportHolder.galleryReview
-            if(hasOpenProject && !projectLoading) review.state?.let { GalleryStillReviewDialog(it,review::dismiss) }
+            if(hasOpenProject && !projectLoading && exportHolder.galleryImageFor(document?.projectId)!=null)
+                review.state?.let { GalleryStillReviewDialog(it,review::dismiss) }
             if (!hasOpenProject) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
@@ -922,7 +932,7 @@ class MainActivity : ComponentActivity() {
                     ::pauseMotion,::chooseSavedMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill,
-                    if(exportHolder.galleryImage!=null && exportMessage==R.string.still_saved && !projectLoading) ::reviewSavedGallery else null),
+                    if(exportHolder.galleryImageFor(document?.projectId)!=null && exportMessage==R.string.still_saved && !projectLoading) ::reviewSavedGallery else null),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
 
@@ -1091,7 +1101,7 @@ class MainActivity : ComponentActivity() {
         motionReviewScope=scope
     }
 
-    private fun setMotionReviewRange(expected: MotionTimeline,startUs: Long,endUs: Long) {
+    internal fun setMotionReviewRange(expected: MotionTimeline,startUs: Long,endUs: Long) {
         if (!canChangeMotionReview() || editor.scene.motion !== expected) return
         motionReviewRange=MotionReviewRange.create(expected,startUs,endUs) ?: return
         motionReviewScope=MotionReviewScope.CUSTOM
@@ -1246,7 +1256,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         touch.cancel()
         saveEditor(immediate=true)
-        outState.putString("studio.projectId",projectId)
+        outState.putString("studio.projectId",document?.projectId ?: (startupRequest as? ProjectOpenRequest.DebugFixture)?.id ?: projectId)
         outState.putStringArrayList("studio.retiredScreenshotKeys",
             ArrayList(ScreenshotPickerSession.restorableKeys(retiredPhotoPickers.toList(),photoPickTransaction.waitingKey)))
         outState.putStringArrayList("studio.retiredStillFilesKeys",ArrayList(
@@ -1257,9 +1267,16 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     private class RetainedStudioTasks(val stills:StillExportRetainer,val recordingPicker:RecordingPickerRoute<Uri>,
-        val freshRecordingRequest:Boolean)
+        val freshRecordingRequest:Boolean,val motionReview:MotionReviewResume?)
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onRetainCustomNonConfigurationInstance(): Any = RetainedStudioTasks(exportHolder,recordingRoute,freshRecordingRequest)
+    override fun onRetainCustomNonConfigurationInstance(): Any {
+        // Do not retain an unsaved editor gesture or stale recovered resources.
+        val source=document?.takeIf { !projectLoading && !projectRecovered && !missingMedia &&
+            editor.activeGestureId==null && it.scene==editor.scene && it.motionIndex==motionIndex }
+        val review=if(document==null && openingProject) initialMotionReview else
+            source?.let { MotionReviewResume.capture(it,motionPreviewUs,motionReviewScope,motionReviewRange,motionReviewRepeat) }
+        return RetainedStudioTasks(exportHolder,recordingRoute,freshRecordingRequest,review)
+    }
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
     override fun onPause() { resumed=false; pauseMotion(); super.onPause() }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }

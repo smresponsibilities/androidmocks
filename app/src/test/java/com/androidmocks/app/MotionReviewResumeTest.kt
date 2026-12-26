@@ -1,0 +1,77 @@
+package com.androidmocks.app
+
+import com.androidmocks.model.MotionKeyframe
+import com.androidmocks.model.MotionReviewRange
+import com.androidmocks.model.MotionReviewScope
+import com.androidmocks.model.MotionTimeline
+import com.androidmocks.model.StudioComposition
+import com.androidmocks.model.StudioDevice
+import org.junit.Assert.*
+import org.junit.Test
+
+class MotionReviewResumeTest {
+    private fun authored():ProjectDocument {
+        val original=ProjectDocument.empty("motion-review")
+        val device=StudioDevice.PHONE
+        val timeline=MotionTimeline(listOf(
+            MotionKeyframe(device.homeRig(),holdUs=200_000,transitionUs=800_000),
+            MotionKeyframe(StudioComposition.HERO.rig(device),holdUs=300_000),
+        ))
+        return original.edit(scene=original.scene.copy(motion=timeline))
+    }
+
+    @Test fun exactRecreatedDocumentKeepsMicrosAndRebindsItsCustomRangeToTheFreshTimeline() {
+        val authored=authored()
+        val timeline=checkNotNull(authored.scene.motion)
+        val custom=checkNotNull(MotionReviewRange.create(timeline,200_000,1_200_000))
+        val receipt=checkNotNull(MotionReviewResume.capture(authored,733_333,MotionReviewScope.CUSTOM,custom,true))
+        // The Android integration test covers actual persistence/recreation;
+        // the JVM exercises identity rebinding without relying on Android's
+        // org.json runtime (only stubbed in local unit tests).
+        val loadedTimeline=MotionTimeline(timeline.keyframes.map { it.copy() })
+        val restored=authored.copy(scene=authored.scene.copy(motion=loadedTimeline))
+        assertEquals(authored,restored)
+        assertNotSame(timeline,loadedTimeline)
+        assertNull(custom.forTimeline(loadedTimeline))
+        val review=checkNotNull(receipt.restore(restored,cleanOpen=true))
+        assertEquals(733_333L,review.timeUs)
+        assertEquals(MotionReviewScope.CUSTOM,review.scope)
+        assertTrue(review.repeat)
+        val rebound=checkNotNull(review.range)
+        assertNull(rebound.forTimeline(timeline))
+        val bounds=checkNotNull(rebound.forTimeline(loadedTimeline))
+        assertEquals(200_000L,bounds.startUs)
+        assertEquals(1_200_000L,bounds.endUs)
+    }
+
+    @Test fun refusesOtherProjectAnyDifferentSnapshotAndUnhealthyRestore() {
+        val authored=authored()
+        val receipt=checkNotNull(MotionReviewResume.capture(authored,733_333,MotionReviewScope.WHOLE,null,false))
+        assertNull(receipt.restore(authored.fork("other",false),cleanOpen=true))
+        assertNull(receipt.restore(authored.copy(revision=authored.revision+1),cleanOpen=true))
+        assertNull(receipt.restore(authored.copy(screenFit="COVER"),cleanOpen=true))
+        assertNull(receipt.restore(authored.copy(screenMedia=ProjectMedia("ab".repeat(32),"image/png",10,10,40)),cleanOpen=true))
+        val timeline=checkNotNull(authored.scene.motion)
+        val changed=timeline.replace(0,timeline.keyframes[0].copy(holdUs=210_000,transitionUs=790_000))
+        assertEquals(timeline.durationUs,changed.durationUs)
+        assertNull(receipt.restore(authored.copy(scene=authored.scene.copy(motion=changed)),cleanOpen=true))
+        assertNull(receipt.restore(authored,cleanOpen=false))
+        assertEquals(733_333L,checkNotNull(receipt.restore(authored,cleanOpen=true)).timeUs)
+    }
+
+    @Test fun rejectsStaleRangeWrongCursorAndNonReviewStateWithoutClampingOrGuessing() {
+        val source=authored()
+        val timeline=checkNotNull(source.scene.motion)
+        val stale=checkNotNull(MotionReviewRange.create(MotionTimeline(timeline.keyframes),0,timeline.durationUs))
+        assertNull(MotionReviewResume.capture(source,1L,MotionReviewScope.CUSTOM,stale,false))
+        assertNull(MotionReviewResume.capture(source,1L,MotionReviewScope.CUSTOM,null,false))
+        assertNull(MotionReviewResume.capture(source,-1L,MotionReviewScope.WHOLE,null,false))
+        assertNull(MotionReviewResume.capture(source,timeline.durationUs+1,MotionReviewScope.WHOLE,null,false))
+        assertNull(MotionReviewResume.capture(source,null,MotionReviewScope.WHOLE,null,false))
+        assertNull(MotionReviewResume.capture(ProjectDocument.empty("empty"),0,MotionReviewScope.WHOLE,null,false))
+        val end=checkNotNull(MotionReviewResume.capture(source,timeline.durationUs,MotionReviewScope.WHOLE,null,false))
+        assertEquals(timeline.durationUs,checkNotNull(end.restore(source,cleanOpen=true)).timeUs)
+        val selected=checkNotNull(MotionReviewResume.capture(source,null,MotionReviewScope.SELECTED,null,true))
+        assertEquals(MotionReviewScope.SELECTED,checkNotNull(selected.restore(source,cleanOpen=true)).scope)
+    }
+}

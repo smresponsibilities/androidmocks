@@ -80,6 +80,10 @@ grep -Fxq retryFrames=30 "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq deferredDrainTimeoutWasFailure=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq retryBlockedDuringNativeDrain=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq deferredNativeReleaseCompleted=true "$out/studio-motion-native/receipt.txt" || failed=1
+grep -Fxq realProjectSwitchRolledBackPendingBytes=true "$out/studio-motion-native/receipt.txt" || {
+  echo 'FAIL studio-motion-native: missing exact pending rollback receipt after project switch' >&2
+  failed=1
+}
 grep -Fxq mediaStoreLostReplyRecovered=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq mediaStoreRoundTripExact=true "$out/studio-motion-native/receipt.txt" || failed=1
 grep -Fxq mediaStoreSyntheticRowRemoved=true "$out/studio-motion-native/receipt.txt" || failed=1
@@ -89,9 +93,15 @@ grep -Fxq mediaStoreUnconfirmedDidNotDelete=true "$out/studio-motion-native/rece
 python3 -m scripts.video_studio_motion "$out/studio-motion-native/studio-motion.mp4" \
   | tee "$out/studio-motion-native/decoded-report.json" || failed=1
 run_suite system-recording-picker || failed=1
+# Archive the test-owned receipt before switching to the Files suite. A bounded
+# logcat tail can lose an already-proven picker marker during unrelated activity.
+picker_receipt="$out/system-recording-picker-milestones.txt"
+if ! adb_cmd exec-out run-as com.androidmocks.app cat cache/recording-picker-receipt.txt > "$picker_receipt" ||
+   ! cmp -s "$picker_receipt" <(printf 'realPickerOwnerVerified=true\nrecreatedStudio=true\nconfirmedSyntheticFrameAt80ms=true\n'); then
+  echo 'FAIL system-recording-picker: missing or invalid test-owned 80 ms receipt' >&2
+  failed=1
+fi
 run_suite system-files-destination || failed=1
-adb_cmd logcat -d -t 4000 -v brief 'AndroidMocksPickerProbe:I' '*:S' > "$out/system-recording-picker-milestones.txt" || failed=1
-grep -Fq 'confirmedSyntheticFrameAt80ms=true' "$out/system-recording-picker-milestones.txt" || failed=1
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$2/live-logcat.txt" || failed=1

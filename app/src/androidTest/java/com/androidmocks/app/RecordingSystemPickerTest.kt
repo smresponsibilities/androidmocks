@@ -18,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -41,6 +42,8 @@ class RecordingSystemPickerTest {
 
     @Test fun heldVideoSelectionSurvivesRecreateAndOnlyReviewedFrameIsSaved() {
         if (Build.VERSION.SDK_INT<36) throw AssertionError("This gate requires an actual API 36+ picker")
+        val evidence=File(context.cacheDir,"recording-picker-receipt.txt")
+        if(evidence.exists()) check(evidence.delete())
         val id="test-video-picker-"+UUID.randomUUID()
         val store=ProjectStore.get(context)
         val resolver=context.contentResolver
@@ -134,6 +137,9 @@ class RecordingSystemPickerTest {
             store.delete(id).get(15,TimeUnit.SECONDS)
             assertEquals(1,resolver.delete(row,null,null))
         }
+        // This receipt is produced only after the restored project, the
+        // exact persisted 80 ms frame, and synthetic fixture cleanup all pass.
+        evidence.writeText("realPickerOwnerVerified=true\nrecreatedStudio=true\nconfirmedSyntheticFrameAt80ms=true\n")
     }
 
     private fun awaitSystemVideo():AccessibilityNodeInfo {

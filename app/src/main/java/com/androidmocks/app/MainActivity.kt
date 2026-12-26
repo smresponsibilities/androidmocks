@@ -73,11 +73,22 @@ class MainActivity : ComponentActivity() {
     private val photoWorker = Executors.newSingleThreadExecutor()
     private var photoGeneration = 0L
     private val projectStore by lazy { ProjectStore.get(applicationContext) }
-    private var document by mutableStateOf<ProjectDocument?>(null)
+    private val motionExportAuthority=MotionExportAuthority()
+    private var documentState by mutableStateOf<ProjectDocument?>(null)
+    private var document:ProjectDocument?
+        get()=documentState
+        set(value) {
+            motionExportAuthority.retainOnly(projectEditorSession,value)
+            documentState=value
+        }
     // Observe the async open in the branch that mounts Studio, not only inside the
     // loading panel's child composition. Editing a loaded document does not switch routes.
     private val hasOpenProject by derivedStateOf(structuralEqualityPolicy()) { document != null }
-    private var projectEditorSession: ProjectEditorSession? = null
+    private var projectEditorSession:ProjectEditorSession?=null
+        set(value) {
+            motionExportAuthority.retainOnly(value,document)
+            field=value
+        }
     private var projectId by mutableStateOf("default")
     private var testProject = false
     private var projectsOpen by mutableStateOf(false)
@@ -314,6 +325,16 @@ class MainActivity : ComponentActivity() {
         else if (immediate && projectEditorSession?.hasNewEdit(current)==true) enqueueProject(current,immediate=true)
     }
 
+    // No production UI calls this yet. Start only with one exact live editor.
+    internal fun authorizeDormantMotionExport(output:VideoOutput):ProjectMotionExport? {
+        check(Looper.myLooper()===Looper.getMainLooper())
+        val source=document ?: return null
+        val owner=projectEditorSession ?: return null
+        if(!started || projectLoading || exportingOrImporting() || missingMedia || motionPlaying ||
+            editor.activeGestureId!=null || (source.scene.motion?.durationUs ?: 0L)==0L) return null
+        return ProjectMotionExport(projectStore,motionExportAuthority.issue(owner,source,output))
+    }
+
     internal fun changeStillExport(value: StillExportRecipe) {
         if (document==null || projectLoading || exportingOrImporting() ||
             editor.activeGestureId!=null || stillExport==value) return
@@ -321,8 +342,9 @@ class MainActivity : ComponentActivity() {
         saveEditor()
     }
 
-    private fun openProject(request: ProjectOpenRequest) {
+    internal fun openProject(request: ProjectOpenRequest) {
         if (openingProject || projectsLoading || document != null && exportingOrImporting()) return
+        motionExportAuthority.invalidate()
         val prior = document
         if (prior != null) { pauseMotion(); touch.cancel(); saveEditor(immediate=true) }
         photoGeneration++
@@ -589,6 +611,7 @@ class MainActivity : ComponentActivity() {
 
     private fun restoreOriginalSelection(request: OriginalPhotoRequest,uri: Uri) {
         if (uri.scheme!="content") { originalRestoreMessage=R.string.photo_relink_error; return }
+        motionExportAuthority.invalidate()
         restoringOriginal=true
         importing=true
         photoError=false
@@ -1225,8 +1248,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
     override fun onPause() { resumed=false; pauseMotion(); super.onPause() }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
-    override fun onStop() { recording.stopLoop(); pauseMotion(); touch.cancel(); saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
+    override fun onStop() { motionExportAuthority.invalidate(); recording.stopLoop(); pauseMotion(); touch.cancel(); saveEditor(immediate=true); started = false; studioViewport?.setActive(false); super.onStop() }
     override fun onDestroy() {
+        motionExportAuthority.invalidate()
         pauseMotion()
         photoGeneration++
         val photoRead=activePhotoRead

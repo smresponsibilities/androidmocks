@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import com.androidmocks.model.ScreenshotPalette
+import com.androidmocks.model.StudioDevice
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -245,6 +246,15 @@ internal class ProjectStore(
 
     /** Verify hash and metadata before reconstructing preview. No stale provider URI required. */
     fun decodePhoto(media: ProjectMedia): Future<Bitmap> = io.submit(Callable { decodeVerified(media) })
+
+    /** Render pixels from the exact verified local original. No live texture, picker or provider. */
+    fun prepareMotionScreen(media:ProjectMedia,device:StudioDevice,fit:ScreenFit):Future<ScreenPixels> = io.submit(Callable {
+        val decoded=decodeVerified(media)
+        try {
+            val pixels=screenPixels(decoded,device,fit)
+            pixels.copy(rgba=pixels.rgba.asReadOnlyBuffer())
+        } finally { decoded.recycle() }
+    })
 
     private fun decodeVerified(media: ProjectMedia): Bitmap = storage.lease(setOf(media.sha256)).use {
             val file = storage.resolve(media.sha256) ?: throw IOException("Missing media")

@@ -43,6 +43,8 @@ class NativeMotionCandidateTest {
 
     @Test fun studioMotionCancelsBeforePublicationAndRetriesExact720pWithItsScreen() {
         val id="test-motion-"+UUID.randomUUID()
+        val switchedId="test-motion-switch-"+UUID.randomUUID()
+        val quality=VideoOutput(VideoQuality.HD,VideoFraming.LANDSCAPE)
         val intent=Intent(context,MainActivity::class.java).putExtra("studio_test_project",id)
         val store=ProjectStore.get(context)
         val evidence=File(context.cacheDir,"studio-motion-native").apply {
@@ -78,7 +80,7 @@ class NativeMotionCandidateTest {
                 val original=store.decodePhoto(checkNotNull(document.screenMedia)).get(15,TimeUnit.SECONDS)
                 val screen=try { screenPixels(original,document.scene.device,ScreenFit.valueOf(document.screenFit)) }
                     finally { original.recycle() }
-                val plan=VideoExportPlan(document.scene,VideoOutput(VideoQuality.HD,VideoFraming.LANDSCAPE),
+                val plan=VideoExportPlan(document.scene,quality,
                     fingerprintScreen(screen))
                 assertEquals(30L,plan.frameCount)
                 assertNotEquals(plan.rigAt(0),plan.rigAt(29))
@@ -107,20 +109,13 @@ class NativeMotionCandidateTest {
                 assertTrue(scratch.listFiles()!!.isEmpty())
 
                 verifyDeferredRetirement(plan,scratch,output,screen)
-                var inspected=false
-                val retry=StagedMotionExport(plan)
-                val exported=retry.run(scratch,{ file,export,checkpoint ->
-                    StudioMotionEncoder(context,file,export,checkpoint,screen)
-                },{ file,export,checkpoint ->
+                fun appExport():ProjectMotionExport {
+                    var job:ProjectMotionExport?=null
+                    scenario.onActivity { job=it.authorizeDormantMotionExport(quality) }
+                    return checkNotNull(job)
+                }
+                val exported=appExport().run(context,scratch) {
                     assertFalse(output.exists())
-                    val size=export.output.size
-                    val report=StagedAvcVerifier.verify(file,size.width,size.height,export.output.rate,export.durationUs) {
-                        checkpoint(); false
-                    }
-                    inspected=true
-                    StagedMotionExport.Inspection(report.frameCount,report.bytes)
-                },{
-                    assertTrue(inspected)
                     val pending=File.createTempFile("motion-pending-", ".mp4", evidence)
                     object:StagedMotionExport.PendingDestination {
                         override fun openOutput()=pending.outputStream()
@@ -130,7 +125,7 @@ class NativeMotionCandidateTest {
                         override fun abort() { if(pending.exists()) check(pending.delete()) }
                         override fun close() = Unit
                     }
-                })
+                }
                 assertEquals(VideoStage.SUCCEEDED,exported.state.stage)
                 assertEquals(30L,exported.state.submitted)
                 assertEquals(output.length(),exported.bytesPublished)
@@ -142,15 +137,53 @@ class NativeMotionCandidateTest {
                 assertEquals(document,(store.load(id).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
                 val destinationReceipt=if (Build.VERSION.SDK_INT>=29)
                     verifyDisposableGallery(plan,scratch,output) else "mediaStoreSkippedApi=true\n"
+                val stale=appExport()
+                val rejectedOutput=File(evidence,"wrong-project.mp4")
+                var stagedBytes=0L
+                var aborts=0
+                val rejected=stale.run(context,scratch) {
+                    val pending=File.createTempFile("motion-switch-", ".mp4",evidence)
+                    object:StagedMotionExport.PendingDestination {
+                        override fun openOutput()=pending.outputStream()
+                        override fun openPendingReadback():InputStream {
+                            stagedBytes=pending.length()
+                            assertTrue(stagedBytes>0)
+                            // Change the real Activity's owner after pending bytes exist.
+                            scenario.onActivity { it.openProject(ProjectOpenRequest.Create(switchedId)) }
+                            val deadline=SystemClock.elapsedRealtime()+15_000L
+                            var switched=false
+                            while(SystemClock.elapsedRealtime()<deadline && !switched) {
+                                scenario.onActivity { switched=it.activeDocument?.projectId==switchedId }
+                                if(!switched) SystemClock.sleep(50L)
+                            }
+                            assertTrue("Studio did not open the second project",switched)
+                            return pending.inputStream()
+                        }
+                        override fun commit() { Files.move(pending.toPath(),rejectedOutput.toPath(),ATOMIC_MOVE) }
+                        override fun openPublishedReadback()=rejectedOutput.takeIf(File::isFile)?.inputStream()
+                        override fun abort() { aborts++; check(pending.delete()) }
+                        override fun close() = Unit
+                    }
+                }
+                assertEquals(VideoStage.CANCELLED,rejected.state.stage)
+                assertEquals(0L,rejected.bytesPublished)
+                assertEquals(1,aborts)
+                assertTrue(stagedBytes>0 && scratch.listFiles()!!.isEmpty())
+                assertFalse(rejectedOutput.exists())
+                assertEquals(document,(store.load(id).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
                 File(evidence,"receipt.txt").writeText(
                     "cancelledAfterSubmitted=12\ncancelledAfterMuxed=$drained\n" +
                         "cancelledOutputAbsent=true\nprivateScratchClean=true\n" +
                         "retryFrames=30\natomicPrivatePublication=true\nstudioDocumentUnchanged=true\n" +
                         "deferredDrainTimeoutWasFailure=true\nretryBlockedDuringNativeDrain=true\n" +
-                        "deferredNativeReleaseCompleted=true\n" + destinationReceipt
+                        "deferredNativeReleaseCompleted=true\n" +
+                        "realProjectSwitchRolledBackPendingBytes=true\n" + destinationReceipt
                 )
             }
-        } finally { store.delete(id).get(15,TimeUnit.SECONDS) }
+        } finally {
+            try { store.delete(id).get(15,TimeUnit.SECONDS) }
+            finally { store.delete(switchedId).get(15,TimeUnit.SECONDS) }
+        }
     }
 
     /** Pause only after this real MediaCodec/MediaMuxer emitted a sample. A forced

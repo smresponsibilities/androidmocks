@@ -15,7 +15,12 @@ import java.security.MessageDigest
  * lease for run's lifetime. Private staging is created per run, and a destination is not allocated
  * until the closed MP4 has passed its independent verifier. No wall-clock scheduling is used.
  */
-internal class StagedMotionExport(private val plan: VideoExportPlan) {
+internal class StagedMotionExport(private val plan:VideoExportPlan,private val authorization:SourceAuthorization?=null) {
+    interface SourceAuthorization {
+        fun isCurrent():Boolean
+        /** Revoke and claim must linearize on the same lock. A claimed publication is irreversible. */
+        fun claimPublication():Boolean
+    }
     interface Encoder : Closeable {
         /** Return only once this image was actually accepted, otherwise throw. */
         fun frame(index: Long, ptsUs: Long, rig: CameraRig)
@@ -46,12 +51,14 @@ internal class StagedMotionExport(private val plan: VideoExportPlan) {
         private set
 
     fun requestCancel(): Boolean = synchronized(lock) {
-        if (!state.canCancel || cancelRequested) false
+        if (!state.canCancel || cancelRequested || authorization?.isCurrent()==false) false
         else { cancelRequested=true; true }
     }
 
     private class Cancelled : Exception()
-    private fun checkpoint() { synchronized(lock) { if(cancelRequested) throw Cancelled() } }
+    private fun checkpoint():Unit = synchronized(lock) {
+        if(cancelRequested || authorization?.isCurrent()==false) throw Cancelled()
+    }
     private fun checkStageDigest(file: File, length: Long, target: ByteArray) =
         file.inputStream().use { matches(it,length,target,::checkpoint) }
 
@@ -110,7 +117,7 @@ internal class StagedMotionExport(private val plan: VideoExportPlan) {
     }
 
     private fun beginPublish() = synchronized(lock) {
-        if(cancelRequested) throw Cancelled()
+        if(cancelRequested || authorization?.claimPublication()==false) throw Cancelled()
         state=state.publish()
     }
 

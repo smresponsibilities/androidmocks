@@ -111,3 +111,15 @@ dispatch. The Android relink gate holds both physical threads in these different
 states, then proves that the exact replacement succeeds while the first
 cancelled provider is still blocked. No original/project revision is changed
 by a misleading busy result or by cancellation.
+
+
+Dormant app video jobs also bind to one live editor and one immutable project
+document (scene, media identity and fit). Pixels come from the pinned,
+hash-verified local original, never from the live preview or a picker URI.
+Project switches, relink, edits and Activity stop revoke authorization.
+Immediately before publishing, the job claims one irreversible authorization
+under the same lock used to revoke it. Changes that win before that point
+remove the pending output; after the claim, the app must not pretend that a
+provider's visibility request can be undone. The Studio acceptance exercises
+a real project switch after writing pending MP4 bytes. Its separately gated
+recording-picker result comes from a test-owned receipt, not a volatile log tail.

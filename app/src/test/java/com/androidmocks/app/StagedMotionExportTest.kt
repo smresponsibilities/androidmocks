@@ -63,6 +63,96 @@ class StagedMotionExportTest {
             override fun finish() { out.flush() }
             override fun close() { out.close() }
         }
+    private fun sourceDocument():ProjectDocument =
+        ProjectDocument.empty("studio").edit(scene=plan.scene.withStudioRig(home))
+
+    @Test fun legacyDurationCannotAuthorizeAnEmptyMotionTimeline() {
+        val original=ProjectDocument.empty("studio")
+        val noTimeline=original.edit(scene=original.scene.copy(durationUs=1_000_000L))
+        assertThrows(IllegalArgumentException::class.java) {
+            MotionExportAuthority().issue(ProjectEditorSession(noTimeline.projectId,noTimeline.revision),noTimeline,plan.output)
+        }
+        val actual=sourceDocument()
+        assertEquals(0L,actual.scene.durationUs)
+        assertTrue(MotionExportAuthority().issue(ProjectEditorSession(actual.projectId,actual.revision),actual,plan.output).isCurrent())
+    }
+
+    @Test fun openingTheSameProjectInANewEditorNeverResurrectsAnOldTicket()=inTemp { dir ->
+        val authority=MotionExportAuthority()
+        val doc=sourceDocument()
+        val first=ProjectEditorSession(doc.projectId,doc.revision)
+        val ticket=authority.issue(first,doc,plan.output)
+        authority.retainOnly(first,doc.copy()) // Ordinary observation of identical state is harmless.
+        assertTrue(ticket.isCurrent())
+        val reopened=ProjectEditorSession(doc.projectId,doc.revision)
+        authority.retainOnly(reopened,doc)
+        val newTicket=authority.issue(reopened,doc,plan.output)
+        assertFalse(ticket.revoke())
+        assertTrue(newTicket.isCurrent())
+        val receipt=StagedMotionExport(plan,ticket).run(dir,
+            {_,_,_->error("stale editor must not open encoder")},
+            {_,_,_->error("stale editor must not inspect")},
+            {error("stale editor must not choose destination")})
+        assertEquals(VideoStage.CANCELLED,receipt.state.stage)
+        assertFalse(ticket.claimPublication())
+        assertTrue(newTicket.isCurrent())
+    }
+
+    @Test fun mediaRevisionChangeDuringPendingReadAbortsWithoutPublishing()=inTemp { dir ->
+        val authority=MotionExportAuthority()
+        val doc=sourceDocument()
+        val owner=ProjectEditorSession(doc.projectId,doc.revision)
+        val ticket=authority.issue(owner,doc,plan.output)
+        val sink=Sink(onPendingRead={
+            val replacement=ProjectMedia("a".repeat(64),"image/png",16,32,124L)
+            authority.retainOnly(owner,doc.edit(screenMedia=replacement))
+        })
+        val receipt=StagedMotionExport(plan,ticket).run(dir,{f,_,_->encoder(f)},
+            {_,_,_->StagedMotionExport.Inspection(3,3)},{sink})
+        assertEquals(VideoStage.CANCELLED,receipt.state.stage)
+        assertEquals(0L,receipt.bytesPublished)
+        assertTrue(sink.aborted && sink.closed)
+        assertEquals(0,sink.commits)
+    }
+
+    @Test fun revocationAtTheCommitBoundaryWinsEvenAfterPendingReadback()=inTemp { dir ->
+        val authority=MotionExportAuthority()
+        val doc=sourceDocument()
+        val ticket=authority.issue(ProjectEditorSession(doc.projectId,doc.revision),doc,plan.output)
+        val boundary=object:StagedMotionExport.SourceAuthorization by ticket {
+            override fun claimPublication():Boolean {
+                assertTrue(ticket.isCurrent())
+                authority.invalidate()
+                return ticket.claimPublication()
+            }
+        }
+        val sink=Sink()
+        val receipt=StagedMotionExport(plan,boundary).run(dir,{f,_,_->encoder(f)},
+            {_,_,_->StagedMotionExport.Inspection(3,3)},{sink})
+        assertEquals(VideoStage.CANCELLED,receipt.state.stage)
+        assertEquals(0L,receipt.bytesPublished)
+        assertTrue(sink.aborted && sink.closed)
+        assertEquals(0,sink.commits)
+    }
+
+    @Test fun switchingAfterAnAuthorizedCommitStartsCannotDeleteOrRepeatThatOutput()=inTemp { dir ->
+        val authority=MotionExportAuthority()
+        val doc=sourceDocument()
+        val ticket=authority.issue(ProjectEditorSession(doc.projectId,doc.revision),doc,plan.output)
+        val sink=Sink(onCommit={
+            authority.invalidate()
+            assertFalse(ticket.revoke())
+            assertFalse(ticket.claimPublication())
+        })
+        val receipt=StagedMotionExport(plan,ticket).run(dir,{f,_,_->encoder(f)},
+            {_,_,_->StagedMotionExport.Inspection(3,3)},{sink})
+        assertEquals(VideoStage.SUCCEEDED,receipt.state.stage)
+        assertEquals(3L,receipt.bytesPublished)
+        assertEquals(1,sink.commits)
+        assertFalse(sink.aborted)
+        assertArrayEquals(byteArrayOf(0,1,2),sink.visible)
+    }
+
     @Test fun actualFileFlowChecksExactRigTimeAndSingleCommit() = inTemp { dir ->
         val job=StagedMotionExport(plan); val sink=Sink()
         val receipt=job.run(dir,{f,_,_->encoder(f){i,pts,rig ->

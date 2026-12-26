@@ -66,27 +66,84 @@ class StagedMotionExportTest {
     private fun sourceDocument():ProjectDocument =
         ProjectDocument.empty("studio").edit(scene=plan.scene.withStudioRig(home))
 
+    private fun activeAuthority(requiresTopResumed:Boolean=true) =
+        MotionExportAuthority(requiresTopResumed).apply {
+            onResume(hasWindowFocus=true)
+            if(requiresTopResumed) onTopResumed(true)
+        }
+
+    @Test fun multiResumeAloneCannotIssueAndTopGainCannotRestoreAnOldTicket() {
+        val authority=MotionExportAuthority(requiresTopResumed=true)
+        val doc=sourceDocument()
+        val editor=ProjectEditorSession(doc.projectId,doc.revision)
+        fun issue()=authority.issue(editor,doc,plan.output)
+        assertNull(issue())
+        authority.onResume(hasWindowFocus=true)
+        assertNull(issue()) // Same resumed, focused window; system top owner is still elsewhere.
+        authority.onTopResumed(true)
+        val old=requireNotNull(issue())
+        authority.onTopResumed(false)
+        assertFalse(old.isCurrent())
+        assertFalse(old.claimPublication())
+        assertNull(issue())
+        authority.onTopResumed(true)
+        assertFalse(old.isCurrent())
+        assertFalse(old.claimPublication())
+        val fresh=requireNotNull(issue())
+        authority.leaveForeground()
+        assertFalse(fresh.isCurrent())
+        authority.onResume(hasWindowFocus=true)
+        assertNull(issue()) // Resume must not reuse the old top-resumed callback.
+        authority.onTopResumed(true)
+        assertTrue(requireNotNull(issue()).claimPublication())
+        assertFalse(fresh.claimPublication())
+    }
+
+    @Test fun aDifferentWindowRevokesIssuedWorkEvenIfStudioStaysTopAndResumed()=inTemp { dir ->
+        val doc=sourceDocument()
+        val editor=ProjectEditorSession(doc.projectId,doc.revision)
+        for(requiresTop in listOf(false,true)) {
+            val authority=activeAuthority(requiresTop)
+            fun issue()=authority.issue(editor,doc,plan.output)
+            val ticket=requireNotNull(issue())
+            val sink=Sink(onPendingRead={
+                authority.onWindowFocus(false)
+                assertNull(issue())
+                authority.onWindowFocus(true)
+                assertFalse(ticket.isCurrent())
+            })
+            val receipt=StagedMotionExport(plan,ticket).run(dir,{f,_,_->encoder(f)},
+                {_,_,_->StagedMotionExport.Inspection(3,3)},{sink})
+            assertEquals(VideoStage.CANCELLED,receipt.state.stage)
+            assertEquals(0L,receipt.bytesPublished)
+            assertEquals(0,sink.commits)
+            assertTrue(sink.aborted && sink.closed)
+            assertTrue(dir.listFiles()!!.isEmpty())
+            assertTrue(requireNotNull(issue()).claimPublication())
+        }
+    }
+
     @Test fun legacyDurationCannotAuthorizeAnEmptyMotionTimeline() {
         val original=ProjectDocument.empty("studio")
         val noTimeline=original.edit(scene=original.scene.copy(durationUs=1_000_000L))
         assertThrows(IllegalArgumentException::class.java) {
-            MotionExportAuthority().issue(ProjectEditorSession(noTimeline.projectId,noTimeline.revision),noTimeline,plan.output)
+            activeAuthority().issue(ProjectEditorSession(noTimeline.projectId,noTimeline.revision),noTimeline,plan.output)
         }
         val actual=sourceDocument()
         assertEquals(0L,actual.scene.durationUs)
-        assertTrue(MotionExportAuthority().issue(ProjectEditorSession(actual.projectId,actual.revision),actual,plan.output).isCurrent())
+        assertTrue(requireNotNull(activeAuthority().issue(ProjectEditorSession(actual.projectId,actual.revision),actual,plan.output)).isCurrent())
     }
 
     @Test fun openingTheSameProjectInANewEditorNeverResurrectsAnOldTicket()=inTemp { dir ->
-        val authority=MotionExportAuthority()
+        val authority=activeAuthority()
         val doc=sourceDocument()
         val first=ProjectEditorSession(doc.projectId,doc.revision)
-        val ticket=authority.issue(first,doc,plan.output)
+        val ticket=requireNotNull(authority.issue(first,doc,plan.output))
         authority.retainOnly(first,doc.copy()) // Ordinary observation of identical state is harmless.
         assertTrue(ticket.isCurrent())
         val reopened=ProjectEditorSession(doc.projectId,doc.revision)
         authority.retainOnly(reopened,doc)
-        val newTicket=authority.issue(reopened,doc,plan.output)
+        val newTicket=requireNotNull(authority.issue(reopened,doc,plan.output))
         assertFalse(ticket.revoke())
         assertTrue(newTicket.isCurrent())
         val receipt=StagedMotionExport(plan,ticket).run(dir,
@@ -99,10 +156,10 @@ class StagedMotionExportTest {
     }
 
     @Test fun mediaRevisionChangeDuringPendingReadAbortsWithoutPublishing()=inTemp { dir ->
-        val authority=MotionExportAuthority()
+        val authority=activeAuthority()
         val doc=sourceDocument()
         val owner=ProjectEditorSession(doc.projectId,doc.revision)
-        val ticket=authority.issue(owner,doc,plan.output)
+        val ticket=requireNotNull(authority.issue(owner,doc,plan.output))
         val sink=Sink(onPendingRead={
             val replacement=ProjectMedia("a".repeat(64),"image/png",16,32,124L)
             authority.retainOnly(owner,doc.edit(screenMedia=replacement))
@@ -116,13 +173,13 @@ class StagedMotionExportTest {
     }
 
     @Test fun revocationAtTheCommitBoundaryWinsEvenAfterPendingReadback()=inTemp { dir ->
-        val authority=MotionExportAuthority()
+        val authority=activeAuthority()
         val doc=sourceDocument()
-        val ticket=authority.issue(ProjectEditorSession(doc.projectId,doc.revision),doc,plan.output)
+        val ticket=requireNotNull(authority.issue(ProjectEditorSession(doc.projectId,doc.revision),doc,plan.output))
         val boundary=object:StagedMotionExport.SourceAuthorization by ticket {
             override fun claimPublication():Boolean {
                 assertTrue(ticket.isCurrent())
-                authority.invalidate()
+                authority.onTopResumed(false)
                 return ticket.claimPublication()
             }
         }
@@ -136,11 +193,11 @@ class StagedMotionExportTest {
     }
 
     @Test fun switchingAfterAnAuthorizedCommitStartsCannotDeleteOrRepeatThatOutput()=inTemp { dir ->
-        val authority=MotionExportAuthority()
+        val authority=activeAuthority()
         val doc=sourceDocument()
-        val ticket=authority.issue(ProjectEditorSession(doc.projectId,doc.revision),doc,plan.output)
+        val ticket=requireNotNull(authority.issue(ProjectEditorSession(doc.projectId,doc.revision),doc,plan.output))
         val sink=Sink(onCommit={
-            authority.invalidate()
+            authority.onWindowFocus(false)
             assertFalse(ticket.revoke())
             assertFalse(ticket.claimPublication())
         })

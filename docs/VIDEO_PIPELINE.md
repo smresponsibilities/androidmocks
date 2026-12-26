@@ -116,10 +116,15 @@ by a misleading busy result or by cancellation.
 Dormant app video jobs also bind to one live editor and one immutable project
 document (scene, media identity and fit). Pixels come from the pinned,
 hash-verified local original, never from the live preview or a picker URI.
-Project switches, relink, edits and Activity stop revoke authorization.
+Starting also requires a resumed Activity, input focus for its own window,
+and the top-resumed role on [multi-resume Android](https://developer.android.com/develop/ui/views/layout/support-multi-window-mode#multi-resume).
+Project changes, pause, losing window focus, or losing the top-resumed role
+revoke the ticket. Returning to the same pane does not resume a cancelled job.
 Immediately before publishing, the job claims one irreversible authorization
-under the same lock used to revoke it. Changes that win before that point
-remove the pending output; after the claim, the app must not pretend that a
-provider's visibility request can be undone. The Studio acceptance exercises
-a real project switch after writing pending MP4 bytes. Its separately gated
-recording-picker result comes from a test-owned receipt, not a volatile log tail.
+under the same lock used to revoke it. A revocation that wins removes only
+this job's pending row. After the claim, the provider's visibility request
+cannot safely be undone. The hosted guest exercises a project switch and a
+real focusable window taking input from still-resumed Studio while Gallery
+holds pending MP4 bytes. This dialog test is not physical split-screen proof.
+The recording-picker result separately uses a test-owned receipt rather than
+a volatile log tail. Public MP4 remains disabled.

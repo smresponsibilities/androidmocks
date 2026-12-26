@@ -1,5 +1,6 @@
 package com.androidmocks.app
 
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -9,7 +10,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.widget.TextView
 import androidx.annotation.RequiresApi
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -356,6 +359,111 @@ class NativeMotionCandidateTest {
         } finally { store.delete(id).get(15L,TimeUnit.SECONDS) }
     }
 
+    /** Real WindowManager focus loss, while the same Studio Activity stays resumed. */
+    @Test fun losingTheStudioWindowWhileResumedRollsBackVerifiedPendingMotion() {
+        if(Build.VERSION.SDK_INT<29) throw AssertionError("Studio foreground gate requires scoped MediaStore")
+        val id="test-foreground-"+UUID.randomUUID()
+        val quality=VideoOutput(VideoQuality.HD,VideoFraming.LANDSCAPE)
+        val store=ProjectStore.get(context)
+        val resolver=context.contentResolver
+        val stage=Files.createTempDirectory(context.cacheDir.toPath(),"studio-foreground-").toFile()
+        try {
+            val intent=Intent(context,MainActivity::class.java).putExtra("studio_test_project",id)
+            ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+                awaitStudio(scenario)
+                lateinit var snapshot:ProjectDocument
+                lateinit var job:ProjectMotionExport
+                scenario.onActivity {
+                    assertTrue(it.hasWindowFocus())
+                    assertEquals(Lifecycle.State.RESUMED,it.lifecycle.currentState)
+                    it.selectComposition(StudioComposition.FRONT)
+                    it.addMotionPose()
+                    it.updateMotionSegment(0L,1_000_000L,MotionEase.LINEAR)
+                    it.selectComposition(StudioComposition.HERO)
+                    it.addMotionPose()
+                    it.updateMotionSegment(0L,0L,MotionEase.LINEAR)
+                    snapshot=checkNotNull(it.activeDocument)
+                    job=checkNotNull(it.authorizeDormantMotionExport(quality))
+                }
+                store.flush(id).get(10L,TimeUnit.SECONDS).getOrThrow()
+
+                var covering:Dialog?=null
+                var row:Uri?=null
+                var observedFocusLoss=false
+                var rollbacks=0
+                var visibilityRequests=0
+                try {
+                    val receipt=job.run(context,stage) {
+                        val destination=MotionGalleryDestination.open(context)
+                        val pending=destination.uri.also { row=it }
+                        object:StagedMotionExport.PendingDestination by destination {
+                            override fun openPendingReadback():InputStream? {
+                                assertEquals(1,pendingState(pending))
+                                checkNotNull(destination.openPendingReadback()).use {
+                                    assertTrue("Real codec and MediaStore must have produced pending bytes",it.read()>=0)
+                                }
+                                scenario.onActivity { activity ->
+                                    covering=Dialog(activity).apply {
+                                        setContentView(TextView(activity).apply {
+                                            text="Synthetic competing Studio window"
+                                            setPadding(24,24,24,24)
+                                        })
+                                        show()
+                                    }
+                                }
+                                awaitStudioWindow(scenario) { activity ->
+                                    assertEquals(Lifecycle.State.RESUMED,activity.lifecycle.currentState)
+                                    val focused=checkNotNull(covering?.window).decorView.hasWindowFocus()
+                                    if(!focused || activity.hasWindowFocus()) false
+                                    else {
+                                        assertNull(activity.authorizeDormantMotionExport(quality))
+                                        true
+                                    }
+                                }
+                                observedFocusLoss=true
+                                return destination.openPendingReadback()
+                            }
+                            override fun commit() { visibilityRequests++; destination.commit() }
+                            override fun abort() { rollbacks++; destination.abort() }
+                        }
+                    }
+                    assertEquals(VideoStage.CANCELLED,receipt.state.stage)
+                    assertTrue(observedFocusLoss)
+                    assertEquals(30L,receipt.state.submitted)
+                    assertEquals(0L,receipt.bytesPublished)
+                    assertFalse(receipt.scratchCleanupFailed || receipt.destinationCleanupFailed)
+                    assertEquals(0,visibilityRequests)
+                    assertEquals(1,rollbacks)
+                    assertNull(pendingState(checkNotNull(row)))
+                } finally {
+                    scenario.onActivity { covering?.dismiss() }
+                    row?.let { if(pendingState(it)!=null) assertEquals(1,resolver.delete(it,null,null)) }
+                }
+                awaitStudioWindow(scenario) { it.hasWindowFocus() }
+                scenario.onActivity {
+                    assertEquals(snapshot,it.activeDocument)
+                    assertTrue(checkNotNull(it.authorizeDormantMotionExport(quality)).cancel())
+                }
+                assertEquals(snapshot,(store.load(id).get(10L,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                assertTrue(stage.listFiles()!!.isEmpty())
+            }
+        } finally {
+            try { store.delete(id).get(15L,TimeUnit.SECONDS) }
+            finally { assertTrue(stage.deleteRecursively()) }
+        }
+    }
+
+    private fun awaitStudioWindow(scenario:ActivityScenario<MainActivity>,condition:(MainActivity)->Boolean) {
+        val deadline=SystemClock.elapsedRealtime()+8_000L
+        while(SystemClock.elapsedRealtime()<deadline) {
+            var accepted=false
+            scenario.onActivity { accepted=condition(it) }
+            if(accepted) return
+            SystemClock.sleep(40L)
+        }
+        error("Studio did not make the expected real window focus transition")
+    }
+
     /** Pause only after this real MediaCodec/MediaMuxer emitted a sample. A forced
      * timeout cannot masquerade as clean cancellation, free early or open another codec.
      */
@@ -567,7 +675,8 @@ class NativeMotionCandidateTest {
         val deadline=SystemClock.elapsedRealtime()+20_000L
         while (SystemClock.elapsedRealtime()<deadline) {
             var ready=false
-            scenario.onActivity { ready=it.activeDocument!=null && (it.studioViewport?.submittedFrameCount ?: 0L)>0L }
+            scenario.onActivity { ready=it.hasWindowFocus() && it.activeDocument!=null &&
+                (it.studioViewport?.submittedFrameCount ?: 0L)>0L }
             if (ready) return
             SystemClock.sleep(50)
         }

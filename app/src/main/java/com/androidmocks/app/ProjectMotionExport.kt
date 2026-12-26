@@ -15,9 +15,38 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Authority belongs to one live editor, not a remembered project id or a persisted grant. */
-internal class MotionExportAuthority {
+/** Authority belongs to one foreground editor, not a remembered project or a persisted grant.
+ * Activity callbacks and the worker's irreversible publication claim share this lock.
+ */
+internal class MotionExportAuthority(private val requiresTopResumed:Boolean) {
     private var active:Ticket?=null
+    private var resumed=false
+    private var windowFocused=false
+    private var topResumed=false
+    private val foreground get()=resumed && windowFocused && (!requiresTopResumed || topResumed)
+
+    @Synchronized fun onResume(hasWindowFocus:Boolean) {
+        resumed=true
+        windowFocused=hasWindowFocus
+        if(!foreground) active=null
+    }
+
+    @Synchronized fun onTopResumed(value:Boolean) {
+        topResumed=value
+        if(!foreground) active=null
+    }
+
+    @Synchronized fun onWindowFocus(value:Boolean) {
+        windowFocused=value
+        if(!foreground) active=null
+    }
+
+    @Synchronized fun leaveForeground() {
+        resumed=false
+        topResumed=false
+        windowFocused=false
+        active=null
+    }
 
     class Ticket internal constructor(private val authority:MotionExportAuthority,
         internal val editor:ProjectEditorSession, val document:ProjectDocument, val output:VideoOutput) :
@@ -27,7 +56,8 @@ internal class MotionExportAuthority {
         fun revoke():Boolean=authority.revoke(this)
     }
 
-    @Synchronized fun issue(editor:ProjectEditorSession,document:ProjectDocument,output:VideoOutput):Ticket {
+    @Synchronized fun issue(editor:ProjectEditorSession,document:ProjectDocument,output:VideoOutput):Ticket? {
+        if(!foreground) return null
         require(editor.projectId==document.projectId)
         require((document.scene.motion?.durationUs ?: 0L)>0L)
         return Ticket(this,editor,document,output).also { active=it }
@@ -40,7 +70,7 @@ internal class MotionExportAuthority {
 
     @Synchronized fun invalidate() { active=null }
 
-    @Synchronized private fun isCurrent(ticket:Ticket):Boolean=active===ticket
+    @Synchronized private fun isCurrent(ticket:Ticket):Boolean=foreground && active===ticket
 
     @Synchronized private fun revoke(ticket:Ticket):Boolean {
         if(active!==ticket) return false
@@ -50,7 +80,7 @@ internal class MotionExportAuthority {
 
     // This is the irreversible boundary. Do not hold the editor lock while
     // publishing through a potentially blocked provider.
-    @Synchronized private fun claim(ticket:Ticket):Boolean=revoke(ticket)
+    @Synchronized private fun claim(ticket:Ticket):Boolean=foreground && revoke(ticket)
 }
 
 /** Dormant app transaction; nothing in the shipping UI invokes it. The exact

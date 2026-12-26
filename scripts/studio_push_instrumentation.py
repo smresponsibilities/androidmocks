@@ -88,6 +88,7 @@ SUITES = {
         "NativeMotionCandidateTest": (
             "studioMotionCancelsBeforePublicationAndRetriesExact720pWithItsScreen",
             "studioFullHdPortraitGalleryCancellationLeavesNoOutputAndFreshRetryKeepsExactMotion",
+            "losingTheStudioWindowWhileResumedRollsBackVerifiedPendingMotion",
         ),
     },
 }

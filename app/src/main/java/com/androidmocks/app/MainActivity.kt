@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
     private val photoWorker = Executors.newSingleThreadExecutor()
     private var photoGeneration = 0L
     private val projectStore by lazy { ProjectStore.get(applicationContext) }
-    private val motionExportAuthority=MotionExportAuthority()
+    private val motionExportAuthority=MotionExportAuthority(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q)
     private var documentState by mutableStateOf<ProjectDocument?>(null)
     private var document:ProjectDocument?
         get()=documentState
@@ -331,9 +331,11 @@ class MainActivity : ComponentActivity() {
         check(Looper.myLooper()===Looper.getMainLooper())
         val source=document ?: return null
         val owner=projectEditorSession ?: return null
-        if(!started || projectLoading || exportingOrImporting() || missingMedia || motionPlaying ||
+        if(!started || !resumed || !hasWindowFocus() || isFinishing || isDestroyed || projectLoading ||
+            exportingOrImporting() || missingMedia || motionPlaying ||
             editor.activeGestureId!=null || (source.scene.motion?.durationUs ?: 0L)==0L) return null
-        return ProjectMotionExport(projectStore,motionExportAuthority.issue(owner,source,output))
+        val ticket=motionExportAuthority.issue(owner,source,output) ?: return null
+        return ProjectMotionExport(projectStore,ticket)
     }
 
     internal fun changeStillExport(value: StillExportRecipe) {
@@ -1329,18 +1331,31 @@ class MainActivity : ComponentActivity() {
         val session=projectEditorSession ?: return
         projectStore.rememberMotionReview(session,source,captureMotionReview(source))
     }
-    override fun onResume() { super.onResume(); resumed=true; launchReadyExport() }
+    override fun onResume() {
+        super.onResume()
+        resumed=true
+        motionExportAuthority.onResume(hasWindowFocus())
+        launchReadyExport()
+    }
+
+    override fun onWindowFocusChanged(hasFocus:Boolean) {
+        // A competing window can take input without changing Activity lifecycle.
+        motionExportAuthority.onWindowFocus(hasFocus)
+        super.onWindowFocusChanged(hasFocus)
+    }
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     override fun onTopResumedActivityChanged(isTopResumedActivity:Boolean) {
+        // Both panes can stay resumed. Losing the top Activity revokes the old
+        // pane's pending motion publication, even if focus callbacks lag.
+        motionExportAuthority.onTopResumed(isTopResumedActivity)
         super.onTopResumedActivityChanged(isTopResumedActivity)
-        // Both panes may stay resumed in Android split-screen. Losing the
-        // top Activity still revokes a pending launch from the old pane.
         galleryShareTopResumed=isTopResumedActivity
         if(!isTopResumedActivity) exportHolder.galleryReview.revokeShare(galleryShareOwner)
     }
 
     override fun onPause() {
+        motionExportAuthority.leaveForeground()
         resumed=false
         galleryShareTopResumed=false
         exportHolder.galleryReview.revokeShare(galleryShareOwner)
@@ -1349,14 +1364,14 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
     override fun onStop() {
-        motionExportAuthority.invalidate(); recording.stopLoop(); pauseMotion(); touch.cancel(); saveEditor(immediate=true)
+        motionExportAuthority.leaveForeground(); recording.stopLoop(); pauseMotion(); touch.cancel(); saveEditor(immediate=true)
         rememberMotionReview()
         started=false
         studioViewport?.setActive(false)
         super.onStop()
     }
     override fun onDestroy() {
-        motionExportAuthority.invalidate()
+        motionExportAuthority.leaveForeground()
         pauseMotion()
         photoGeneration++
         val photoRead=activePhotoRead

@@ -86,10 +86,11 @@ internal fun GalleryStillReviewDialog(state:GalleryStillReview.State,dismiss:()-
             when(state) {
                 is GalleryStillReview.State.Ready -> {
                     Text(state.name)
-                    Text(stringResource(R.string.still_gallery_review_size,state.preview.size.width,state.preview.size.height))
+                    Text(stringResource(R.string.still_gallery_review_size,state.preview.size.width,state.preview.size.height),
+                        modifier=Modifier.studioActionId(StudioActionId.REVIEW_DIMENSIONS))
                     val image=remember(state.preview.bitmap) { state.preview.bitmap.asImageBitmap() }
                     Image(image,stringResource(R.string.still_gallery_review_preview),
-                        Modifier.fillMaxWidth().heightIn(max=260.dp))
+                        Modifier.fillMaxWidth().heightIn(max=260.dp).studioActionId(StudioActionId.REVIEW_IMAGE))
                 }
                 else -> Text(stringResource(when(state) {
                     is GalleryStillReview.State.Loading -> R.string.still_gallery_review_loading

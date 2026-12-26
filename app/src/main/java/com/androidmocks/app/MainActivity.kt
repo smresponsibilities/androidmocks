@@ -738,12 +738,12 @@ class MainActivity : ComponentActivity() {
             val format = holder.session.format
             val context = applicationContext
             val handler = exportHandler
-            holder.message=R.string.still_finishing
-            holder.changed()
+            val attempt=PendingGalleryWrite { handler.post { holder.gallerySealed(token) } }
+            holder.stageGallery(token,attempt)
             holder.worker.execute {
                 val failed=GalleryStillWrite(StillPublication.Result.FAILED)
                 val receipt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                    runCatching { StillPng.writeGallery(context,name,bytes,format) }.getOrDefault(failed)
+                    runCatching { StillPng.writeGallery(context,name,bytes,format,attempt) }.getOrDefault(failed)
                 else failed
                 handler.post { holder.finishGallery(token,receipt,receipt.result.message()) }
             }
@@ -931,7 +931,7 @@ class MainActivity : ComponentActivity() {
                         ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat,::trimMotionReviewRange,::forkMotionReviewRange),
                     ::pauseMotion,::chooseSavedMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
-                    exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill,
+                    exportHolder.canCancelExport,exportHolder::cancelExport,exportHolder::cancelPreparation,::changeStillExport,::exportStill,
                     if(exportHolder.galleryImageFor(document?.projectId)!=null && exportMessage==R.string.still_saved && !projectLoading) ::reviewSavedGallery else null),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
@@ -1403,7 +1403,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val organize:(MotionStoryboard.Command)->Unit,val retime:(MotionTimeline,Long)->Unit,val seekExact:(MotionTimeline,Long)->Unit,
     val takePreviewCamera:(MotionTimeline,Long)->Unit,val review:MotionReviewOptions,val pausePreview:()->Unit,val reuseMotion:()->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
-    val block:StillExportBlock?,val surface:StudioSurfaceSize?,val canCancel:Boolean,val cancelPreparation:()->Unit,
+    val block:StillExportBlock?,val surface:StudioSurfaceSize?,val canCancel:Boolean,val cancelExport:()->Unit,val cancelPreparation:()->Unit,
     val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit,
     val reviewGallery:(()->Unit)?)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
@@ -1413,6 +1413,7 @@ private fun StillPublication.Result.message(): Int = when (this) {
     StillPublication.Result.VERIFIED -> R.string.still_saved
     StillPublication.Result.WRITTEN_UNVERIFIED -> R.string.still_saved_unverified
     StillPublication.Result.FAILED -> R.string.still_destination_error
+    StillPublication.Result.CANCELLED -> R.string.still_cancelled
     StillPublication.Result.CLEANUP_UNCONFIRMED -> R.string.still_incomplete_output
     StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED -> R.string.still_gallery_publish_unconfirmed
     StillPublication.Result.DOCUMENT_EXISTING -> R.string.still_files_existing
@@ -1566,7 +1567,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     }
     if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,output.block,
         StillExportPreflight.dimensions(aspect,longEdge,output.surface),motion.motionTime,state.scene.focus,output.exportMessage,
-        output.canCancel,output.cancelPreparation,
+        output.canCancel,output.cancelExport,
         output.reviewGallery?.let { open -> { showExport=false; open() } },
         {output.changeRecipe(recipe.copy(aspect=it))},{output.changeRecipe(recipe.copy(longEdge=it))},
         {output.changeRecipe(recipe.copy(transparent=format.allowsTransparency(it)))},

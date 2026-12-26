@@ -121,6 +121,54 @@ class GalleryStillCommitTest {
         } finally { assertEquals(1,resolver.delete(item,null,null)) }
     }
 
+    @Test fun pendingGalleryCancellationRollsBackItsRowAndAFreshRetryCommitsExactBytes() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver=context.contentResolver
+        val sibling=insertPending()
+        val pending=insertPending()
+        val bytes=png(0xff589c39.toInt())
+        val siblingBytes=png(0xff307084.toInt())
+        var retry:Uri?=null
+        try {
+            checkNotNull(resolver.openOutputStream(sibling,"wt")).use { it.write(siblingBytes) }
+            makeVisible(sibling)
+            assertTrue(hasImageIncludingPending(resolver,pending))
+            assertFalse(StillPng.canConfirmGalleryVisibility(resolver,pending))
+            val attempt=PendingGalleryWrite()
+            var updates=0
+            val cancelled=StillPublication.saveGallery(bytes,StillOutputTarget(
+                write={resolver.openOutputStream(pending,"wt")},
+                read={object:java.io.FilterInputStream(checkNotNull(resolver.openInputStream(pending))) {
+                    override fun close() {
+                        super.close()
+                        assertTrue(attempt.cancel())
+                    }
+                }},
+                publish={updates++; false},
+                discard={StillPng.removePendingGalleryRow(resolver,pending)},
+            ),attempt) { error("No visible verification before a publication claim") }
+            assertEquals(StillPublication.Result.CANCELLED,cancelled)
+            assertEquals(0,updates)
+            assertFalse(hasImageIncludingPending(resolver,pending))
+            assertTrue(StillPng.canConfirmGalleryVisibility(resolver,sibling))
+            assertArrayEquals(siblingBytes,checkNotNull(resolver.openInputStream(sibling)).use { it.readBytes() })
+
+            val fresh=StillPng.writeGallery(context,"androidmocks-retry-${UUID.randomUUID()}.png",bytes)
+            assertEquals(StillPublication.Result.VERIFIED,fresh.result)
+            val receipt=checkNotNull(fresh.image)
+            retry=receipt.uri
+            assertNotEquals(ContentUris.parseId(sibling),ContentUris.parseId(receipt.uri))
+            assertTrue(StillPng.canConfirmGalleryVisibility(resolver,receipt.uri))
+            assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(receipt.uri)).use { it.readBytes() })
+        } finally {
+            try { StillPng.removePendingGalleryRow(resolver,pending) }
+            finally {
+                retry?.let { assertEquals(1,resolver.delete(it,null,null)) }
+                assertEquals(1,resolver.delete(sibling,null,null))
+            }
+        }
+    }
+
     @Test fun rollbackRemovesOnlyItsStillPendingRow() {
         val resolver=InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
         val pending=insertPending()

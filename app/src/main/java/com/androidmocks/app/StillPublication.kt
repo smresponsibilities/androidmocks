@@ -18,7 +18,7 @@ internal sealed interface StillDocumentOpen {
 
 internal object StillPublication {
     enum class Result {
-        VERIFIED, WRITTEN_UNVERIFIED, FAILED, CLEANUP_UNCONFIRMED, GALLERY_PUBLISH_UNCONFIRMED,
+        VERIFIED, WRITTEN_UNVERIFIED, FAILED, CANCELLED, CLEANUP_UNCONFIRMED, GALLERY_PUBLISH_UNCONFIRMED,
         DOCUMENT_EXISTING, DOCUMENT_UNSUPPORTED, DOCUMENT_INCOMPLETE, DOCUMENT_WRITE_UNCONFIRMED,
     }
     private enum class Readback { MATCH, DIFFERENT, UNAVAILABLE }
@@ -53,16 +53,22 @@ internal object StillPublication {
      * update, this transaction will never delete the row, even if confirmation
      * fails. Require exact visible readback for both acknowledged and lost replies.
      */
-    fun saveGallery(bytes:ByteArray,target:StillOutputTarget,confirmVisible:()->Boolean):Result {
-        try {
+    fun saveGallery(bytes:ByteArray,target:StillOutputTarget,attempt:PendingGalleryWrite=PendingGalleryWrite(),
+        confirmVisible:()->Boolean):Result {
+        val verified=try {
             validate(bytes)
             checkInterrupted()
-            copy(bytes,requireNotNull(target.write()))
+            attempt.checkPending()
+            copy(bytes,requireNotNull(target.write()),attempt::checkPending)
             checkInterrupted()
-            if (verify(bytes,target.read)!=Readback.MATCH) return failed(target)
+            val matched=verify(bytes,target.read,attempt::checkPending)==Readback.MATCH
             checkInterrupted()
-        } catch (_:Exception) { return failed(target) }
+            matched
+        } catch (_:Exception) { false }
+        if(!verified) return rollback(target,attempt)
 
+        // A concurrent Stop and the single visibility update have one winner.
+        if (!attempt.claimPublication()) return rollback(target,attempt)
         try { target.publish() } catch (_:Exception) { /* Verify the exact row below. */ }
         // An acknowledged update is not evidence of the visible bytes. Equally,
         // a lost reply does not mean the update failed. Always prove both.
@@ -72,29 +78,34 @@ internal object StillPublication {
             else Result.GALLERY_PUBLISH_UNCONFIRMED
     }
 
-    private fun copy(bytes:ByteArray,output:OutputStream) = output.use { stream ->
+    private fun copy(bytes:ByteArray,output:OutputStream,boundary:()->Unit={}) = output.use { stream ->
         var offset=0
         while (offset<bytes.size) {
             checkInterrupted()
+            boundary()
             val n=minOf(CHUNK_BYTES,bytes.size-offset)
             stream.write(bytes,offset,n)
             offset+=n
         }
     }
 
-    private fun failed(target: StillOutputTarget): Result =
-        if (runCatching(target.discard).getOrDefault(false)) Result.FAILED else Result.CLEANUP_UNCONFIRMED
+    private fun rollback(target:StillOutputTarget,attempt:PendingGalleryWrite):Result {
+        val cancelled=attempt.sealUnpublished()
+        return if (!runCatching(target.discard).getOrDefault(false)) Result.CLEANUP_UNCONFIRMED
+            else if (cancelled) Result.CANCELLED else Result.FAILED
+    }
 
     private fun checkInterrupted() {
         if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Still publication interrupted")
     }
 
     /** Compare a bounded byte stream including EOF, without a second full image allocation. */
-    private fun verify(bytes: ByteArray,read: ()->InputStream?): Readback {
+    private fun verify(bytes:ByteArray,read:()->InputStream?,boundary:()->Unit={}):Readback {
         var result=Readback.UNAVAILABLE
         try {
             checkInterrupted()
-            read()?.use { stream -> result=compare(bytes,stream) }
+            boundary()
+            read()?.use { stream -> result=compare(bytes,stream,boundary) }
         }
         catch (_: Exception) {
             // A close error cannot turn a proven mismatch into an unchecked success.
@@ -103,11 +114,12 @@ internal object StillPublication {
         return result
     }
 
-    private fun compare(bytes: ByteArray,stream: InputStream): Readback {
+    private fun compare(bytes:ByteArray,stream:InputStream,boundary:()->Unit):Readback {
         val scratch=ByteArray(minOf(CHUNK_BYTES,bytes.size))
         var offset=0
         while (offset<bytes.size) {
             checkInterrupted()
+            boundary()
             val n=stream.read(scratch,0,minOf(scratch.size,bytes.size-offset))
             if (n<0) return Readback.DIFFERENT
             if (n==0) throw IOException("Readback made no progress")

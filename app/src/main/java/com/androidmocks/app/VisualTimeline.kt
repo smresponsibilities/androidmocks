@@ -76,7 +76,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.motion_time,MotionSeconds.format(cursor),MotionSeconds.format(duration)),
-                modifier=Modifier.weight(1f))
+                modifier=Modifier.weight(1f).studioActionId(StudioActionId.DISPLAYED_PLAYHEAD))
             Button(onClick=toggle,enabled=enabled && (playing || reviewWindow!=null),
                 modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.PLAYBACK)) {
                 Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))

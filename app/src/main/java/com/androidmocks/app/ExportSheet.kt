@@ -40,7 +40,8 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.still_export_title),style=MaterialTheme.typography.headlineSmall)
             if (message!=0 && (busy || message!=block?.label))
-                Text(stringResource(message),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                Text(stringResource(message),modifier=Modifier.studioActionId(StudioActionId.EXPORT_STATUS)
+                    .semantics { liveRegion=LiveRegionMode.Polite })
             if (canCancel) OutlinedButton(onClick=cancelPreparation,modifier=Modifier.heightIn(min=48.dp)) {
                 Text(stringResource(R.string.still_cancel_preparation))
             }
@@ -53,7 +54,8 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             if (dimensions!=null) Text(stringResource(R.string.still_summary,fileType,dimensions.width,dimensions.height,background),
                 style=MaterialTheme.typography.bodyMedium)
             else Text(stringResource(R.string.still_unknown_preview_size),style=MaterialTheme.typography.bodySmall)
-            if(motionTime!=null) Text(stringResource(R.string.motion_export_frame,MotionSeconds.format(motionTime)))
+            if(motionTime!=null) Text(stringResource(R.string.motion_export_frame,MotionSeconds.format(motionTime)),
+                modifier=Modifier.studioActionId(StudioActionId.EXPORT_PLAYHEAD))
             if (block!=null) {
                 if (!busy || message==0)
                     Text(stringResource(block.label),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })

@@ -110,11 +110,16 @@ allowed to drain safely, but cannot start a destination. A ready private share
 copy is discarded; no chooser is launched and no Gallery row is inserted. A
 replacement export cannot take a cancelled job's slot before it drains.
 
-Gallery now hands off encoded bytes only from the resumed Studio
-owner, just like the Files and Share destinations. Once the external Files
-picker opens, use its own Cancel action. Studio does not claim it can undo the
-Sharesheet or interrupt a provider write after handing off; Gallery retains
-its pending-row write/readback/rollback safeguards. No temporary source media,
+Gallery hands off encoded bytes only from the resumed Studio owner. Use
+**Cancel export** until Gallery starts making the verified image visible.
+A provider call that is already running may still need to return; Studio
+keeps the export busy until it can prove that its own pending item is gone.
+If cleanup cannot be confirmed, it says so instead of claiming that
+nothing was saved. Once publication starts, cancellation cannot remove
+the item. A retry starts a fresh export and never reuses the old pending row.
+
+Once the external Files picker opens, use its own Cancel action. Studio
+does not undo the Sharesheet or interrupt an external provider write. No temporary source media,
 URI grant or in-flight action is added to saved projects. The export-state
 regressions check all three destinations and stale callbacks; native control
 timing and provider UI remain device acceptance gates.

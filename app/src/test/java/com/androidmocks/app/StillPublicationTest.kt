@@ -145,6 +145,84 @@ class StillPublicationTest {
         }
     }
 
+    @Test fun pendingGalleryCancellationWaitsForBlockedWriterAndRetryPublishesOnlyFreshBytes() = inFolder { file ->
+        val entered=java.util.concurrent.CountDownLatch(1)
+        val release=java.util.concurrent.CountDownLatch(1)
+        val worker=java.util.concurrent.Executors.newSingleThreadExecutor()
+        val attempt=PendingGalleryWrite()
+        val updates=java.util.concurrent.atomic.AtomicInteger()
+        try {
+            val result=worker.submit<StillPublication.Result> {
+                StillPublication.saveGallery(payload,StillOutputTarget(
+                    write={object:java.io.FilterOutputStream(file.outputStream()) {
+                        override fun write(bytes:ByteArray,off:Int,len:Int) {
+                            out.write(bytes,off,minOf(113,len))
+                            entered.countDown()
+                            check(release.await(10,java.util.concurrent.TimeUnit.SECONDS))
+                        }
+                    }},
+                    read={error("Cancelled output must not reopen for publication")},
+                    publish={updates.incrementAndGet(); true},
+                    discard={file.delete()},
+                ),attempt){error("Cancelled output must not become visible")}
+            }
+            assertTrue(entered.await(10,java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(attempt.cancel())
+            assertFalse(attempt.cancel())
+            assertFalse("A blocked writer has not yet proved rollback",result.isDone)
+            assertArrayEquals(payload.copyOf(113),file.readBytes())
+            release.countDown()
+            assertEquals(StillPublication.Result.CANCELLED,result.get(10,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(0,updates.get())
+            assertFalse(file.exists())
+            val retry=StillPublication.saveGallery(payload,StillOutputTarget(
+                write={file.outputStream()},read={file.inputStream()},
+                publish={updates.incrementAndGet(); true},discard={error("A verified retry stays visible")},
+            )) { true }
+            assertEquals(StillPublication.Result.VERIFIED,retry)
+            assertArrayEquals(payload,file.readBytes())
+            assertEquals(1,updates.get())
+        } finally {
+            release.countDown()
+            worker.shutdownNow()
+        }
+    }
+
+    @Test fun aCancellationRequestCannotUndoClaimedGalleryVisibilityEvenWhenTheReplyIsLost() = inFolder { pending ->
+        val visible=File(pending.parentFile,"visible-before-lost-reply.png")
+        val attempt=PendingGalleryWrite()
+        val result=StillPublication.saveGallery(payload,StillOutputTarget(
+            write={pending.outputStream()},
+            read={(if(visible.exists()) visible else pending).inputStream()},
+            publish={
+                assertTrue(attempt.publicationClaimed)
+                assertFalse(attempt.cancel())
+                assertTrue(pending.renameTo(visible))
+                throw IOException("Provider changed visibility before its reply was lost")
+            },
+            discard={error("No rollback is permitted after the visibility claim")},
+        ),attempt) { visible.exists() }
+        assertEquals(StillPublication.Result.VERIFIED,result)
+        assertArrayEquals(payload,visible.readBytes())
+    }
+
+    @Test fun cancelledGalleryWithUnconfirmedRollbackDoesNotClaimThatNothingWasSaved() = inFolder { file ->
+        val attempt=PendingGalleryWrite()
+        val result=StillPublication.saveGallery(payload,StillOutputTarget(
+            write={file.outputStream()},
+            read={object:java.io.FilterInputStream(file.inputStream()) {
+                override fun close() {
+                    super.close()
+                    assertTrue(attempt.cancel())
+                }
+            }},
+            publish={error("Cancelled pending bytes must never become visible")},
+            discard={false},
+        ),attempt) { error("Visibility was never requested") }
+        assertEquals(StillPublication.Result.CLEANUP_UNCONFIRMED,result)
+        assertArrayEquals(payload,file.readBytes())
+    }
+
     @Test fun lostGalleryCommitReplyMustNotDeleteTheAlreadyPublishedFile() = inFolder { pending ->
         val public=File(pending.parentFile,"published.png")
         val events=mutableListOf<String>()

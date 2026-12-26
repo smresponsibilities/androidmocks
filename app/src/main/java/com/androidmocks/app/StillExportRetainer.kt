@@ -12,6 +12,37 @@ internal class StillExportRetainer {
     val galleryReview = GalleryStillReview()
     private var galleryImage by mutableStateOf<PublishedGalleryStill?>(null)
     private var galleryProject by mutableStateOf<String?>(null)
+    private var galleryAttempt:PendingGalleryWrite?=null
+
+    val canCancelExport:Boolean get() {
+        revision
+        return session.canCancelPreparation || galleryAttempt?.canCancel==true
+    }
+
+    fun stageGallery(token:Long,attempt:PendingGalleryWrite) {
+        check(token==session.generation && session.stage==StillExportSession.Stage.PUBLISHING &&
+            session.destination==StillDestination.GALLERY && galleryAttempt==null)
+        galleryAttempt=attempt
+        message=R.string.still_gallery_pending
+        changed()
+    }
+
+    fun gallerySealed(token:Long) {
+        val attempt=galleryAttempt ?: return
+        if(token==session.generation && session.stage==StillExportSession.Stage.PUBLISHING) {
+            if(attempt.publicationClaimed && galleryProject!=null) message=R.string.still_finishing
+            changed()
+        }
+    }
+
+    fun cancelExport() {
+        val attempt=galleryAttempt
+        if(attempt==null) cancelPreparation()
+        else if(attempt.cancel()) {
+            message=R.string.still_cancelling
+            changed()
+        }
+    }
 
     fun markGalleryProject(id:String) { galleryProject=id }
 
@@ -20,6 +51,7 @@ internal class StillExportRetainer {
 
     fun keepGalleryFor(id:String) {
         if(galleryProject!=null && galleryProject!=id) {
+            galleryAttempt?.cancel()
             clearGalleryReview()
             message=0
         }
@@ -46,6 +78,7 @@ internal class StillExportRetainer {
     fun finishGallery(token:Long,receipt:GalleryStillWrite,message:Int) {
         if(session.stage!=StillExportSession.Stage.PUBLISHING || session.destination!=StillDestination.GALLERY) return
         if(session.finish(token)) {
+            galleryAttempt=null
             galleryImage=receipt.image.takeIf { galleryProject!=null }
             this.message=if(galleryProject!=null) message else 0
             changed()
@@ -67,6 +100,8 @@ internal class StillExportRetainer {
         }
     }
     fun dispose() {
+        galleryAttempt?.cancel()
+        galleryAttempt=null
         clearGalleryReview()
         session.finish(session.generation)
         worker.shutdown()

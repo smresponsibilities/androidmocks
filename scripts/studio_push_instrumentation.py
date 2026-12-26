@@ -43,6 +43,7 @@ SUITES = {
             "recoversAConfirmedVisibleImageWhenTheVisibilityReplyIsLost",
             "productionGalleryWriterConfirmsItsExactVisibleImage",
             "acknowledgedVisibleRowWithChangedBytesIsNotReportedSavedOrDeleted",
+            "pendingGalleryCancellationRollsBackItsRowAndAFreshRetryCommitsExactBytes",
             "rollbackRemovesOnlyItsStillPendingRow",
         ),
         "ScreenshotRegistryContractTest": (
@@ -158,11 +159,12 @@ def verify_compact_still_journey(receipt: str) -> dict:
         "exactGalleryReviewUserActions=1",
         "compactInput=foreground-tagged-touch",
         "compactMinimumTargetDp=48",
+        "compactUiState=foreground-tagged-fresh",
     ], ("motionTabToOrbitMs", "endToPlayheadMs", "exportToGalleryActionMs", "saveToConfirmedGalleryMs",
         "reviewToVerifiedPreviewMs"))
     return {"guestActions": 5, "scrolled": False, "matchesSelectedPlayhead": True,
             "galleryReviewActions": 1, "input": "foreground-tagged-touch", "minimumTargetDp": 48,
-            "observedMs": durations}
+            "visibleUiState": "foreground-tagged-fresh", "observedMs": durations}
 
 
 def main() -> None:

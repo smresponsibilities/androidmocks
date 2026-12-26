@@ -19,6 +19,11 @@ internal object StudioActionId {
     const val SAVE_GALLERY="studio_action_save_gallery"
     const val REVIEW_GALLERY="studio_action_review_gallery"
     const val CLOSE_REVIEW="studio_action_close_gallery_review"
+    const val DISPLAYED_PLAYHEAD="studio_state_playhead"
+    const val EXPORT_PLAYHEAD="studio_state_export_playhead"
+    const val EXPORT_STATUS="studio_state_export_status"
+    const val REVIEW_DIMENSIONS="studio_state_review_dimensions"
+    const val REVIEW_IMAGE="studio_state_review_image"
 }
 
 internal fun Modifier.studioActionId(id:String):Modifier =

@@ -220,7 +220,7 @@ class RecordingSystemPickerTest {
         val endAt=tapCompactControl(R.string.motion_end_frame,StudioActionId.END_POSE)
         val position=MotionSeconds.format(timeline.durationUs)
         val timelineText=context.getString(R.string.motion_time,position,position)
-        awaitStudio { it.isVisibleToUser && it.text?.toString()==timelineText }
+        VerifiedStudioTouch(ui,context).awaitVisibleLabel(StudioActionId.DISPLAYED_PLAYHEAD,timelineText)
         steps["endToPlayheadMs"]=SystemClock.elapsedRealtime()-endAt
         scenario.onActivity { activity ->
             assertEquals("Reviewing the endpoint must not write the authoring camera",authored,activity.activeDocument)
@@ -234,13 +234,13 @@ class RecordingSystemPickerTest {
         val before=ownedGalleryPngs()
         val sheetAt=tapCompactControl(R.string.studio_export,StudioActionId.EXPORT)
         val sheetPosition=context.getString(R.string.motion_export_frame,position)
-        awaitStudio { it.isVisibleToUser && it.text?.toString()==sheetPosition }
+        VerifiedStudioTouch(ui,context).awaitVisibleLabel(StudioActionId.EXPORT_PLAYHEAD,sheetPosition)
         val publishAt=tapCompactControl(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
         steps["exportToGalleryActionMs"]=publishAt-sheetAt
         val savedMessage=context.getString(R.string.still_saved)
         var output:Uri?=null
         try {
-            awaitStudio { it.isVisibleToUser && it.text?.toString()==savedMessage }
+            VerifiedStudioTouch(ui,context).awaitVisibleLabel(StudioActionId.EXPORT_STATUS,savedMessage)
             val added=ownedGalleryPngs()-before
             assertEquals("Expected exactly one new app-created Gallery image",1,added.size)
             val item=added.single().also { output=it }
@@ -269,12 +269,8 @@ class RecordingSystemPickerTest {
             val reviewAt=tapCompactControl(R.string.still_gallery_review,StudioActionId.REVIEW_GALLERY)
             val exactDimensions=context.getString(R.string.still_gallery_review_size,actual.size.width,actual.size.height)
             val description=context.getString(R.string.still_gallery_review_preview)
-            awaitStudio("saved image review shows a decoded preview",foregroundOnly=true) {
-                it.isVisibleToUser && it.contentDescription?.toString()==description
-            }
-            awaitStudio("saved image review exposes original dimensions",foregroundOnly=true) {
-                it.isVisibleToUser && it.text?.toString()==exactDimensions
-            }
+            VerifiedStudioTouch(ui,context).awaitVisibleLabel(StudioActionId.REVIEW_IMAGE,description)
+            VerifiedStudioTouch(ui,context).awaitVisibleLabel(StudioActionId.REVIEW_DIMENSIONS,exactDimensions)
             steps["reviewToVerifiedPreviewMs"]=SystemClock.elapsedRealtime()-reviewAt
             tapCompactControl(R.string.still_gallery_review_close,StudioActionId.CLOSE_REVIEW)
             assertEquals(setOf(item),ownedGalleryPngs()-before)
@@ -290,6 +286,7 @@ class RecordingSystemPickerTest {
         return "motionExportUserActions=5\ncompactNoScroll=true\nexactVisiblePlayheadPng=true\n" +
             "originalSceneUnchanged=true\nsyntheticImageRemoved=true\nexactGalleryReviewUserActions=1\n" +
             "compactInput=foreground-tagged-touch\ncompactMinimumTargetDp=48\n" +
+            "compactUiState=foreground-tagged-fresh\n" +
             steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" }
     }
 

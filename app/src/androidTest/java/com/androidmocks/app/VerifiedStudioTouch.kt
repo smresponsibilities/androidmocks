@@ -82,6 +82,38 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
 
     fun assertActionable(id:Int,tag:String) { target(id,tag) }
 
+    /** Read the visible UI from a fresh tagged node after a successful gesture.
+     * The foreground canvas can visibly change before Android's cached virtual
+     * descendants update. An internal renderer getter is not a display assertion.
+     */
+    fun awaitVisibleLabel(tag:String,label:String) {
+        var last="no foreground Studio window"
+        var lastClear=Long.MIN_VALUE
+        val deadline=SystemClock.elapsedRealtime()+22_000L
+        do {
+            val now=SystemClock.elapsedRealtime()
+            if(Build.VERSION.SDK_INT>=33 && (lastClear==Long.MIN_VALUE || now-lastClear>=400L)) {
+                ui.clearCache()
+                lastClear=now
+            }
+            val owner=foregroundStudioRoots().singleOrNull()
+            if(owner!=null) {
+                val nodes=nodesIn(listOf(owner)).filter { it.viewIdResourceName?.substringAfterLast('/')==tag }
+                val current=nodes.singleOrNull()
+                val fresh=current?.refresh()==true
+                val sameOwner=current!=null && fresh && current.windowId==owner.windowId &&
+                    current.packageName?.toString()==studioPackage &&
+                    current.viewIdResourceName?.substringAfterLast('/')==tag
+                val visible=sameOwner && current?.isVisibleToUser==true
+                val exact=fresh && current?.let { labelMatches(it,label) }==true
+                last="tagged=${nodes.size} refreshed=$fresh owner=$sameOwner visible=$visible exactLabel=$exact"
+                if(visible && exact) return
+            } else last="no unique foreground Studio window"
+            SystemClock.sleep(100L)
+        } while(SystemClock.elapsedRealtime()<deadline)
+        throw AssertionError("Compact Studio state '$tag' did not expose the expected visible label: $last")
+    }
+
     fun tap(id:Int,tag:String):Long {
         val target=target(id,tag)
         val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()

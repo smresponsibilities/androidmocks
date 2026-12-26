@@ -80,7 +80,8 @@ internal object StillPng {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    fun writeGallery(context: Context, name: String, bytes: ByteArray, format: StillFormat = StillFormat.PNG): GalleryStillWrite {
+    fun writeGallery(context:Context,name:String,bytes:ByteArray,format:StillFormat=StillFormat.PNG,
+        attempt:PendingGalleryWrite=PendingGalleryWrite()):GalleryStillWrite {
         require(name.endsWith(".${format.extension}",ignoreCase=true))
         StillPublication.validate(bytes)
         val resolver = context.contentResolver
@@ -90,9 +91,23 @@ internal object StillPng {
             put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/AndroidMocks")
             put(MediaStore.Images.Media.IS_PENDING,1)
         }
+        if(attempt.cancellationRequested) {
+            attempt.sealUnpublished()
+            return GalleryStillWrite(StillPublication.Result.CANCELLED)
+        }
         val proof=PublishedStillBytes(bytes)
-        val uri=resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)
-            ?: return GalleryStillWrite(StillPublication.Result.FAILED)
+        if(attempt.cancellationRequested) {
+            attempt.sealUnpublished()
+            return GalleryStillWrite(StillPublication.Result.CANCELLED)
+        }
+        val uri=try { resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values) }
+            catch (_:Exception) { null }
+        if(uri==null) {
+            // Without the exact returned URI we cannot prove what the provider
+            // did, or safely infer a pending row by filename or creation time.
+            attempt.sealUnpublished()
+            return GalleryStillWrite(StillPublication.Result.CLEANUP_UNCONFIRMED)
+        }
         val result=StillPublication.saveGallery(bytes,StillOutputTarget(
             write={resolver.openOutputStream(uri,"wt")},
             read={openReadback(resolver,uri)},
@@ -100,7 +115,7 @@ internal object StillPng {
                 put(MediaStore.Images.Media.IS_PENDING,0)
             },"${MediaStore.Images.Media.IS_PENDING}=?",arrayOf("1"))==1},
             discard={removePendingGalleryRow(resolver,uri)},
-        )) { canConfirmGalleryVisibility(resolver,uri) }
+        ),attempt) { canConfirmGalleryVisibility(resolver,uri) }
         return GalleryStillWrite(result,if(result==StillPublication.Result.VERIFIED)
             PublishedGalleryStill(uri,name,format,proof) else null)
     }

@@ -40,6 +40,9 @@ SUITES = {
         ),
         "GalleryStillCommitTest": (
             "recoversAConfirmedVisibleImageWhenTheVisibilityReplyIsLost",
+            "productionGalleryWriterConfirmsItsExactVisibleImage",
+            "acknowledgedVisibleRowWithChangedBytesIsNotReportedSavedOrDeleted",
+            "rollbackRemovesOnlyItsStillPendingRow",
         ),
         "ScreenshotRegistryContractTest": (
             "restoredAndFreshPhotoResultsAreDispatchedToTheirOwnKey",

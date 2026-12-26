@@ -120,10 +120,10 @@ class StillPublicationTest {
             } },
             publish={ events+="publish"; true },
             discard={ error("No rollback after a verified write") },
-        )) { error("An acknowledged commit needs no recovery probe") }
+        )) { events+="visible"; true }
         assertEquals(StillPublication.Result.VERIFIED,result)
         assertArrayEquals(payload,file.readBytes())
-        assertEquals(listOf("write","write-close","read","read-close","publish"),events)
+        assertEquals(listOf("write","write-close","read","read-close","publish","visible","read","read-close"),events)
     }
 
     @Test fun filesCanRetainACleanClosedWriteWithNoReadbackButGalleryCannotPublishIt() = inFolder { file ->
@@ -161,6 +161,33 @@ class StillPublicationTest {
         assertEquals(StillPublication.Result.VERIFIED,result)
         assertEquals(listOf("read","update","visible","read"),events)
         assertArrayEquals(payload,public.readBytes())
+    }
+
+    @Test fun acknowledgedCommitIsNotSuccessWhenVisibilityOrPublishedBytesCannotBeProven() = inFolder { file ->
+        for (fault in listOf("still-pending","rewritten","read-denied")) {
+            var publications=0
+            var reads=0
+            var discards=0
+            val changed=payload.copyOf().apply { this[lastIndex]=0 }
+            val result=StillPublication.saveGallery(payload,StillOutputTarget(
+                write={file.outputStream()},
+                read={
+                    reads++
+                    if(reads==2 && fault=="read-denied") null else file.inputStream()
+                },
+                publish={
+                    publications++
+                    if(fault=="rewritten") file.writeBytes(changed)
+                    true
+                },
+                discard={discards++; file.delete()},
+            )) { fault!="still-pending" }
+            assertEquals(fault,StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED,result)
+            assertEquals(fault,1,publications)
+            assertEquals(fault,0,discards)
+            assertEquals(fault,if(fault=="still-pending") 1 else 2,reads)
+            assertArrayEquals(if(fault=="rewritten") changed else payload,file.readBytes())
+        }
     }
 
     @Test fun lostCommitWithoutExactVisibleReadbackIsReportedWithoutDeletionOrRetry() = inFolder { file ->

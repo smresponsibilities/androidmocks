@@ -30,7 +30,9 @@ target; Motion must become selected and the previous Device tab must clear.
 The import receipt is recorded before
 this second phase, after removing the test-only recording so export uses only
 the committed local still. The test waits for a visible app-owned PNG and compares its sampled mask to
-the exact native playhead and to a different initial pose. It times the visible
+the exact native playhead and to a different initial pose. Production likewise
+requires a visible row with exact byte readback, even on an acknowledged
+MediaStore update. Only the attempt's still-pending row can be rolled back. It times the visible
 controls and durable save separately from renderer reference captures.
 A different, test-only Gallery route measures camera-motion MP4 encoding and
 verified visibility. Public MP4 remains off. Neither guest measurement is a

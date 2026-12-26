@@ -193,9 +193,11 @@ class RecordingSystemPickerTest {
         val steps=LinkedHashMap<String,Long>()
         val motionTag=studioInspectorTabTag(R.string.studio_motion)
         val deviceTag=studioInspectorTabTag(R.string.studio_device)
+        // Android's Compose bridge deliberately omits ACTION_CLICK for an
+        // already-selected tab. The inactive tab must still be actionable.
         fun tabState(node:AccessibilityNodeInfo,tag:String,selected:Boolean):Boolean =
             node.viewIdResourceName?.substringAfterLast('/')==tag && node.isVisibleToUser &&
-                node.isClickable && node.isSelected==selected
+                node.isEnabled && node.isSelected==selected && node.isClickable!=selected
         // The actual Device tab must start selected, then lose selection;
         // visible Motion content alone missed a stale tab indicator last run.
         awaitStudio("initial selected Device tab",foregroundOnly=true) { tabState(it,deviceTag,true) }

@@ -51,7 +51,7 @@ internal object StillPublication {
 
     /** A MediaStore reply can fail after visibility changed. After invoking the
      * update, this transaction will never delete the row, even if confirmation
-     * fails. Exact visible readback can resolve a lost acknowledgement safely.
+     * fails. Require exact visible readback for both acknowledged and lost replies.
      */
     fun saveGallery(bytes:ByteArray,target:StillOutputTarget,confirmVisible:()->Boolean):Result {
         try {
@@ -63,9 +63,9 @@ internal object StillPublication {
             checkInterrupted()
         } catch (_:Exception) { return failed(target) }
 
-        val acknowledged=try { target.publish() } catch (_:Exception) { false }
-        if (acknowledged) return Result.VERIFIED
-        // The update may already have moved this exact row out of pending state.
+        try { target.publish() } catch (_:Exception) { /* Verify the exact row below. */ }
+        // An acknowledged update is not evidence of the visible bytes. Equally,
+        // a lost reply does not mean the update failed. Always prove both.
         val visible=if (Thread.currentThread().isInterrupted) false else
             try { confirmVisible() } catch (_:Exception) { false }
         return if (visible && verify(bytes,target.read)==Readback.MATCH) Result.VERIFIED

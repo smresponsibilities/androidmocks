@@ -1,7 +1,9 @@
 package com.androidmocks.app
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.net.Uri
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -20,20 +22,8 @@ class GalleryStillCommitTest {
     @Test fun recoversAConfirmedVisibleImageWhenTheVisibilityReplyIsLost() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val resolver=context.contentResolver
-        val bytes=ByteArrayOutputStream().use { out ->
-            val bitmap=Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
-            try {
-                bitmap.eraseColor(0xffc44952.toInt())
-                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out))
-                out.toByteArray()
-            } finally { bitmap.recycle() }
-        }
-        val item=checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME,"androidmocks-commit-test-${UUID.randomUUID()}.png")
-            put(MediaStore.Images.Media.MIME_TYPE,"image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/AndroidMocks")
-            put(MediaStore.Images.Media.IS_PENDING,1)
-        }))
+        val bytes=png(0xffc44952.toInt())
+        val item=insertPending()
         try {
             assertFalse(StillPng.canConfirmGalleryVisibility(resolver,item))
             val receipt=StillPublication.saveGallery(bytes,StillOutputTarget(
@@ -51,5 +41,109 @@ class GalleryStillCommitTest {
             assertTrue(StillPng.canConfirmGalleryVisibility(resolver,item))
             assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(item)).use { it.readBytes() })
         } finally { resolver.delete(item,null,null) }
+    }
+
+    @Test fun productionGalleryWriterConfirmsItsExactVisibleImage() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver=context.contentResolver
+        val collection=MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val filename="androidmocks-gallery-proof-"+UUID.randomUUID()+".png"
+        val bytes=png(0xff589c39.toInt())
+        fun exactItem():Uri? {
+            val id=MediaStore.Images.Media._ID
+            val name=MediaStore.Images.Media.DISPLAY_NAME
+            val path=MediaStore.Images.Media.RELATIVE_PATH
+            return checkNotNull(resolver.query(collection,arrayOf(id),"$name=? AND $path=?",
+                arrayOf(filename,"Pictures/AndroidMocks/"),null)).use { rows ->
+                if(!rows.moveToFirst()) null else {
+                    val item=ContentUris.withAppendedId(collection,rows.getLong(0))
+                    assertFalse("Synthetic output name must identify one item",rows.moveToNext())
+                    item
+                }
+            }
+        }
+        assertNull(exactItem())
+        try {
+            assertEquals(StillPublication.Result.VERIFIED,StillPng.writeGallery(context,filename,bytes))
+            val item=checkNotNull(exactItem())
+            assertTrue(StillPng.canConfirmGalleryVisibility(resolver,item))
+            assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(item)).use { it.readBytes() })
+        } finally { exactItem()?.let { assertEquals(1,resolver.delete(it,null,null)) } }
+    }
+
+    @Test fun acknowledgedVisibleRowWithChangedBytesIsNotReportedSavedOrDeleted() {
+        val resolver=InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        val intended=png(0xffc44952.toInt())
+        val changed=png(0xff307084.toInt())
+        assertFalse(intended.contentEquals(changed))
+        val item=insertPending()
+        var publicationRequests=0
+        var rollbackRequests=0
+        try {
+            val result=StillPublication.saveGallery(intended,StillOutputTarget(
+                write={resolver.openOutputStream(item,"wt")},
+                read={resolver.openInputStream(item)},
+                publish={
+                    publicationRequests++
+                    makeVisible(item)
+                    // Simulate an acknowledged provider changing the bytes at
+                    // the visibility boundary, using this real disposable row.
+                    checkNotNull(resolver.openOutputStream(item,"wt")).use { it.write(changed) }
+                    true
+                },
+                discard={rollbackRequests++; StillPng.removePendingGalleryRow(resolver,item)},
+            )) { StillPng.canConfirmGalleryVisibility(resolver,item) }
+            assertEquals(StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED,result)
+            assertEquals(1,publicationRequests)
+            assertEquals(0,rollbackRequests)
+            assertTrue(StillPng.canConfirmGalleryVisibility(resolver,item))
+            assertArrayEquals(changed,checkNotNull(resolver.openInputStream(item)).use { it.readBytes() })
+        } finally { assertEquals(1,resolver.delete(item,null,null)) }
+    }
+
+    @Test fun rollbackRemovesOnlyItsStillPendingRow() {
+        val resolver=InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        val pending=insertPending()
+        val visible=insertPending()
+        val bytes=png(0xff3264a9.toInt())
+        try {
+            checkNotNull(resolver.openOutputStream(visible,"wt")).use { it.write(bytes) }
+            makeVisible(visible)
+            assertFalse(StillPng.removePendingGalleryRow(resolver,visible))
+            assertTrue(StillPng.canConfirmGalleryVisibility(resolver,visible))
+            assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(visible)).use { it.readBytes() })
+            assertTrue(StillPng.removePendingGalleryRow(resolver,pending))
+            assertEquals(0,resolver.delete(pending,null,null))
+            assertTrue(StillPng.removePendingGalleryRow(resolver,pending))
+        } finally {
+            resolver.delete(pending,null,null)
+            assertEquals(1,resolver.delete(visible,null,null))
+        }
+    }
+
+    private fun makeVisible(item:Uri) {
+        val resolver=InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        assertEquals(1,resolver.update(item,ContentValues().apply {
+            put(MediaStore.Images.Media.IS_PENDING,0)
+        },null,null))
+    }
+
+    private fun insertPending():Uri {
+        val resolver=InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        return checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME,"androidmocks-commit-test-${UUID.randomUUID()}.png")
+            put(MediaStore.Images.Media.MIME_TYPE,"image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/AndroidMocks")
+            put(MediaStore.Images.Media.IS_PENDING,1)
+        }))
+    }
+
+    private fun png(color:Int):ByteArray=ByteArrayOutputStream().use { out ->
+        val bitmap=Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(color)
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out))
+            out.toByteArray()
+        } finally { bitmap.recycle() }
     }
 }

@@ -90,18 +90,44 @@ internal object StillPng {
             read={openReadback(resolver,uri)},
             publish={resolver.update(uri,ContentValues().apply {
                 put(MediaStore.Images.Media.IS_PENDING,0)
-            },null,null)==1},
-            discard={resolver.delete(uri,null,null)>0},
+            },"${MediaStore.Images.Media.IS_PENDING}=?",arrayOf("1"))==1},
+            discard={removePendingGalleryRow(resolver,uri)},
         )) { canConfirmGalleryVisibility(resolver,uri) }
     }
 
-    /** Check only the one output URI just inserted by this call. A missing,
-     * hidden or malformed row is not a confirmed publish. */
+    /** Never treat an unreadable exact item as absent or visible. */
     @RequiresApi(Build.VERSION_CODES.Q)
-    internal fun canConfirmGalleryVisibility(resolver: ContentResolver,uri: Uri): Boolean =
-        resolver.query(uri,arrayOf(MediaStore.Images.Media.IS_PENDING),null,null,null)?.use { row ->
-            row.count==1 && row.moveToFirst() && row.getType(0)==Cursor.FIELD_TYPE_INTEGER && row.getInt(0)==0
-        } ?: false
+    private fun galleryPendingState(resolver:ContentResolver,uri:Uri):Int? {
+        val cursor=resolver.query(uri,arrayOf(MediaStore.Images.Media.IS_PENDING),null,null,null)
+            ?: throw java.io.IOException("Cannot inspect the exact Gallery image")
+        return cursor.use { row ->
+            if (!row.moveToFirst()) null
+            else {
+                if (row.count!=1 || row.getType(0)!=Cursor.FIELD_TYPE_INTEGER)
+                    throw java.io.IOException("Invalid Gallery item state")
+                val state=row.getInt(0)
+                if (state !in 0..1) throw java.io.IOException("Unknown Gallery item state")
+                state
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    internal fun canConfirmGalleryVisibility(resolver:ContentResolver,uri:Uri):Boolean =
+        galleryPendingState(resolver,uri)==0
+
+    /** Rollback applies to this attempt's new row only if it is still pending
+     * at deletion time. Never remove any image that may have become visible. */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    internal fun removePendingGalleryRow(resolver:ContentResolver,uri:Uri):Boolean =
+        when (galleryPendingState(resolver,uri)) {
+            null -> true
+            0 -> false
+            else -> {
+                resolver.delete(uri,"${MediaStore.Images.Media.IS_PENDING}=?",arrayOf("1"))
+                galleryPendingState(resolver,uri)==null
+            }
+        }
 
     /** An unknown-size pipe is not a stable readback proof. Never consume one to check an export. */
     private fun openReadback(resolver: ContentResolver,uri: Uri): InputStream? {

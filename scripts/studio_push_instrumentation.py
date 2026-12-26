@@ -44,6 +44,7 @@ SUITES = {
             "productionGalleryWriterConfirmsItsExactVisibleImage",
             "acknowledgedVisibleRowWithChangedBytesIsNotReportedSavedOrDeleted",
             "pendingGalleryCancellationRollsBackItsRowAndAFreshRetryCommitsExactBytes",
+            "uncertainGallerySaveRechecksOnlyItsExactVisibleImageWithoutWritingAgain",
             "rollbackRemovesOnlyItsStillPendingRow",
         ),
         "ScreenshotRegistryContractTest": (

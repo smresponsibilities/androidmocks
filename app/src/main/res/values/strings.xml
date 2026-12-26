@@ -158,7 +158,12 @@
     <string name="still_saved_unverified">Image written. This provider did not let AndroidMocks verify it. Open the file before sharing.</string>
     <string name="still_destination_error">Could not write a complete image. Try another destination.</string>
     <string name="still_incomplete_output">Could not finish the export or confirm cleanup. Check the destination for an incomplete file.</string>
-    <string name="still_gallery_publish_unconfirmed">Gallery didn’t confirm the save. Check the AndroidMocks album before retrying.</string>
+    <string name="still_gallery_publish_unconfirmed">Gallery didn’t confirm the save. Check this image before saving another copy.</string>
+    <string name="still_gallery_check">Check this Gallery save</string>
+    <string name="still_gallery_another_action">Save another copy…</string>
+    <string name="still_gallery_another">Save another Gallery image?</string>
+    <string name="still_gallery_new_copy">Save new copy</string>
+    <string name="still_gallery_another_note">The earlier image might already be in Gallery. Saving again creates a separate image.</string>
     <string name="still_files_existing">The existing file was not changed. Save again with a new name.</string>
     <string name="still_files_unsupported">Files could not confirm an empty destination. Try another folder or Gallery.</string>
     <string name="still_files_incomplete">The saved file does not match this image. Check the incomplete file in Files and save again with a new name.</string>

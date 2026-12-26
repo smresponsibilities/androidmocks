@@ -1,5 +1,8 @@
 package com.androidmocks.app
 
+import android.content.ContentResolver
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -10,7 +13,7 @@ import java.util.concurrent.Executors
 internal class StillExportRetainer {
     val session = StillExportSession()
     val galleryReview = GalleryStillReview()
-    private var galleryImage by mutableStateOf<PublishedGalleryStill?>(null)
+    private var galleryWrite by mutableStateOf<GalleryStillWrite?>(null)
     private var galleryProject by mutableStateOf<String?>(null)
     private var galleryAttempt:PendingGalleryWrite?=null
 
@@ -46,8 +49,26 @@ internal class StillExportRetainer {
 
     fun markGalleryProject(id:String) { galleryProject=id }
 
-    fun galleryImageFor(id:String?):PublishedGalleryStill? =
-        galleryImage.takeIf { id!=null && galleryProject==id }
+    fun galleryCheckFor(id:String?):GalleryStillIdentity? =
+        galleryWrite?.identity.takeIf {
+            id!=null && galleryProject==id &&
+                (message==R.string.still_saved || message==R.string.still_gallery_publish_unconfirmed)
+        }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun checkGallery(resolver:ContentResolver,id:String) {
+        val identity=galleryCheckFor(id) ?: return
+        val receipt=galleryWrite ?: return
+        galleryReview.open(resolver,identity) {
+            // A dismissal, new export or project switch cannot attach an old
+            // asynchronous confirmation to the new Studio scene.
+            if(galleryProject==id && galleryWrite===receipt &&
+                receipt.result==StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED) {
+                galleryWrite=GalleryStillWrite(StillPublication.Result.VERIFIED,identity)
+                message=R.string.still_saved
+            }
+        }
+    }
 
     fun keepGalleryFor(id:String) {
         if(galleryProject!=null && galleryProject!=id) {
@@ -59,8 +80,9 @@ internal class StillExportRetainer {
 
     fun clearGalleryReview() {
         galleryReview.dismiss()
-        if(galleryImage!=null && message==R.string.still_saved) message=0
-        galleryImage=null
+        if(galleryWrite!=null &&
+            (message==R.string.still_saved || message==R.string.still_gallery_publish_unconfirmed)) message=0
+        galleryWrite=null
         galleryProject=null
     }
     val worker = Executors.newSingleThreadExecutor()
@@ -79,7 +101,7 @@ internal class StillExportRetainer {
         if(session.stage!=StillExportSession.Stage.PUBLISHING || session.destination!=StillDestination.GALLERY) return
         if(session.finish(token)) {
             galleryAttempt=null
-            galleryImage=receipt.image.takeIf { galleryProject!=null }
+            galleryWrite=receipt.takeIf { galleryProject!=null && receipt.identity!=null }
             this.message=if(galleryProject!=null) message else 0
             changed()
         }

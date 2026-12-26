@@ -758,10 +758,9 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun reviewSavedGallery() {
-        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q || !resumed || isDestroyed || projectLoading ||
-            document==null || exportBusy || exportMessage!=R.string.still_saved) return
-        val receipt=exportHolder.galleryImageFor(document?.projectId) ?: return
-        exportHolder.galleryReview.open(applicationContext.contentResolver,receipt)
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q || !resumed || isDestroyed || projectLoading || exportBusy) return
+        val id=document?.projectId ?: return
+        exportHolder.checkGallery(applicationContext.contentResolver,id)
     }
 
     private fun stillExportBlock(): StillExportBlock? = StillExportPreflight.block(
@@ -904,8 +903,8 @@ class MainActivity : ComponentActivity() {
             }
             RecordingFrameDialog(recording)
             val review=exportHolder.galleryReview
-            if(hasOpenProject && !projectLoading && exportHolder.galleryImageFor(document?.projectId)!=null)
-                review.state?.let { GalleryStillReviewDialog(it,review::dismiss) }
+            if(hasOpenProject && !projectLoading && exportHolder.galleryCheckFor(document?.projectId)!=null)
+                review.state?.let { GalleryStillReviewDialog(it,exportMessage==R.string.still_gallery_publish_unconfirmed,review::dismiss) }
             if (!hasOpenProject) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center) {
@@ -932,7 +931,7 @@ class MainActivity : ComponentActivity() {
                     ::pauseMotion,::chooseSavedMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.canCancelExport,exportHolder::cancelExport,exportHolder::cancelPreparation,::changeStillExport,::exportStill,
-                    if(exportHolder.galleryImageFor(document?.projectId)!=null && exportMessage==R.string.still_saved && !projectLoading) ::reviewSavedGallery else null),
+                    if(exportHolder.galleryCheckFor(document?.projectId)!=null && !projectLoading) ::reviewSavedGallery else null),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
 

@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,6 +33,8 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
     reviewGallery:(()->Unit)?,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
     chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,showDevice:()->Unit,save:(StillDestination)->Unit) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var confirmAnotherGalleryImage by remember { mutableStateOf(false) }
+    val uncertainGallery=reviewGallery!=null && message==R.string.still_gallery_publish_unconfirmed
     val optionsEnabled = !busy && block!=StillExportBlock.PROJECT_UNAVAILABLE &&
         block!=StillExportBlock.MEDIA_ACTIVE && block!=StillExportBlock.CAMERA_ACTIVE
     ModalBottomSheet(onDismissRequest=dismiss,containerColor=StudioDock,
@@ -47,7 +50,7 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             }
             if(reviewGallery!=null) OutlinedButton(onClick=reviewGallery,
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).studioActionId(StudioActionId.REVIEW_GALLERY)) {
-                Text(stringResource(R.string.still_gallery_review))
+                Text(stringResource(if(uncertainGallery) R.string.still_gallery_check else R.string.still_gallery_review))
             }
             val fileType=stringResource(if(format==StillFormat.PNG) R.string.still_format_png else R.string.still_format_jpeg)
             val background=stringResource(if(transparent) R.string.still_transparent else R.string.still_background)
@@ -97,9 +100,10 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             // Finish the common path before optional formatting; no scroll-to-save
             // through aspect/size/alpha controls on a compact or large-text screen.
             Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) Button(onClick={save(StillDestination.GALLERY)},enabled=block==null,
+                if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) Button(
+                    onClick={if(uncertainGallery) confirmAnotherGalleryImage=true else save(StillDestination.GALLERY)},enabled=block==null,
                     modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).studioActionId(StudioActionId.SAVE_GALLERY)) {
-                    Text(stringResource(R.string.still_gallery))
+                    Text(stringResource(if(uncertainGallery) R.string.still_gallery_another_action else R.string.still_gallery))
                 }
                 OutlinedButton(onClick={save(StillDestination.DOCUMENT)},enabled=block==null,
                     modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_save_to_files)) }
@@ -107,5 +111,17 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
                     modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_share)) }
             }
         }
+    }
+    if(uncertainGallery && confirmAnotherGalleryImage) {
+        AlertDialog(onDismissRequest={confirmAnotherGalleryImage=false},
+            title={Text(stringResource(R.string.still_gallery_another))},
+            text={Text(stringResource(R.string.still_gallery_another_note))},
+            confirmButton={TextButton(onClick={
+                confirmAnotherGalleryImage=false
+                if(block==null) save(StillDestination.GALLERY)
+            },modifier=Modifier.heightIn(min=48.dp)) {Text(stringResource(R.string.still_gallery_new_copy))}},
+            dismissButton={TextButton(onClick={confirmAnotherGalleryImage=false},modifier=Modifier.heightIn(min=48.dp)) {
+                Text(stringResource(android.R.string.cancel))
+            } })
     }
 }

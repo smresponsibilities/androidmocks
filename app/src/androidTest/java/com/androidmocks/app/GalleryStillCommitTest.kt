@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -166,6 +167,103 @@ class GalleryStillCommitTest {
                 retry?.let { assertEquals(1,resolver.delete(it,null,null)) }
                 assertEquals(1,resolver.delete(sibling,null,null))
             }
+        }
+    }
+
+    @Test fun uncertainGallerySaveRechecksOnlyItsExactVisibleImageWithoutWritingAgain() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val resolver=instrumentation.targetContext.contentResolver
+        val bytes=png(0xff589c39.toInt())
+        val changed=png(0xff307084.toInt())
+        val created=insertPending()
+        val sibling=insertPending()
+        val project="exact-project"
+        lateinit var holder:StillExportRetainer
+        instrumentation.runOnMainSync { holder=StillExportRetainer() }
+        var publications=0
+        var rollbacks=0
+        fun replace(uri:Uri,value:ByteArray) {
+            checkNotNull(resolver.openOutputStream(uri,"wt")).use { it.write(value) }
+        }
+        fun waitForReview():GalleryStillReview.State {
+            val deadline=SystemClock.elapsedRealtime()+8_000
+            do {
+                var state:GalleryStillReview.State?=null
+                instrumentation.runOnMainSync { state=holder.galleryReview.state }
+                if(state is GalleryStillReview.State.Ready || state===GalleryStillReview.State.Unavailable)
+                    return checkNotNull(state)
+                SystemClock.sleep(20)
+            } while(SystemClock.elapsedRealtime()<deadline)
+            error("Exact Gallery review did not finish")
+        }
+        try {
+            replace(sibling,bytes)
+            makeVisible(sibling)
+            val identity=GalleryStillIdentity(created,"original.png",StillFormat.PNG,PublishedStillBytes(bytes))
+            val attempt=PendingGalleryWrite()
+            val receipt=GalleryStillWrite.exactRow(identity,bytes,StillOutputTarget(
+                write={resolver.openOutputStream(created,"wt")},
+                read={resolver.openInputStream(created)},
+                publish={
+                    publications++
+                    makeVisible(created)
+                    throw IOException("Injected lost visibility reply")
+                },
+                discard={rollbacks++; StillPng.removePendingGalleryRow(resolver,created)},
+            ),attempt) { throw IOException("Injected temporary exact-row query failure") }
+            assertEquals(StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED,receipt.result)
+            assertNull(receipt.image)
+            assertSame(identity,receipt.identity)
+            assertTrue(StillPng.canConfirmGalleryVisibility(resolver,created))
+            instrumentation.runOnMainSync {
+                val token=holder.session.begin(identity.name,identity.format,StillDestination.GALLERY)
+                assertTrue(holder.session.captured(token))
+                assertTrue(holder.session.ready(token,bytes))
+                assertSame(bytes,holder.session.galleryBytes())
+                holder.markGalleryProject(project)
+                holder.stageGallery(token,attempt)
+                holder.finishGallery(token,receipt,R.string.still_gallery_publish_unconfirmed)
+                assertNull(holder.galleryCheckFor("other-project"))
+                holder.checkGallery(resolver,"other-project")
+                assertNull(holder.galleryReview.state)
+            }
+
+            // A matching sibling must not hide overwritten bytes on the owned URI.
+            replace(created,changed)
+            instrumentation.runOnMainSync { holder.checkGallery(resolver,project) }
+            assertSame(GalleryStillReview.State.Unavailable,waitForReview())
+            instrumentation.runOnMainSync {
+                assertEquals(R.string.still_gallery_publish_unconfirmed,holder.message)
+                holder.galleryReview.dismiss()
+            }
+            assertArrayEquals(changed,checkNotNull(resolver.openInputStream(created)).use { it.readBytes() })
+            assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(sibling)).use { it.readBytes() })
+
+            // Once the exact original bytes are readable again, the same action
+            // recovers the verified result and a preview, without another save.
+            replace(created,bytes)
+            instrumentation.runOnMainSync { holder.checkGallery(resolver,project) }
+            val ready=waitForReview() as GalleryStillReview.State.Ready
+            try {
+                assertEquals("original.png",ready.name)
+                assertEquals(2,ready.preview.size.width)
+                assertEquals(0xff589c39.toInt(),ready.preview.bitmap.getPixel(1,1))
+                instrumentation.runOnMainSync {
+                    assertEquals(R.string.still_saved,holder.message)
+                    assertSame(identity,holder.galleryCheckFor(project))
+                    holder.keepGalleryFor("other-project")
+                    assertNull(holder.galleryCheckFor(project))
+                    assertNull(holder.galleryReview.state)
+                }
+            } finally { ready.preview.bitmap.recycle() }
+            assertEquals(1,publications)
+            assertEquals(0,rollbacks)
+            assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(created)).use { it.readBytes() })
+            assertArrayEquals(bytes,checkNotNull(resolver.openInputStream(sibling)).use { it.readBytes() })
+        } finally {
+            instrumentation.runOnMainSync { holder.dispose() }
+            if(hasImageIncludingPending(resolver,created)) assertEquals(1,resolver.delete(created,null,null))
+            if(hasImageIncludingPending(resolver,sibling)) assertEquals(1,resolver.delete(sibling,null,null))
         }
     }
 

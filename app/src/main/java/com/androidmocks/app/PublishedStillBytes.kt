@@ -3,7 +3,7 @@ package com.androidmocks.app
 import java.io.InputStream
 import java.security.MessageDigest
 
-/** This is a receipt for the bytes that passed publication, not a cache of the image. */
+/** Identity of the attempted output bytes, not an image cache or proof of publication. */
 internal class PublishedStillBytes(bytes:ByteArray) {
     private val size=bytes.size
     init { StillPublication.validate(bytes) }

@@ -27,6 +27,11 @@ checks the exact authorized source through the app-owned Gallery route. The
 candidate gate separately decodes the actual Gallery readback, requires a project
 switch with pending bytes to remove only its own row without asking for visibility,
 and retains the partial-write, explicit cancel and lost-acknowledgement controls.
+If Gallery cannot confirm an image save after the visibility request, Studio
+can recheck that same row and the attempted byte digest, without writing or
+deleting anything. Saving another copy requires a separate confirmation.
+The handle is in memory for the current project only; it is not a scan of the
+album and does not survive process death.
 These checks use disposable API 36 rows and no path exposes user MP4 export.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing

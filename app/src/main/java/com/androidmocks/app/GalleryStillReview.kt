@@ -50,7 +50,7 @@ internal class GalleryStillReview {
     private var inFlight:State.Loading?=null
 
     @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.Q)
-    fun open(resolver:ContentResolver,receipt:PublishedGalleryStill) {
+    fun open(resolver:ContentResolver,receipt:GalleryStillIdentity,verified:()->Unit) {
         if(state!=null) return
         if(inFlight!=null) { state=State.Closing; return }
         val attempt=State.Loading()
@@ -60,8 +60,13 @@ internal class GalleryStillReview {
             val preview=runCatching { StillPng.previewPublishedGallery(resolver,receipt) }.getOrNull()
             handler.post {
                 if(inFlight===attempt) inFlight=null
-                if(state===attempt) state=preview?.let { State.Ready(receipt.name,it) } ?: State.Unavailable
-                else {
+                if(state===attempt) {
+                    if(preview==null) state=State.Unavailable
+                    else {
+                        state=State.Ready(receipt.name,preview)
+                        verified()
+                    }
+                } else {
                     // Was never submitted to Compose.
                     preview?.bitmap?.recycle()
                     if(state===State.Closing) state=null
@@ -79,9 +84,9 @@ internal class GalleryStillReview {
 }
 
 @Composable
-internal fun GalleryStillReviewDialog(state:GalleryStillReview.State,dismiss:()->Unit) {
+internal fun GalleryStillReviewDialog(state:GalleryStillReview.State,checking:Boolean,dismiss:()->Unit) {
     AlertDialog(onDismissRequest=dismiss,
-        title={ Text(stringResource(R.string.still_gallery_review_title)) },
+        title={ Text(stringResource(if(checking) R.string.still_gallery_check else R.string.still_gallery_review_title)) },
         text={ Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             when(state) {
                 is GalleryStillReview.State.Ready -> {

@@ -18,10 +18,26 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 
-internal class PublishedGalleryStill(val uri:Uri,val name:String,val format:StillFormat,val proof:PublishedStillBytes)
+/** Exact app-owned row and digest; an identity does not assert visibility. */
+internal class GalleryStillIdentity(val uri:Uri,val name:String,val format:StillFormat,val proof:PublishedStillBytes)
 
-internal data class GalleryStillWrite(val result:StillPublication.Result,val image:PublishedGalleryStill?=null) {
-    init { require((result==StillPublication.Result.VERIFIED)==(image!=null)) }
+internal data class GalleryStillWrite(val result:StillPublication.Result,val identity:GalleryStillIdentity?=null) {
+    init {
+        require((result==StillPublication.Result.VERIFIED ||
+            result==StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED)==(identity!=null))
+    }
+    val image:GalleryStillIdentity? get() = identity.takeIf { result==StillPublication.Result.VERIFIED }
+
+    companion object {
+        /** Only a run that actually claimed publication can carry a recovery handle. */
+        fun exactRow(still:GalleryStillIdentity,bytes:ByteArray,target:StillOutputTarget,
+            attempt:PendingGalleryWrite,confirmVisible:()->Boolean):GalleryStillWrite {
+            val result=StillPublication.saveGallery(bytes,target,attempt,confirmVisible)
+            return GalleryStillWrite(result,still.takeIf {
+                result==StillPublication.Result.VERIFIED || result==StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED
+            })
+        }
+    }
 }
 
 /** CPU conversion, compression and provider writes run off the native owner thread. */
@@ -108,7 +124,8 @@ internal object StillPng {
             attempt.sealUnpublished()
             return GalleryStillWrite(StillPublication.Result.CLEANUP_UNCONFIRMED)
         }
-        val result=StillPublication.saveGallery(bytes,StillOutputTarget(
+        val still=GalleryStillIdentity(uri,name,format,proof)
+        return GalleryStillWrite.exactRow(still,bytes,StillOutputTarget(
             write={resolver.openOutputStream(uri,"wt")},
             read={openReadback(resolver,uri)},
             publish={resolver.update(uri,ContentValues().apply {
@@ -116,14 +133,13 @@ internal object StillPng {
             },"${MediaStore.Images.Media.IS_PENDING}=?",arrayOf("1"))==1},
             discard={removePendingGalleryRow(resolver,uri)},
         ),attempt) { canConfirmGalleryVisibility(resolver,uri) }
-        return GalleryStillWrite(result,if(result==StillPublication.Result.VERIFIED)
-            PublishedGalleryStill(uri,name,format,proof) else null)
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    fun previewPublishedGallery(resolver:ContentResolver,still:PublishedGalleryStill):GalleryStillPreview? {
+    fun previewPublishedGallery(resolver:ContentResolver,still:GalleryStillIdentity):GalleryStillPreview? {
         if(!canConfirmGalleryVisibility(resolver,still.uri)) return null
         val bytes=still.proof.readExact { openReadback(resolver,still.uri) } ?: return null
+        if(!canConfirmGalleryVisibility(resolver,still.uri)) return null
         // Metadata and preview pixels come from the very same verified snapshot.
         val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
         BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)

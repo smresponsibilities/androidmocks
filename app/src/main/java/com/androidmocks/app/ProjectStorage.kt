@@ -20,6 +20,8 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         fun id(value: T): String
         fun revision(value: T): Long
         fun media(value: T): Set<String>
+        /** Must compare the whole stored identity, not only its digest. Strict unless a codec opts in. */
+        fun retainsSameMedia(previous: T, next: T, hash: String): Boolean = false
     }
     class FutureSchema(val version: Int): IOException("Unsupported project schema: $version")
     class OriginalMediaMismatch: IOException("Image does not match the stored original")
@@ -158,7 +160,17 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         }
         // An unsupported backup must not be overwritten even if primary is readable.
         if(present(backup)) try { read(backup,id) } catch(e: FutureSchema) { throw e } catch(_: Exception) { }
-        for(h in codec.media(value)) if(!regular(blob(h)) || hash(blob(h))!=h) throw IOException("Missing or corrupt media")
+        for (h in codec.media(value)) {
+            val file = blob(h)
+            val regularFile = regular(file)
+            if (regularFile && hash(file)==h) continue
+            // Existing layout edits may carry forward the same unavailable original. A new
+            // project/reference, changed media metadata, or an unexpected path still fails closed.
+            val retainsOriginal = existingOnly && existing is Loaded.Found &&
+                codec.retainsSameMedia(existing.value,value,h)
+            if (!retainsOriginal || !regularFile && !Files.notExists(file.toPath(),NOFOLLOW_LINKS))
+                throw IOException("Missing or corrupt media")
+        }
         if(existing is Loaded.Missing) {
             // Publish the first complete project atomically; a failed write must not create
             // an empty authoritative directory that permanently blocks collection.

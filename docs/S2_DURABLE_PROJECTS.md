@@ -77,3 +77,23 @@ Filesystem tests cover restored and absent bytes, rejected substitutes and
 non-regular paths, unchanged shared project manifests, and staging cleanup. The
 Android decode test uses an original tiny synthetic fixture; building it does
 not establish that the picker or device-rendered preview ran.
+
+### Keep editing a scene while its screen image is unavailable
+
+Scene, camera, motion timing, screen fit and still-output edits can be saved
+in the original project even if its screen image went missing or its regular
+blob was damaged. Switching projects and reopening keeps those edits and the
+exact saved image identity, so the picker can still restore the original.
+Export remains blocked until the image is restored, replaced or cleared.
+
+Only autosave of an existing manifest may retain the unchanged descriptor
+(hash, format, decoded dimensions and byte count). Creating a project,
+copying with the image, claiming different missing media, or hitting a
+non-regular path stays fail-closed. The existing atomic primary/backup
+transaction and future-schema protections are unchanged. Use of
+[app-private files](https://developer.android.com/training/data-storage/app-specific)
+and [`NOFOLLOW_LINKS`](https://developer.android.com/reference/java/nio/file/LinkOption)
+does not introduce new storage permissions or provider grants. JVM tests
+exercise real temporary files and the ProjectStore queue; the Android JSON
+and Bitmap recovery case also compiles into the test APK but that does not
+establish that it ran on a device.

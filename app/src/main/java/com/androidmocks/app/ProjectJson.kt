@@ -15,6 +15,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
     override fun id(value: ProjectDocument) = value.projectId
     override fun revision(value: ProjectDocument) = value.revision
     override fun media(value: ProjectDocument) = value.mediaHashes
+    override fun retainsSameMedia(previous: ProjectDocument,next: ProjectDocument,hash: String) =
+        next.screenMedia?.sha256==hash && next.screenMedia==previous.screenMedia
     private fun doubles(values: DoubleArray) = JSONArray().apply { values.forEach { put(it) } }
     private fun rig(r: CameraRig): JSONArray {
         val q = r.orientation

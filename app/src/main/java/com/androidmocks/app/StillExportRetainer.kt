@@ -14,7 +14,26 @@ internal class StillExportRetainer {
     var message by mutableIntStateOf(0)
     fun changed() { revision++ }
     fun finish(token: Long, message: Int) {
-        if(session.finish(token)) { this.message=message; changed() }
+        val cancelled = session.cancellationPending
+        if(session.finish(token)) {
+            this.message=if(cancelled) R.string.still_cancelled else message
+            changed()
+        }
+    }
+    fun cancelPreparation() {
+        message = when (session.cancelPreparation()) {
+            StillExportSession.Cancel.REFUSED -> return
+            StillExportSession.Cancel.DRAINING -> R.string.still_cancelling
+            StillExportSession.Cancel.DISCARDED -> R.string.still_cancelled
+        }
+        changed()
+    }
+    fun viewportDestroyed() {
+        val cancelled = session.cancellationPending
+        if (session.cancelCapture()) {
+            message=if(cancelled) R.string.still_cancelled else R.string.still_error
+            changed()
+        }
     }
     fun dispose() {
         session.finish(session.generation)

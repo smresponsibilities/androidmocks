@@ -23,7 +23,8 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ExportSheet(aspect:StillAspect,longEdge:Int,transparent:Boolean,format:StillFormat,busy:Boolean,block:StillExportBlock?,dimensions:StillSize?,
-    motionTime:Long?,focus:StudioFocus,message:Int,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
+    motionTime:Long?,focus:StudioFocus,message:Int,canCancel:Boolean,cancelPreparation:()->Unit,
+    chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
     chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,showDevice:()->Unit,save:(StillDestination)->Unit) {
     val optionsEnabled = !busy && block!=StillExportBlock.PROJECT_UNAVAILABLE &&
         block!=StillExportBlock.MEDIA_ACTIVE && block!=StillExportBlock.CAMERA_ACTIVE
@@ -32,6 +33,11 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
             verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.studio_export),style=MaterialTheme.typography.headlineSmall)
+            if (message!=0 && (busy || message!=block?.label))
+                Text(stringResource(message),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+            if (canCancel) OutlinedButton(onClick=cancelPreparation,modifier=Modifier.heightIn(min=48.dp)) {
+                Text(stringResource(R.string.still_cancel_preparation))
+            }
             Text(stringResource(R.string.still_aspect),style=MaterialTheme.typography.labelMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 StillAspect.entries.forEachIndexed { index,candidate ->
@@ -62,7 +68,8 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             }
             if(transparent && focus!=StudioFocus.OFF) Text(stringResource(R.string.focus_transparent_export_note),style=MaterialTheme.typography.bodySmall)
             if (block!=null) {
-                Text(stringResource(block.label),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                if (!busy || message==0)
+                    Text(stringResource(block.label),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
                 if (block==StillExportBlock.MISSING_MEDIA || block==StillExportBlock.SCREEN_FAILED) {
                     TextButton(onClick=showDevice,modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.still_go_to_device)) }
                 }
@@ -72,7 +79,6 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_share)) }
             if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) OutlinedButton(onClick={save(StillDestination.GALLERY)},enabled=block==null,
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_gallery)) }
-            if(message!=0 && message!=block?.label) Text(stringResource(message))
         }
     }
 }

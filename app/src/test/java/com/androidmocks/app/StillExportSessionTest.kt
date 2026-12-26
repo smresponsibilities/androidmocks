@@ -77,4 +77,83 @@ class StillExportSessionTest {
         assertNull(state.takeShare())
         assertEquals(1,discarded)
     }
+    @Test fun preparationCancellationDrainsOldCaptureBeforeAnotherExportCanBegin() {
+        for (target in StillDestination.entries) {
+            val state = StillExportSession()
+            val old = state.begin("old.png",output=target)
+            assertTrue(state.canCancelPreparation)
+            assertEquals(StillExportSession.Cancel.DRAINING,state.cancelPreparation())
+            assertTrue(state.cancellationPending)
+            assertFalse(state.canCancelPreparation)
+            assertEquals(StillExportSession.Cancel.REFUSED,state.cancelPreparation())
+            assertFalse(state.captured(old))
+            assertThrows(IllegalStateException::class.java) { state.begin("next.png") }
+            assertTrue(state.finish(old))
+            assertFalse(state.cancellationPending)
+            val next = state.begin("next.png")
+            assertFalse(state.captured(old))
+            assertFalse(state.finish(old))
+            assertTrue(state.captured(next))
+        }
+    }
+
+    @Test fun cancellingEncodingNeverPreparesGalleryFilesOrShareDestination() {
+        for (target in StillDestination.entries) {
+            val state=StillExportSession()
+            val token=state.begin("image.png",output=target)
+            assertTrue(state.captured(token))
+            assertEquals(StillExportSession.Cancel.DRAINING,state.cancelPreparation())
+            assertFalse(state.ready(token,byteArrayOf(1,2,3)))
+            val prepared=PreparedStillShare(java.io.File("prepared.png"),StillFormat.PNG,1000) {}
+            assertFalse(state.readyShare(token,prepared))
+            assertNull(state.galleryBytes())
+            assertNull(state.takeShare())
+            assertFalse(state.launchPicker())
+            assertTrue(state.finish(token))
+        }
+    }
+
+    @Test fun galleryRequiresOwnerHandoffAndPreparationCanBeDiscardedBeforeIt() {
+        val state=StillExportSession()
+        val abandoned=state.begin("cancelled.png",output=StillDestination.GALLERY)
+        assertTrue(state.captured(abandoned))
+        assertNull(state.galleryBytes())
+        val bytes=byteArrayOf(7,8,9)
+        assertTrue(state.ready(abandoned,bytes))
+        assertFalse(state.launchPicker())
+        assertNull(state.takeShare())
+        assertEquals(StillExportSession.Cancel.DISCARDED,state.cancelPreparation())
+        assertNull(state.galleryBytes())
+        assertEquals(StillExportSession.Stage.IDLE,state.stage)
+        val publish=state.begin("publish.png",output=StillDestination.GALLERY)
+        assertTrue(state.captured(publish))
+        assertTrue(state.ready(publish,bytes))
+        assertSame(bytes,state.galleryBytes())
+        assertEquals(StillExportSession.Stage.PUBLISHING,state.stage)
+        assertEquals(StillExportSession.Cancel.REFUSED,state.cancelPreparation())
+        assertNull(state.galleryBytes())
+        assertFalse(state.finish(abandoned))
+        assertTrue(state.finish(publish))
+    }
+
+    @Test fun readyShareIsRemovedOnceButCancellationDoesNotRecallAnExternalHandoff() {
+        val state=StillExportSession()
+        val share=state.begin("share.png",output=StillDestination.SHARE)
+        assertTrue(state.captured(share))
+        var discarded=0
+        assertTrue(state.readyShare(share,PreparedStillShare(java.io.File("prepared.png"),StillFormat.PNG,1000) { discarded++ }))
+        assertEquals(StillExportSession.Cancel.DISCARDED,state.cancelPreparation())
+        assertNull(state.takeShare())
+        assertFalse(state.finish(share))
+        assertEquals(1,discarded)
+        val document=state.begin("document.png")
+        assertTrue(state.captured(document))
+        assertTrue(state.ready(document,byteArrayOf(1)))
+        assertTrue(state.launchPicker())
+        assertEquals(StillExportSession.Cancel.REFUSED,state.cancelPreparation())
+        assertNotNull(state.documentBytes())
+        assertEquals(StillExportSession.Cancel.REFUSED,state.cancelPreparation())
+        assertTrue(state.finish(document))
+    }
+
 }

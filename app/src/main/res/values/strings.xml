@@ -238,4 +238,8 @@
     <string name="still_share">Share image</string>
     <string name="still_share_open">Choose an app to share this image.</string>
     <string name="still_share_error">Could not prepare a sharing copy. Use Save instead.</string>
+    <string name="still_cancel_preparation">Cancel export</string>
+    <string name="still_cancelling">Cancelling preparation. No image will be published.</string>
+    <string name="still_cancelled">Export cancelled. No image was published.</string>
+    <string name="still_finishing">Finishing save to the selected destination…</string>
 </resources>

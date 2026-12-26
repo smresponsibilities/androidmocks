@@ -76,3 +76,21 @@ uses the same live-file and expiry checks for opens, MIME type, and the
 Expired or absent copies return no metadata; there is still no write or delete
 permission for recipients. This does not revoke bytes already read by another
 app. Share file names, staging, TTL and quotas are unchanged.
+
+## Cancel preparation before handing off a still
+
+Use **Cancel export** while Studio captures or encodes a still. Dismissing
+[the Export sheet](https://developer.android.com/develop/ui/compose/components/bottom-sheets)
+while still preparing also requests cancellation. The current callback is
+allowed to drain safely, but cannot start a destination. A ready private share
+copy is discarded; no chooser is launched and no Gallery row is inserted. A
+replacement export cannot take a cancelled job's slot before it drains.
+
+Gallery now hands off encoded bytes only from the resumed Studio
+owner, just like the Files and Share destinations. Once the external Files
+picker opens, use its own Cancel action. Studio does not claim it can undo the
+Sharesheet or interrupt a provider write after handing off; Gallery retains
+its pending-row write/readback/rollback safeguards. No temporary source media,
+URI grant or in-flight action is added to saved projects. The export-state
+regressions check all three destinations and stale callbacks; native control
+timing and provider UI remain device acceptance gates.

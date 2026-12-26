@@ -451,6 +451,7 @@ class MainActivity : ComponentActivity() {
             holder.finish(token,if(uri==null) 0 else R.string.still_error)
             if(bytes==null && uri!=null) holder.message=R.string.still_error
         } else {
+            holder.message=R.string.still_finishing
             holder.changed()
             val context = applicationContext
             val handler = exportHandler
@@ -472,6 +473,23 @@ class MainActivity : ComponentActivity() {
             } catch (_: RuntimeException) {
                 share.discard()
                 holder.finish(token,R.string.still_share_error)
+            }
+            return
+        }
+        if (holder.session.destination == StillDestination.GALLERY) {
+            val bytes = holder.session.galleryBytes() ?: return
+            val token = holder.session.generation
+            val name = holder.session.name
+            val format = holder.session.format
+            val context = applicationContext
+            val handler = exportHandler
+            holder.message=R.string.still_finishing
+            holder.changed()
+            holder.worker.execute {
+                val receipt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                    runCatching { StillPng.writeGallery(context,name,bytes,format) }.getOrDefault(StillPublication.Result.FAILED)
+                else StillPublication.Result.FAILED
+                handler.post { holder.finish(token,receipt.message()) }
             }
             return
         }
@@ -516,27 +534,24 @@ class MainActivity : ComponentActivity() {
                 holder.worker.execute {
                     val bytes=runCatching { StillPng.encode(size,rgba,format) }.getOrNull()
                     when (destination) {
-                        StillDestination.GALLERY -> {
-                            val receipt = if (bytes != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                                runCatching { StillPng.writeGallery(context,name,bytes,format) }.getOrDefault(StillPublication.Result.FAILED)
-                            else null
-                            handler.post { holder.finish(token,receipt?.message() ?: R.string.still_error) }
-                        }
-                        StillDestination.DOCUMENT -> handler.post {
-                            if (bytes == null) holder.finish(token,R.string.still_error)
-                            else if (holder.session.ready(token,bytes)) holder.changed()
+                        StillDestination.GALLERY, StillDestination.DOCUMENT -> handler.post {
+                            if (bytes != null && holder.session.ready(token,bytes)) holder.changed()
+                            else holder.finish(token,R.string.still_error)
                         }
                         StillDestination.SHARE -> {
                             val share = bytes?.let { runCatching { requireNotNull(shares).prepare(format,it) }.getOrNull() }
                             handler.post {
                                 if (share == null) holder.finish(token,R.string.still_share_error)
                                 else if (holder.session.readyShare(token,share)) holder.changed()
-                                else share.discard()
+                                else {
+                                    share.discard()
+                                    holder.finish(token,R.string.still_share_error)
+                                }
                             }
                         }
                     }
                 }
-            }
+            } else if (holder.session.cancellationPending) holder.finish(token,R.string.still_cancelled)
         } == true
         if(!accepted) holder.finish(token,R.string.still_error)
     }
@@ -614,7 +629,8 @@ class MainActivity : ComponentActivity() {
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
                     ::editMotionStoryboard,MotionReviewOptions(motionReviewSegment,motionReviewRepeat,
                         ::chooseMotionReviewSegment,::chooseMotionReviewRepeat),::pauseMotion),
-                OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,::changeStillExport,::exportStill),
+                OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
+                    exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
 
@@ -852,7 +868,7 @@ class MainActivity : ComponentActivity() {
         photoWorker.shutdown()
         pendingPreview?.recycle(); pendingPreview = null
         // Native readback belongs to the old viewport; encoded data and publication do not.
-        if(exportHolder.session.cancelCapture()) { exportHolder.message=R.string.still_error; exportHolder.changed() }
+        exportHolder.viewportDestroyed()
         // Do not remove holder-owned completion callbacks; they target only the retained state.
         if(!isChangingConfigurations) exportHolder.dispose()
         studioViewport?.dispose(); studioViewport = null
@@ -947,7 +963,8 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit,val insertPose:()->Unit,
     val organize:(MotionStoryboard.Command)->Unit,val review:MotionReviewOptions,val pausePreview:()->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
-    val block:StillExportBlock?,val surface:StudioSurfaceSize?,val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
+    val block:StillExportBlock?,val surface:StudioSurfaceSize?,val canCancel:Boolean,val cancelPreparation:()->Unit,
+    val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
@@ -1088,10 +1105,11 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     }
     if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,output.block,
         StillExportPreflight.dimensions(aspect,longEdge,output.surface),motion.motionTime,state.scene.focus,output.exportMessage,
+        output.canCancel,output.cancelPreparation,
         {output.changeRecipe(recipe.copy(aspect=it))},{output.changeRecipe(recipe.copy(longEdge=it))},
         {output.changeRecipe(recipe.copy(transparent=format.allowsTransparency(it)))},
         {output.changeRecipe(recipe.chooseFormat(it))},
-        {showExport=false},
+        {output.cancelPreparation(); showExport=false},
         {showExport=false; tab=0},
         {destination -> output.exportStill(transparent,destination,aspect,longEdge,format)})
 }

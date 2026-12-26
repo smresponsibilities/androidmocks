@@ -24,6 +24,8 @@ match args[3:]:
         print(os.environ["PAGE_SIZE"] + "\\r")
     case ["getprop", "ro.boot.qemu"]:
         print(os.environ["IS_EMULATOR"])
+    case ["cat", "/proc/meminfo"]:
+        print(os.environ["MEMINFO"])
     case ["getprop", "bionic.linker.16kb.app_compat.enabled"]:
         print(os.environ["LINKER"])
     case ["getprop", "pm.16kb.app_compat.disabled"]:
@@ -41,7 +43,7 @@ match args[3:]:
 
 
 class GuestPageSizeTests(unittest.TestCase):
-    def check_guest(self, expected="16384", serial="emulator-5554", **overrides):
+    def check_guest(self, expected="16384", serial="emulator-5554", ram_mib="4096", **overrides):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             adb = directory / "adb"
@@ -54,13 +56,14 @@ class GuestPageSizeTests(unittest.TestCase):
                 "COMMAND_LOG": str(log),
                 "PAGE_SIZE": "16384",
                 "IS_EMULATOR": "1",
+                "MEMINFO": "MemTotal:        4075520 kB\nMemFree:          983072 kB",
                 "LINKER": "false",
                 "PACKAGE_MANAGER": "true",
                 "DENIED": "",
                 **overrides,
             }
             result = subprocess.run(
-                ["bash", VERIFY, serial, expected],
+                ["bash", VERIFY, serial, expected, ram_mib],
                 env=env, text=True, capture_output=True, timeout=5,
             )
             return result, log.read_text().splitlines() if log.exists() else []
@@ -69,11 +72,13 @@ class GuestPageSizeTests(unittest.TestCase):
         result, calls = self.check_guest()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([line.split("shell ", 1)[1] for line in calls], [
-            "getconf PAGE_SIZE", "getprop ro.boot.qemu",
+            "getconf PAGE_SIZE", "getprop ro.boot.qemu", "cat /proc/meminfo",
             f"setprop {LINKER} false", f"setprop {PACKAGE_MANAGER} true",
             f"getprop {LINKER}", f"getprop {PACKAGE_MANAGER}",
         ])
         self.assertIn("actualPageSizeBytes=16384", result.stdout)
+        self.assertIn("allocatedGuestRamMiB=4096", result.stdout)
+        self.assertIn("actualGuestMemTotalKiB=4075520", result.stdout)
         self.assertIn("linkerCompatibility=false", result.stdout)
         self.assertIn("packageManagerCompatibilityDisabled=true", result.stdout)
 
@@ -108,6 +113,24 @@ class GuestPageSizeTests(unittest.TestCase):
         result, calls = self.check_guest(expected="8192")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(calls, [])
+
+    def test_actual_guest_ram_must_match_4gib_budget_before_any_write(self):
+        for options in (
+            {"ram_mib": "2560"},
+            {"MEMINFO": "MemTotal: 2532300 kB"},
+            {"MEMINFO": "MemTotal: 3670015 kB"},
+            {"MEMINFO": "MemTotal: 4194305 kB"},
+            {"MEMINFO": "MemTotal: 4075520 bytes"},
+            {"MEMINFO": "MemTotal: 4075520 kB\nMemTotal: 4075520 kB"},
+            {"MEMINFO": "MemFree: 983072 kB"},
+        ):
+            with self.subTest(**options):
+                result, calls = self.check_guest(**options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(any("setprop" in call for call in calls))
+        for accepted in (3670016, 4194304):
+            result, _ = self.check_guest(MEMINFO=f"MemTotal: {accepted} kB")
+            self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class StudioPushScopeTests(unittest.TestCase):

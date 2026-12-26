@@ -3,6 +3,7 @@
 set -euo pipefail
 serial="${1:?emulator serial required}"
 expected="${2:?expected page size required}"
+ram_mib="${3:-}"
 [[ "$serial" =~ ^emulator-[0-9]+$ ]]
 [[ "$expected" == 4096 || "$expected" == 16384 ]]
 adb_cmd() { timeout -k 2s 15s adb -s "$serial" "$@"; }
@@ -20,6 +21,26 @@ printf 'expectedPageSizeBytes=%s\nactualPageSizeBytes=%s\n' "$expected" "$actual
 # under ro.boot.*. Do not accept the legacy ro.kernel.qemu guess.
 [[ "$(shell_value getprop ro.boot.qemu)" == 1 ]] || {
   echo '16 KiB compatibility settings may only be changed in the disposable emulator.' >&2
+  exit 1
+}
+# Require the actual guest budget, not a requested emulator flag. Allow
+# up to 512 MiB for memory reserved by the kernel and virtual hardware.
+[[ "$ram_mib" == 4096 ]] || { echo 'Missing bounded 4 GiB guest budget.' >&2; exit 1; }
+if ! mem_kib="$(shell_value cat /proc/meminfo | awk '
+  $1 == "MemTotal:" {
+    count++
+    if (NF != 3 || $2 !~ /^[0-9]+$/ || $3 != "kB") malformed=1
+    total=$2
+  }
+  END { if (count != 1 || malformed) exit 1; print total }
+')"; then
+  echo 'Could not read unique guest MemTotal in kB.' >&2
+  exit 1
+fi
+printf 'allocatedGuestRamMiB=%s\nactualGuestMemTotalKiB=%s\n' "$ram_mib" "$mem_kib"
+[[ "$mem_kib" =~ ^[1-9][0-9]{0,8}$ ]] &&
+  (( mem_kib >= (ram_mib - 512) * 1024 && mem_kib <= ram_mib * 1024 )) || {
+  echo 'Guest RAM did not match the bounded 4 GiB profile; refusing to install.' >&2
   exit 1
 }
 # A 16 KiB image alone is insufficient: an incompatible app can otherwise

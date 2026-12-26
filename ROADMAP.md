@@ -49,6 +49,14 @@ backcompat switches off before installing the checksummed APKs. A standard
 cannot satisfy it. This [Android-supported userspace
 check](https://developer.android.com/guide/practices/page-sizes#test) is not
 physical ARM64/OEM or GPU proof.
+
+The first [16 KiB run](https://github.com/smresponsibilities/androidmocks/actions/runs/52016980317)
+verified page size with both fallbacks off and loaded the packaged Filament
+libraries. The picker, Files, isolated codec and authored motion tests
+passed. It did not pass the full suite: Android's low-memory killer sent
+SIGKILL to foreground instrumentation twice in the default 2,560 MiB
+guest. The 16 KiB lane now allocates 4 GiB and checks guest `MemTotal`
+before installing; it does not change page-size checks or skip tests.
 KVM accelerates the guest CPU, not the software ANGLE GPU. The isolated probe
 does not prove the app-owned compositor or storage, which have separate
 test-only routes. Strict lint still gates these artifacts. Only routine upgrade hints for the exact

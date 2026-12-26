@@ -20,16 +20,25 @@ adb_cmd() { timeout -k 5s 45s adb -s "$serial" "$@"; }
 gpu_mode="${MOCKS_EMULATOR_GPU:-swangle}"
 suite="${MOCKS_EMULATOR_SUITE:-full}"
 accel=()
+memory=()
+ram_mib=''
 case "$suite" in
   studio-push) [[ "$api" == 36 ]]; accel=(-accel on) ;;
   full) ;;
   *) echo "Unknown emulator suite: $suite" >&2; exit 2 ;;
 esac
+if [[ "${MOCKS_EMULATOR_PAGE_SIZE:-}" == 16384 ]]; then
+  [[ "$api" == 36 ]]
+  # The 16 KiB Google APIs image's 2560 MiB default killed foreground
+  # instrumentation at boot under pressure from unrelated guest processes.
+  ram_mib=4096
+  memory=(-memory "$ram_mib")
+fi
 printf 'suite=%s\napi=%s\n' "$suite" "$api" > "$out/native-suite.txt"
 
 echo "Emulator graphics mode: $gpu_mode" | tee "$out/gpu-mode.txt"
 emulator -version > "$out/emulator-version.txt" 2>&1
-emulator -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -gpu "$gpu_mode" "${accel[@]}" -no-snapshot > "$out/emulator.log" 2>&1 &
+emulator -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -gpu "$gpu_mode" "${accel[@]}" "${memory[@]}" -no-snapshot > "$out/emulator.log" 2>&1 &
 emu_pid=$!
 log_pid=''
 release_tmp=''
@@ -82,7 +91,7 @@ while (( SECONDS < deadline )); do
 done
 [[ "$ready" == 1 ]]
 if [[ -n "${MOCKS_EMULATOR_PAGE_SIZE:-}" ]]; then
-  bash scripts/verify_emulator_page_size.sh "$serial" "$MOCKS_EMULATOR_PAGE_SIZE" | tee "$out/page-size-runtime.txt"
+  bash scripts/verify_emulator_page_size.sh "$serial" "$MOCKS_EMULATOR_PAGE_SIZE" "$ram_mib" | tee "$out/page-size-runtime.txt"
 fi
 adb_cmd install "$apk" 2>&1 | tee "$out/install.txt"
 grep -q '^Success' "$out/install.txt"

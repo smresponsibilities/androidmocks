@@ -52,7 +52,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     remove: () -> Unit, update: (Long,Long,MotionEase) -> Unit, preset: (StudioMotionPreset) -> Unit,
     scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit,
     organize:(MotionStoryboard.Command)->Unit,retime:(MotionTimeline,Long)->Unit,seekExact:(MotionTimeline,Long)->Unit,
-    takePreviewCamera:(MotionTimeline,Long)->Unit,organizeReady:Boolean,review:MotionReviewOptions) {
+    takePreviewCamera:(MotionTimeline,Long)->Unit,organizeReady:Boolean,review:MotionReviewOptions,reuseMotion:()->Unit) {
     val keys = timeline?.keyframes.orEmpty()
     val selected = keys.getOrNull(index)
     val duration = timeline?.durationUs ?: 0L
@@ -153,6 +153,9 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         OutlinedButton(onClick={preset(StudioMotionPreset.ORBIT_REVEAL)},enabled=enabled) { Text(stringResource(R.string.motion_orbit)) }
         OutlinedButton(onClick={preset(StudioMotionPreset.PUSH_IN)},enabled=enabled) { Text(stringResource(R.string.motion_push)) }
+    }
+    OutlinedButton(onClick=reuseMotion,enabled=enabled && organizeReady && !playing,modifier=Modifier.heightIn(min=48.dp)) {
+        Text(stringResource(R.string.motion_reuse_action))
     }
     if (error) Text(stringResource(R.string.motion_error),color=MaterialTheme.colorScheme.error)
     Text(stringResource(R.string.motion_help),style=MaterialTheme.typography.bodySmall)

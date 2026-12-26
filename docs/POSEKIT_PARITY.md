@@ -235,3 +235,15 @@ new project keeps the original camera, look and still settings. Its motion
 starts at the range’s first pose. Creating it does not switch away from or
 overwrite the source. A missing image never silently changes a full-copy request into a
 setup-only copy. No copying of the original provider URI or external upload.
+
+
+### Reuse a camera motion without bringing its project along
+
+In **Motion → Use saved camera motion**, select another local project to review
+its number of poses and duration before replacing the destination’s motion.
+The source manifest is only read; no image decode, edits, selection change
+or recovery write. The destination device retains its look and image; keyframe
+zoom is clamped to its supported range where necessary and reported in the
+review. The edit does not start playback and is one Undo. A stale editor,
+device or prior sequence cannot accept an old confirmation. Build and
+model/storage checks are not native Studio UI verification.

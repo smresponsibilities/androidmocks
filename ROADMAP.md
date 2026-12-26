@@ -1,26 +1,40 @@
 # Roadmap
 
-All versions are planned, not released. No deadlines are promised. Every gate needs retained test evidence; an emulator alone cannot certify hardware rendering. Dependencies are sequential except independent asset and UI research.
+**No release yet.** The verified `main` baseline (`4daa8a4`) contains research and
+documentation, not an Android package. The active implementation is [Studio PR #8](https://github.com/smresponsibilities/androidmocks/pull/8).
+An assembled APK or emulator smoke test is not a supported-device certificate.
 
-| Milestone | Deliverable | Exit gate |
+| Milestone | Studio candidate | Next acceptance gate |
 | --- | --- | --- |
-| M0 / v0.0 | Documentation and feasibility | Docs CI, decisions reviewed, four hardware spikes specified |
-| M1 / v0.1 | Generic phone, screenshot, orbit, PNG | Correct UV fixture, 1080p still, pause/resume, 30 fps target on reference device |
-| M2 / v0.2 | Device library and GLB import | 3 original generic shapes, asset manifest, malformed asset rejection, screen aspect validation |
-| M3 / v0.3 | Camera and lighting studio | DOF focal-plane test, transparent PNG, stable color, background presets |
-| M4 / v0.4 | Video textures and timeline | VFR trim, 1080p30 H.264, monotonic PTS, cancellation, no partial output |
-| M5 / v0.5 | Motion and advanced scenes | Sensor absent fallback, keyframes, multi-device memory guard, project recovery |
-| M6 / v1.0 | Production release | Hardware matrix, accessibility, offline audit, signed distribution, zero open release blockers |
+| M0 / v0.0 · Foundation | Technical plan, fixtures and local validation | Keep exact reproducible package and receipts separate from supported-device evidence |
+| M1 / v0.1 · Scene → still | Photo and camera controls, PNG/JPEG to Files, Gallery and Sharesheet | Actual picker → labeled screen → exact viewport/export framing and alpha; inspect OEM Files/Gallery writes and lifecycle |
+| M2 / v0.2 · Device library | Original generic phone, tablet and slab | Validate screen mapping and original GLB evidence on supported Android GPUs; newer devices and custom assets stay gated |
+| M3 / v0.3 · Studio look | Camera, lighting, background and still options | Check optical framing, color and transparency on hardware; not a guarantee of PoseKit-equivalent effects |
+| M4 / v0.4 · Recording & MP4 | Bounded VFR frame review, trim and selected still; prior API 26 decoder evidence on `d0118f7`. **MP4 is disabled.** | Recheck native picker/recovery and moving texture; verify renderer → encoder → muxer → decoded frames, then cancellation/cleanup |
+| M5 / v0.5 · Motion & projects | Editable keyframes, review/trim/still at exact pose, camera-only reuse, private recovery/relink and clip variants | Exercise Studio controls on Android; confirm independent destination image, look and selection. Portable archives, multi-device and sensor authoring stay separate |
+| M6 / v1.0 · Release | No certified hardware matrix, signed distribution or store listing | Physical Adreno + Mali and 16 KiB runtime, accessibility, OEM storage, resource/thermal budget and offline privacy; then a separately approved release |
 
-## M0 feasibility gates
+## Native stop line
 
-1. Render a checkerboard and one original GLB using Filament with Compose lifecycle integration; test on Adreno and Mali.
-2. Produce a transparent PNG from an offscreen target with matched preview composition.
-3. Decode a synthetic VFR clip to a GPU texture and export exact frame timestamps to a codec input surface. If Filament cannot expose reliable timestamps, evaluate a controlled GL bridge or a renderer adapter; do not silently record the preview.
-4. Verify sustained 1080p export and resource release on a low-memory physical device. Record codec, GPU, API level and thermal conditions.
+Start with one synthetic short 720p H.264/30 fps run on a supported Android lane.
+Record device/API, renderer/backend, encoder and candidate SHA. Match unique
+decoded pixel markers and presentation timestamps to the exact integer timeline;
+test VFR, skip/backpressure, cancel while preparing and encoding, output rollback,
+file/row cleanup and resource release. A second run with bounded stalls must not
+change sample identities or PTS. Only then test 1080p30 and scoped user export.
+Do not enable MP4 from host FFmpeg, an advertised codec profile, an isolated
+decoder, or APK compilation.
+
+The current Linux cloud lane lacks usable KVM/GPU devices and the previously
+tested software guest crashed in both the encoder candidate and an isolated EGL
+encoder control. Keep the recording-picker candidate private and do not repeat
+the same configuration. This is an environment proof gap, not a decision to
+weaken the native gate.
 
 ## Scope order
 
-Generic phone before branded models; still export before video; one device before many; SDR before HDR; H.264 before alternative codecs. 2K/4K, 60 fps, alpha video, branded models, foldables and batch output are capability- or rights-gated, not release promises.
-
-See [backlog](docs/IMPLEMENTATION_BACKLOG.md), [acceptance matrix](docs/TESTING_STRATEGY.md) and [performance targets](docs/PERFORMANCE_BUDGET.md). Update this document when scope changes.
+Prioritize one device, private original assets, stills, and SDR H.264 before
+more formats or devices. 60 fps, 2K/4K, alpha video, HDR, branded models and
+batch export need separate capability/right-to-use evidence. Use the
+[capability comparison](docs/FEATURE_PARITY.md), [ticket ledger](docs/MASTER_ROADMAP.md),
+[acceptance tests](docs/TESTING_STRATEGY.md) and [performance budget](docs/PERFORMANCE_BUDGET.md).

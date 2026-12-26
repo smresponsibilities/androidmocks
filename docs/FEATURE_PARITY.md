@@ -1,29 +1,30 @@
-# Feature parity
+# Feature comparison
 
-Baseline: publicly advertised [PoseKit listing](https://apps.apple.com/in/app/posekit-quick-3d-mockup/id6809371445), 2026-12-04. Every AndroidMocks row is planned. Unknown means not established by the source, not absent.
+Checked 2026-12-26 against the [developer’s App Store listing and changelog](https://apps.apple.com/in/app/posekit-quick-3d-mockup/id6809371445).
+PoseKit capabilities below are vendor-reported, not tested on our devices. Use its
+import → compose → preview → share workflow as a reference, not its assets or
+branding. AndroidMocks statuses are for [the Studio candidate](https://github.com/smresponsibilities/androidmocks/pull/8),
+not shipped parity; see the [roadmap](../ROADMAP.md) for test gates.
 
-| Capability | PoseKit public claim | AndroidMocks target | Gate |
-| --- | --- | --- | --- |
-| Real-time 3D and camera presets | Yes | M1 | T01, T02 |
-| Realistic phones | iPhone models | M2 generic Android devices first | T03 |
-| Depth of field | Yes | M3 | T04 |
-| Solid/gradient/transparent backgrounds | Yes | M3 | T05 |
-| Image/video source and trimming | Yes | M1/M4 | T01, T06 |
-| Motion follows phone | Yes | M5 | T09 |
-| Social aspects | Yes | M1/M3 | T05 |
-| PNG/JPEG output | Yes | M1/M3 | T05 |
-| H.264 MP4, 30/60 fps | Yes | M4, 60 fps conditional | T07 |
-| HEVC alpha MOV | Yes | Experimental only | T07 |
-| Recording indicator cleanup | Advertised | Optional reversible manual mask; deferred | T06 |
-| Local processing | Advertised | M1 onward | T10 |
-| Custom GLB | Unknown | M2 | T03 |
-| Keyframe motion with holds and curves | v1.2–1.4 changelog | M4 | T08 |
-| Batch still export | v1.3 changelog | M6 | T05 |
-| Foldables/tablets and separate screen imports | v1.4–1.4.2 changelog | M2/M5, rights-gated | T03, T11 |
-| Adjustable glass reflections and lighting | v1.4 changelog | M3 | T04 |
-| 4K video | v1.2 changelog | M4, capability-gated | T07 |
-| Current-frame export from motion | Independent review | M4 | T05, T08 |
-| Multi-device composition and custom project templates | Unknown | M5 | T08, T11 |
-| Open-source license | Unknown | Apache-2.0 project; assets separate | T12 |
+| Workflow | Public PoseKit capability | AndroidMocks candidate or scope |
+| --- | --- | --- |
+| Start from media | Screenshot/recording import and picker preview | Local image and bounded VFR selected-still review implemented; stable native picker/recovery and moving texture still open (T01/T06) |
+| Compose a scene | Live orbit, device choices, light/focus/backdrop controls and aspect presets | Original generic 3D devices and editable composition; no claim of proprietary design, equivalent optical algorithms or device performance (T02–T05) |
+| Author or reuse motion | Keyframes, per-keyframe optical/radial effects, saved projects/templates | Exact camera timing/cuts, review/trimming, named clip variants and camera-only reuse; animated optical effects, sensor and multi-device authoring open (T08/T09/T11) |
+| Share a still | PNG/JPEG, current-frame and batch work | Single exact-pose still, explicit size/aspect, scoped destination and preparation cancellation; batch remains deferred (T05/T08) |
+| Share motion | H.264 MP4, optional high resolution/HEVC/Live Photo | MP4 disabled until full native output, exact PTS and cancellation/cleanup are measured; alternate codecs and formats deferred (T07) |
+| Keep work private | On-device processing advertised | No app INTERNET permission in the checked APK; original assets independently licensed, project/image data app-private; release offline/privacy and OEM storage tests still required (T10/T12) |
 
-See the [expanded reference audit](POSEKIT_REFERENCE.md) and [test definitions](TESTING_STRATEGY.md). Do not present parity as achieved until gates pass.
+## Evidence boundaries
+
+- The [Android codec buffer metadata](https://developer.android.com/reference/android/media/MediaCodec.BufferInfo)
+  and [muxer contract](https://developer.android.com/reference/android/media/MediaMuxer) distinguish reported PTS from decoded frame identity and require the real output order to be checked.
+- [Filament at the pinned tag](https://github.com/google/filament/blob/v1.81.1/android/filament-android/src/main/java/com/google/android/filament/Renderer.java)
+  documents display scheduling and renderer readback; neither proves composed
+  video timing. Measure it separately.
+- The [Android document picker](https://developer.android.com/training/data-storage/shared/documents-files)
+  grants access to specific items, not a promise that an OEM provider atomically publishes or supports readback.
+
+The [source audit](POSEKIT_REFERENCE.md) preserves historical visual/workflow
+observations and [implementation notes](POSEKIT_PARITY.md) describe the actual
+controls and their test limits.

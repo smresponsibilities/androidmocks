@@ -67,6 +67,12 @@ internal class ProjectStore(
     fun selectedId(): Future<String> = io.submit(Callable { storage.selectedId() })
     fun listIds(): Future<List<String>> = io.submit(Callable { storage.listIds() })
 
+    /** No image decode, writer lease, selection update or repair of a recovered source. */
+    fun savedMotionForReuse(id: String): Future<SavedMotion?> = io.submit(Callable {
+        val saved=requireExisting(id).value
+        saved.scene.motion?.let { SavedMotion(saved.projectId,it) }
+    })
+
     /** Flush pending work on the serialized lane, but never create on a Library open. */
     fun open(request: ProjectOpenRequest, previous: String? = null, remember: Boolean = false): Future<OpenProject> = io.submit(Callable {
         previous?.let { saves.drain(it).getOrThrow() }

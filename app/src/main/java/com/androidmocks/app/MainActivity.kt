@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private var motionReviewScope by mutableStateOf(MotionReviewScope.WHOLE)
     private var motionReviewRange by mutableStateOf<MotionReviewRange?>(null)
     private var motionReviewRepeat by mutableStateOf(false)
+    private var motionReuse by mutableStateOf<MotionReuseUi?>(null)
     private var motionPlayback: MotionPlayback? = null
     private val motionClock = Choreographer.getInstance()
     private val motionFrame = object : Choreographer.FrameCallback {
@@ -244,6 +245,7 @@ class MainActivity : ComponentActivity() {
                 motionReviewScope = MotionReviewScope.WHOLE
                 motionReviewRange = null
                 motionReviewRepeat = false
+                motionReuse = null
                 screenFit = ScreenFit.valueOf(value.screenFit)
                 stillExport = value.stillExport
                 hasPhoto = value.screenMedia != null
@@ -661,6 +663,11 @@ class MainActivity : ComponentActivity() {
         setContent { StudioTheme {
             LaunchedEffect(exportHolder.revision) { launchReadyExport() }
             ProjectDialogs()
+            motionReuse?.let { ui ->
+                MotionReuseDialog(ui,{motionReuse=null},{readSavedMotion(ui,it)},
+                    {if(motionReuse===ui) motionReuse=ui.copy(stage=MotionReuseStage.CHOOSE,source=null,plan=null)},
+                    {reuseSavedMotion(ui)})
+            }
             RecordingFrameDialog(recording)
             if (document == null) {
                 Surface(Modifier.fillMaxSize()) {
@@ -684,7 +691,8 @@ class MainActivity : ComponentActivity() {
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
                     ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
                     ::editMotionStoryboard,::retimeMotion,::seekExactMotion,::takePreviewCamera,MotionReviewOptions(motionReviewScope,motionReviewRange,motionReviewRepeat,
-                        ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat,::trimMotionReviewRange,::forkMotionReviewRange),::pauseMotion),
+                        ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat,::trimMotionReviewRange,::forkMotionReviewRange),
+                    ::pauseMotion,::chooseSavedMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.session.canCancelPreparation,exportHolder::cancelPreparation,::changeStillExport,::exportStill),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
@@ -860,6 +868,61 @@ class MainActivity : ComponentActivity() {
         motionReviewRange=MotionReviewRange.create(expected,startUs,endUs) ?: return
         motionReviewScope=MotionReviewScope.CUSTOM
         showMotionTime(startUs)
+    }
+
+    private fun chooseSavedMotion() {
+        if (motionReuse!=null || !canChangeMotionReview() || exportingOrImporting()) return
+        val writer=projectEditorSession ?: return
+        pauseMotion()
+        val waiting=MotionReuseUi(MotionReuseTarget(writer,editor.scene))
+        motionReuse=waiting
+        val listing=projectStore.listIds()
+        photoWorker.execute {
+            val result=runCatching { listing.get() }
+            runOnUiThread {
+                if (!isDestroyed && motionReuse===waiting) {
+                    motionReuse=waiting.copy(stage=if(result.isSuccess) MotionReuseStage.CHOOSE else MotionReuseStage.ERROR,
+                        names=result.getOrDefault(emptyList()).filterNot { it==waiting.target.projectId })
+                }
+            }
+        }
+    }
+
+    private fun readSavedMotion(from: MotionReuseUi,id: String) {
+        if (motionReuse!==from || from.stage!=MotionReuseStage.CHOOSE || id !in from.names) return
+        val waiting=from.copy(stage=MotionReuseStage.READING)
+        motionReuse=waiting
+        val pending=projectStore.savedMotionForReuse(id)
+        photoWorker.execute {
+            val loaded=runCatching { pending.get() }
+            runOnUiThread {
+                if (isDestroyed || motionReuse!==waiting) return@runOnUiThread
+                val source=loaded.getOrNull()
+                val plan=source?.let(waiting.target::plan)
+                val stage=when {
+                    loaded.isFailure -> MotionReuseStage.ERROR
+                    plan==null -> MotionReuseStage.NO_MOTION
+                    else -> MotionReuseStage.REVIEW
+                }
+                motionReuse=waiting.copy(stage=stage,source=source,plan=plan)
+            }
+        }
+    }
+
+    private fun reuseSavedMotion(review: MotionReuseUi) {
+        if (motionReuse!==review || review.stage!=MotionReuseStage.REVIEW ||
+            !canChangeMotionReview() || exportingOrImporting()) return
+        val plan=review.plan ?: return
+        val next=review.target.apply(plan,projectEditorSession,editor.scene)
+        if (next==null) {
+            motionReuse=review.copy(stage=MotionReuseStage.ERROR,plan=null,source=null)
+            return
+        }
+        motionReuse=null
+        if (next==editor.scene) return
+        motionIndex=0
+        dispatch(EditorAction.Edit(next))
+        motionError=false
     }
 
     private fun forkMotionReviewRange(expected: MotionReviewRange) {
@@ -1066,7 +1129,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit,val insertPose:()->Unit,
     val organize:(MotionStoryboard.Command)->Unit,val retime:(MotionTimeline,Long)->Unit,val seekExact:(MotionTimeline,Long)->Unit,
-    val takePreviewCamera:(MotionTimeline,Long)->Unit,val review:MotionReviewOptions,val pausePreview:()->Unit)
+    val takePreviewCamera:(MotionTimeline,Long)->Unit,val review:MotionReviewOptions,val pausePreview:()->Unit,val reuseMotion:()->Unit)
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
     val block:StillExportBlock?,val surface:StudioSurfaceSize?,val canCancel:Boolean,val cancelPreparation:()->Unit,
     val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit)
@@ -1205,7 +1268,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
                         !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
                         motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose,motion.insertPose,motion.organize,motion.retime,motion.seekExact,motion.takePreviewCamera,
-                        state.activeGestureId==null,motion.review)
+                        state.activeGestureId==null,motion.review,motion.reuseMotion)
             }
     }
     if(showExport) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,output.block,

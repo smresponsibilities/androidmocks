@@ -48,6 +48,23 @@
     <string name="motion_trim_apply">Trim motion</string>
     <string name="motion_copy_review">Save range as project</string>
     <string name="motion_copy_review_note">The new project keeps only the reviewed motion. It won’t update the original project or switch away from it.</string>
+    <string name="motion_reuse_action">Use saved camera motion</string>
+    <string name="motion_reuse_loading">Loading saved motion…</string>
+    <string name="motion_reuse_choose">Choose another project to use its saved camera timeline.</string>
+    <string name="motion_reuse_empty">There are no other saved projects yet.</string>
+    <string name="motion_reuse_no_motion">That project has no saved camera motion.</string>
+    <string name="motion_reuse_error">Couldn’t use this motion. No changes were made.</string>
+    <string name="motion_reuse_confirm">This replaces only this project’s camera motion. Your image, scene and still settings stay here. Undo restores the earlier motion in this session.</string>
+    <string name="motion_reuse_apply">Replace camera motion</string>
+    <string name="motion_reuse_choose_another">Choose another project</string>
+    <plurals name="motion_reuse_summary">
+        <item quantity="one">%1$d pose · %2$s s</item>
+        <item quantity="other">%1$d poses · %2$s s</item>
+    </plurals>
+    <plurals name="motion_reuse_distance">
+        <item quantity="one">%1$d pose has zoom adjusted for this device.</item>
+        <item quantity="other">%1$d poses have zoom adjusted for this device.</item>
+    </plurals>
     <string name="motion_review_no_duration">This pose has no hold or move to preview. Choose a different pose or the whole motion.</string>
     <string name="motion_review_limits">%1$s · Preview: %2$s to %3$s s</string>
     <string name="motion_first_frame">First frame</string>

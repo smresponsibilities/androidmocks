@@ -129,6 +129,18 @@ still_png="$out/compact-still-gallery.png"
 adb_cmd exec-out run-as com.androidmocks.app cat cache/compact-still-gallery.png > "$still_png" || failed=1
 /usr/bin/python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]); assert im.format == "PNG" and im.mode == "RGBA" and max(im.size) == 1440; im.verify()' "$still_png" || failed=1
 run_suite system-files-destination || failed=1
+# Independent exact 1080x1920 app transaction. The preceding 720p probes
+# cannot satisfy this profile, its real pending cancellation, or visible readback.
+mkdir -p "$out/studio-motion-full-hd-portrait"
+for name in gallery.mp4 receipt.txt; do
+  adb_cmd exec-out run-as com.androidmocks.app cat "cache/studio-motion-full-hd-portrait/$name" > "$out/studio-motion-full-hd-portrait/$name" || failed=1
+  test -s "$out/studio-motion-full-hd-portrait/$name" || failed=1
+done
+python3 -m scripts.video_studio_motion "$out/studio-motion-full-hd-portrait/gallery.mp4" \
+  --profile full-hd-portrait --gallery-receipt "$out/studio-motion-full-hd-portrait/receipt.txt" \
+  | tee "$out/studio-motion-full-hd-portrait/gallery-decoded-report.json" || failed=1
+adb_cmd logcat -d -t 4000 -v brief 'StudioMotionNative:I' '*:S' \
+  > "$out/studio-motion-full-hd-portrait/codec-log.txt" 2>&1 || true
 adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$out/crashes.txt" || failed=1
 python3 scripts/fixture_smoke.py crashes "$2/live-logcat.txt" || failed=1

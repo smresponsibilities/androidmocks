@@ -3,15 +3,18 @@ import argparse
 from fractions import Fraction
 import json
 from pathlib import Path
+import re
 
 from scripts.video_surface_markers import quantize_tick, run
 from scripts.video_timing_oracle import Rate
 
-SIZE = (1280, 720)
+LANDSCAPE = "hd-landscape"
+PORTRAIT = "full-hd-portrait"
+PROFILES = {LANDSCAPE: (1280, 720), PORTRAIT: (1080, 1920)}
 # Quarter resolution preserves the small perspective changes observed on the
 # authored Android timeline. 160x90 reduced several distinct pairs to two
 # pixels. Area thresholds scale 4x, instead of weakening the noise floor.
-SAMPLE = (320, 180)
+SAMPLE = tuple(edge // 4 for edge in PROFILES[LANDSCAPE])
 MIN_COLOR_PIXELS = 120
 MIN_ADJACENT_MASK_DELTA = 16
 FRAME_COUNT = 30
@@ -25,10 +28,11 @@ def verify_ticks(pts, timebase):
         raise ValueError("Studio container does not carry the exact 30 authored timestamps")
 
 
-def inspect_screen_and_motion(rgb):
-    if len(rgb) != FRAME_BYTES * FRAME_COUNT:
+def inspect_screen_and_motion(rgb, sample=SAMPLE):
+    frame_bytes = sample[0]*sample[1]*3
+    if len(rgb) != frame_bytes * FRAME_COUNT:
         raise ValueError("unexpected decoded Studio frame size/count")
-    frames = [rgb[offset:offset + FRAME_BYTES] for offset in range(0, len(rgb), FRAME_BYTES)]
+    frames = [rgb[offset:offset + frame_bytes] for offset in range(0, len(rgb), frame_bytes)]
     screen_masks=[]
     counts=[]
     for i,frame in enumerate(frames):
@@ -52,23 +56,25 @@ def inspect_screen_and_motion(rgb):
         index=deltas.index(motion)
         raise ValueError(f"unexpected repeated or unresolved frame pair {index}/{index+1}: "
                          f"{distinct}/{FRAME_COUNT} unique masks; adjacent delta {motion} < "
-                         f"{MIN_ADJACENT_MASK_DELTA} at {SAMPLE[0]}x{SAMPLE[1]}")
+                         f"{MIN_ADJACENT_MASK_DELTA} at {sample[0]}x{sample[1]}")
     if distinct!=FRAME_COUNT:
         raise ValueError(f"unexpected non-adjacent repeated screen frame: {distinct}/{FRAME_COUNT} unique masks")
     first,last=frames[0],frames[-1]
     changed=sum(
         max(abs(first[i+j]-last[i+j]) for j in range(3)) >= 28
-        for i in range(0,FRAME_BYTES,3)
+        for i in range(0,frame_bytes,3)
     )
-    if changed < SAMPLE[0]*SAMPLE[1]//100:
+    if changed < sample[0]*sample[1]//100:
         raise ValueError("authored start and end framing do not differ sufficiently")
-    return {"sample_dimensions":list(SAMPLE),"distinct_decoded_screen_masks":distinct,
+    return {"sample_dimensions":list(sample),"distinct_decoded_screen_masks":distinct,
             "changed_start_end_sample_pixels":changed,
             "minimum_adjacent_screen_mask_delta":motion,
             "min_magenta_pixels":min(a for a,_ in counts),"min_cyan_pixels":min(b for _,b in counts)}
 
 
-def inspect(path):
+def inspect(path, profile=LANDSCAPE):
+    size=PROFILES[profile]
+    sample=tuple(edge // 4 for edge in size)
     data=json.loads(run(["ffprobe","-v","error","-show_streams","-show_frames","-show_entries",
         "stream=codec_name,codec_type,width,height,time_base:stream_side_data=rotation:frame=pts,pict_type",
         "-of","json",str(path)]))
@@ -76,8 +82,8 @@ def inspect(path):
     if len(streams)!=1:
         raise ValueError("expected one silent Studio video track")
     s=streams[0]
-    if (s["codec_type"],s["codec_name"],s["width"],s["height"]) != ("video","h264",*SIZE):
-        raise ValueError("expected full Studio 1280x720 AVC")
+    if (s["codec_type"],s["codec_name"],s["width"],s["height"]) != ("video","h264",*size):
+        raise ValueError(f"expected full Studio {size[0]}x{size[1]} AVC")
     if any(info.get("rotation",0)!=0 for info in s.get("side_data_list",[])):
         raise ValueError("unexpected Studio video rotation")
     if any(frame.get("pict_type") not in {"I","P"} for frame in frames):
@@ -86,18 +92,61 @@ def inspect(path):
     pts=[int(frame["pts"]) for frame in frames]
     verify_ticks(pts,timebase)
     decoded=run(["ffmpeg","-v","error","-nostdin","-noautorotate","-i",str(path),"-map","0:v:0",
-        "-vf",f"scale={SAMPLE[0]}:{SAMPLE[1]}:flags=area","-fps_mode","passthrough",
+        "-vf",f"scale={sample[0]}:{sample[1]}:flags=area","-fps_mode","passthrough",
         "-f","rawvideo","-pix_fmt","rgb24","-"])
-    appearance=inspect_screen_and_motion(decoded)
-    return {"width":SIZE[0],"height":SIZE[1],"container_pts_ticks":pts,"time_base":str(timebase),
+    appearance=inspect_screen_and_motion(decoded,sample)
+    return {"width":size[0],"height":size[1],"container_pts_ticks":pts,"time_base":str(timebase),
             "timestamp_tolerance_ticks":0,**appearance}
+
+
+def inspect_portrait_gallery_receipt(receipt, visible_bytes):
+    # This receipt belongs only to the exact 1080x1920 Gallery source. Never
+    # accept a 720p control, zero-byte cancellation or an unverified retry.
+    expected = {
+        "profile": PORTRAIT,
+        "submittedBeforeCancel": "30",
+        "cancelledPendingBytes": None,
+        "visibilityRequestsOnCancel": "0",
+        "pendingRollbacks": "1",
+        "confirmedBytes": None,
+        "retryGalleryMs": None,
+        "privateScratchClean": "true",
+        "originalDocumentUnchanged": "true",
+        "syntheticGalleryRowRemoved": "true",
+    }
+    lines = receipt.splitlines()
+    if not receipt.endswith("\n") or len(lines)!=len(expected):
+        raise ValueError("missing exact Studio portrait Gallery receipt")
+    numbers = {}
+    for (key, constant), line in zip(expected.items(),lines):
+        actual, equal, value = line.partition("=")
+        if not equal or actual!=key or (constant is not None and value!=constant):
+            raise ValueError(f"incorrect Studio portrait Gallery {key}")
+        if constant is None:
+            if not re.fullmatch(r"[1-9][0-9]{0,8}",value):
+                raise ValueError(f"invalid Studio portrait Gallery {key}")
+            numbers[key] = int(value)
+    if not (12 <= numbers["cancelledPendingBytes"] <= 8_388_608 and
+            12 <= numbers["confirmedBytes"] == visible_bytes <= 8_388_608 and
+            1 <= numbers["retryGalleryMs"] <= 120_000):
+        raise ValueError("invalid Studio portrait Gallery byte or timing bounds")
+    return {"cancellation_rolled_back_real_pending_bytes":numbers["cancelledPendingBytes"],
+            "cancelled_visibility_requests":0,"confirmed_visible_bytes":visible_bytes,
+            "retry_to_verified_visible_ms":numbers["retryGalleryMs"],"private_scratch_clean":True,
+            "original_document_unchanged":True,"synthetic_gallery_row_removed":True}
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video",type=Path)
+    parser.add_argument("--profile", choices=PROFILES, default=LANDSCAPE)
+    parser.add_argument("--gallery-receipt", type=Path)
     args=parser.parse_args()
-    print(json.dumps(inspect(args.video),indent=2))
+    if (args.profile == PORTRAIT) != (args.gallery_receipt is not None):
+        parser.error("the full-hd-portrait profile requires its exact Gallery receipt")
+    transaction = ({} if args.gallery_receipt is None else inspect_portrait_gallery_receipt(
+        args.gallery_receipt.read_text(encoding="utf-8"),args.video.stat().st_size))
+    print(json.dumps({**inspect(args.video,args.profile),**transaction},indent=2))
 
 
 if __name__=="__main__":

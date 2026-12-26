@@ -42,8 +42,8 @@ without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.
 It does not replace the full API 26/36 release matrix or OEM/device tests.
 KVM accelerates the guest CPU, not the software ANGLE GPU. The isolated probe
-does not test the production compositor's 720p export, cancellation, or cleanup. Strict lint
-still gates these artifacts. Only routine upgrade hints for the exact
+does not prove the app-owned compositor or storage, which have separate
+test-only routes. Strict lint still gates these artifacts. Only routine upgrade hints for the exact
 checksum-checked Gradle and Filament pins are excluded; compatibility and
 dependency risk findings still fail the build.
 
@@ -56,11 +56,15 @@ change sample identities or PTS. Only then test 1080p30 and scoped user export.
 Do not enable MP4 from host FFmpeg, an advertised codec profile, an isolated
 decoder, or APK compilation.
 
-The current Linux cloud lane lacks usable KVM/GPU devices and the previously
-tested software guest crashed in both the encoder candidate and an isolated EGL
-encoder control. Keep the recording-picker candidate private and do not repeat
-the same configuration. Use the hosted guest for the separate picker and encoder
-checks. Neither lane substitutes for release hardware evidence.
+The gated full-HD portrait probe adds a separate 1080×1920, 30 fps app-to-Gallery
+case. It must cancel with real pending bytes, remove only that row before any
+visibility request, and verify a fresh retry from the same saved Studio scene.
+Its decoded clip must prove portrait pixels, 30 distinct poses and exact PTS
+without a rotation tag or proxy resolution. An assembled APK is not that result.
+
+Use the hosted KVM guest for picker, Studio and encoder checks. The local
+non-KVM guest failed in the encoder and an isolated EGL control; do not repeat
+it unchanged. Guest results do not substitute for release hardware.
 
 ## Scope order
 

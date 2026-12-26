@@ -220,6 +220,142 @@ class NativeMotionCandidateTest {
         }
     }
 
+    /** Independent full-size portrait gate, without exposing a public video button. */
+    @Test fun studioFullHdPortraitGalleryCancellationLeavesNoOutputAndFreshRetryKeepsExactMotion() {
+        if(Build.VERSION.SDK_INT<29) throw AssertionError("Studio portrait destination gate requires scoped MediaStore")
+        val id="test-portrait-"+UUID.randomUUID()
+        val quality=VideoOutput(VideoQuality.FULL_HD,VideoFraming.PORTRAIT)
+        assertEquals(1080,quality.size.width)
+        assertEquals(1920,quality.size.height)
+        val store=ProjectStore.get(context)
+        val resolver=context.contentResolver
+        val evidence=File(context.cacheDir,"studio-motion-full-hd-portrait").apply {
+            if(exists()) check(deleteRecursively())
+            check(mkdir())
+        }
+        val scratch=File(evidence,"stage").apply { check(mkdir()) }
+        try {
+            val intent=Intent(context,MainActivity::class.java).putExtra("studio_test_project",id)
+            ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+                awaitStudio(scenario)
+                val imported=store.importPhotoStream { markerPng().inputStream() }.get(15L,TimeUnit.SECONDS)
+                var adopted=false
+                lateinit var document:ProjectDocument
+                try {
+                    scenario.onActivity {
+                        it.changeFit(ScreenFit.COVER)
+                        it.acceptImported(imported)
+                        adopted=true
+                        it.selectComposition(StudioComposition.FRONT)
+                        it.addMotionPose()
+                        it.updateMotionSegment(0L,1_000_000L,MotionEase.LINEAR)
+                        it.selectComposition(StudioComposition.HERO)
+                        it.addMotionPose()
+                        it.updateMotionSegment(0L,0L,MotionEase.LINEAR)
+                        document=checkNotNull(it.activeDocument)
+                    }
+                } finally { if(!adopted) store.release(imported) }
+                assertEquals(2,checkNotNull(document.scene.motion).keyframes.size)
+                assertEquals(1_000_000L,document.scene.motion?.durationUs)
+                store.flush(id).get(10L,TimeUnit.SECONDS).getOrThrow()
+                assertEquals(document,(store.load(id).get(10L,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                fun authorize():ProjectMotionExport {
+                    var job:ProjectMotionExport?=null
+                    scenario.onActivity { job=it.authorizeDormantMotionExport(quality) }
+                    return checkNotNull(job)
+                }
+
+                val job=authorize()
+                var cancelledRow:Uri?=null
+                var pendingBytes=0L
+                var aborts=0
+                var visibilityRequests=0
+                try {
+                    val stopped=job.run(context,scratch) {
+                        val destination=MotionGalleryDestination.open(context)
+                        val row=destination.uri.also { cancelledRow=it }
+                        object:StagedMotionExport.PendingDestination by destination {
+                            override fun openPendingReadback():InputStream? {
+                                assertEquals(1,pendingState(row))
+                                // Require actual closed, container-shaped bytes from the provider
+                                // before requesting cancellation at the app's authorization boundary.
+                                checkNotNull(resolver.openFileDescriptor(row,"r")).use { fd ->
+                                    pendingBytes=fd.statSize
+                                    assertTrue(pendingBytes in 12L..8_388_608L)
+                                }
+                                checkNotNull(destination.openPendingReadback()).use { input ->
+                                    val header=ByteArray(8)
+                                    java.io.DataInputStream(input).readFully(header)
+                                    assertEquals("ftyp",String(header,4,4,Charsets.US_ASCII))
+                                }
+                                scenario.onActivity { assertTrue(job.cancel()) }
+                                return destination.openPendingReadback()
+                            }
+                            override fun commit() { visibilityRequests++; destination.commit() }
+                            override fun abort() { aborts++; destination.abort() }
+                        }
+                    }
+                    assertEquals(VideoStage.CANCELLED,stopped.state.stage)
+                    assertEquals(30L,stopped.state.submitted)
+                    assertEquals(0L,stopped.bytesPublished)
+                    assertFalse(stopped.scratchCleanupFailed || stopped.destinationCleanupFailed)
+                    assertEquals(0,visibilityRequests)
+                    assertEquals(1,aborts)
+                    assertNull(pendingState(checkNotNull(cancelledRow)))
+                    assertTrue(scratch.listFiles()!!.isEmpty())
+                } finally {
+                    cancelledRow?.let { row ->
+                        if(pendingState(row)!=null) assertEquals(1,resolver.delete(row,null,null))
+                    }
+                }
+
+                val retry=authorize()
+                val start=SystemClock.elapsedRealtime()
+                val published=retry.runToGallery(context,scratch)
+                val retryMs=SystemClock.elapsedRealtime()-start
+                val visible=checkNotNull(published.confirmedUri)
+                val actual=File(evidence,"gallery.mp4")
+                try {
+                    assertNotEquals(cancelledRow,visible)
+                    assertEquals(VideoStage.SUCCEEDED,published.transfer.state.stage)
+                    assertEquals(30L,published.transfer.state.submitted)
+                    assertFalse(published.transfer.scratchCleanupFailed || published.transfer.destinationCleanupFailed)
+                    assertEquals(0,pendingState(visible))
+                    val expected=published.transfer.bytesPublished
+                    assertTrue(expected in 12L..8_388_608L)
+                    checkNotNull(resolver.openInputStream(visible)).use { input ->
+                        actual.outputStream().use { out ->
+                            val block=ByteArray(64*1024)
+                            var left=expected
+                            while(left>0L) {
+                                val read=input.read(block,0,minOf(left,block.size.toLong()).toInt())
+                                assertTrue(read>0)
+                                out.write(block,0,read)
+                                left-=read
+                            }
+                            assertEquals(-1,input.read())
+                        }
+                    }
+                    assertEquals(expected,actual.length())
+                    assertFalse(retry.cancel()) // Nothing can revoke an already-published exact row.
+                } finally {
+                    assertEquals(1,resolver.delete(visible,null,null))
+                    assertNull(pendingState(visible))
+                }
+                assertTrue(scratch.listFiles()!!.isEmpty())
+                scenario.onActivity { assertEquals(document,it.activeDocument) }
+                assertEquals(document,(store.load(id).get(10L,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                File(evidence,"receipt.txt").writeText(
+                    "profile=full-hd-portrait\nsubmittedBeforeCancel=30\n" +
+                        "cancelledPendingBytes=$pendingBytes\nvisibilityRequestsOnCancel=0\n" +
+                        "pendingRollbacks=1\nconfirmedBytes=${actual.length()}\n" +
+                        "retryGalleryMs=$retryMs\nprivateScratchClean=true\n" +
+                        "originalDocumentUnchanged=true\nsyntheticGalleryRowRemoved=true\n"
+                )
+            }
+        } finally { store.delete(id).get(15L,TimeUnit.SECONDS) }
+    }
+
     /** Pause only after this real MediaCodec/MediaMuxer emitted a sample. A forced
      * timeout cannot masquerade as clean cancellation, free early or open another codec.
      */

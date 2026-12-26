@@ -64,3 +64,15 @@ can report a completed write, but does not mark it verified or delete a file
 merely because readback was unavailable. This does not promise a wall-clock
 bound for a provider call or crash recovery after the OS kills publication.
 Share uses a separate private, expiring file; it is unchanged.
+
+## Read-only share lifetime
+
+Opening the Sharesheet requires the operation's own private prepared copy to
+still exist at its expected size. A current session timestamp alone does not
+survive cache eviction or a truncated file; Studio offers Save instead. The
+[FileProvider](https://developer.android.com/reference/androidx/core/content/FileProvider)
+uses the same live-file and expiry checks for opens, MIME type, and the
+[standard name/size columns](https://developer.android.com/reference/android/provider/OpenableColumns).
+Expired or absent copies return no metadata; there is still no write or delete
+permission for recipients. This does not revoke bytes already read by another
+app. Share file names, staging, TTL and quotas are unchanged.

@@ -5,6 +5,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 
 /** Moves only complete images into the FileProvider root. The staging directory is not shared. */
@@ -60,6 +61,13 @@ internal class StillShareCache(private val root: File) {
         }
     }
 
+    /** A single metadata/read eligibility rule for the chooser and provider. */
+    fun lookup(name: String,now: Long): StillShareFile? {
+        if (!isSharedFile(name)) return null
+        val ready=try { directory(READY_DIR,create=false) } catch (_: IOException) { null } ?: return null
+        return readableFile(File(ready,name),now)
+    }
+
     @Synchronized fun discard(file: File) {
         val dir = directory(READY_DIR, create = false) ?: return
         if (file.absoluteFile.parentFile == dir && isSharedFile(file.name) &&
@@ -78,16 +86,32 @@ internal class StillShareCache(private val root: File) {
         private val SHARED_NAME = Regex("AndroidMocks-[a-f0-9]{32}\\.(png|jpg)")
         fun isSharedFile(name: String): Boolean = SHARED_NAME.matches(name)
         fun isFresh(written: Long, now: Long): Boolean = written >= 0 && now >= written && now - written < TTL_MS
+
+        fun readableFile(file: File,now: Long): StillShareFile? {
+            val parent=file.absoluteFile.parentFile ?: return null
+            if (parent.name!=READY_DIR || !isSharedFile(file.name) || !Files.isDirectory(parent.toPath(),NOFOLLOW_LINKS)) return null
+            val attrs=try { Files.readAttributes(file.toPath(),BasicFileAttributes::class.java,NOFOLLOW_LINKS) }
+                catch (_: IOException) { return null }
+            if (!attrs.isRegularFile || attrs.size() !in 1L..MAX_FILE_BYTES.toLong() ||
+                !isFresh(attrs.lastModifiedTime().toMillis(),now)) return null
+            val format=if (file.extension==StillFormat.PNG.extension) StillFormat.PNG else StillFormat.JPEG
+            return StillShareFile(file,format,attrs.size())
+        }
     }
 }
+
+internal data class StillShareFile(val file: File,val format: StillFormat,val bytes: Long)
 
 /** A retained reference to an immutable file. The discard callback never retains an Activity. */
 internal class PreparedStillShare(
     val file: File,
     val format: StillFormat,
     val preparedAt: Long,
+    private val expectedBytes: Long = file.length(),
     private val onDiscard: (File) -> Unit,
 ) {
     fun availableAt(now: Long): Boolean = StillShareCache.isFresh(preparedAt, now)
+    fun readyForChooser(now: Long): Boolean = availableAt(now) &&
+        StillShareCache.readableFile(file,now)?.let { it.bytes==expectedBytes && it.format==format }==true
     fun discard() = onDiscard(file)
 }

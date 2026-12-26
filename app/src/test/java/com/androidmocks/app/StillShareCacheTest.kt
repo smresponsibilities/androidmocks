@@ -12,6 +12,47 @@ class StillShareCacheTest {
     @get:Rule val temp = TemporaryFolder()
     private val now = 1_750_000_001_000L
 
+    @Test fun evictedShareCannotOpenChooserEvenWhileItsTicketAgeIsCurrent() {
+        val staged=StillShareCache(temp.root).stage(StillFormat.PNG,byteArrayOf(1,2,3),now)
+        val prepared=PreparedStillShare(staged,StillFormat.PNG,now) {}
+        assertTrue(prepared.availableAt(now))
+        assertTrue(staged.delete())
+        assertTrue(prepared.availableAt(now)) // age alone is not evidence
+        assertFalse(prepared.readyForChooser(now))
+    }
+
+    @Test fun shareMetadataAndChooserAcceptOnlyLiveBoundedPrivateFiles() {
+        val store=StillShareCache(temp.root)
+        val png=store.stage(StillFormat.PNG,byteArrayOf(1,2,3),now)
+        val jpeg=store.stage(StillFormat.JPEG,byteArrayOf(4,5),now)
+        val prepared=PreparedStillShare(png,StillFormat.PNG,now,3L) {}
+        assertTrue(prepared.readyForChooser(now))
+        assertEquals(StillShareFile(png,StillFormat.PNG,3L),store.lookup(png.name,now))
+        assertEquals(StillShareFile(jpeg,StillFormat.JPEG,2L),store.lookup(jpeg.name,now))
+        assertNull(store.lookup(png.name,now-1))
+        assertNull(store.lookup(png.name,now+StillShareCache.TTL_MS))
+        assertNull(store.lookup("../"+png.name,now))
+        RandomAccessFile(png,"rw").use { it.setLength(2L) }
+        assertTrue(png.setLastModified(now))
+        assertFalse(prepared.readyForChooser(now))
+        RandomAccessFile(jpeg,"rw").use { it.setLength(StillShareCache.MAX_FILE_BYTES.toLong()+1L) }
+        assertTrue(jpeg.setLastModified(now))
+        assertNull(store.lookup(jpeg.name,now))
+    }
+
+    @Test fun nonRegularOrEmptyFilesDoNotLookShareable() {
+        val store=StillShareCache(temp.root)
+        val file=store.stage(StillFormat.PNG,byteArrayOf(1,2,3),now)
+        val request=PreparedStillShare(file,StillFormat.PNG,now,3L) {}
+        file.writeBytes(byteArrayOf())
+        assertTrue(file.setLastModified(now))
+        assertNull(store.lookup(file.name,now))
+        assertFalse(request.readyForChooser(now))
+        assertTrue(file.delete()); assertTrue(file.mkdir()); assertTrue(file.setLastModified(now))
+        assertNull(store.lookup(file.name,now))
+        assertFalse(request.readyForChooser(now))
+    }
+
     @Test fun onlyCompletedImagesArePublishedWithFormatAndUniqueNames() {
         val store = StillShareCache(temp.root)
         val png = store.stage(StillFormat.PNG, byteArrayOf(1,2,3), now)

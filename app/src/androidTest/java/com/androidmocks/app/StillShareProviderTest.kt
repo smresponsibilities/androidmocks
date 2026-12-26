@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -53,12 +54,21 @@ class StillShareProviderTest {
                 }
                 val resolver=context.contentResolver
                 assertEquals(format.mimeType,resolver.getType(uri))
+                requireNotNull(resolver.query(uri,null,null,null,null)).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(prepared.file.name,cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)))
+                    assertEquals(bytes.size.toLong(),cursor.getLong(cursor.getColumnIndexOrThrow(OpenableColumns.SIZE)))
+                    assertFalse(cursor.moveToNext())
+                }
                 assertArrayEquals(bytes,requireNotNull(resolver.openInputStream(uri)).use { it.readBytes() })
                 assertThrows(SecurityException::class.java) { resolver.openFileDescriptor(uri,"rw")?.close() }
                 assertThrows(SecurityException::class.java) { resolver.delete(uri,null,null) }
                 assertArrayEquals(bytes,requireNotNull(resolver.openInputStream(uri)).use { it.readBytes() })
                 assertTrue(prepared.file.setLastModified(System.currentTimeMillis()-StillShareCache.TTL_MS-1_000))
                 assertThrows(java.io.FileNotFoundException::class.java) { resolver.openInputStream(uri)?.close() }
+                requireNotNull(resolver.query(uri,null,null,null,null)).use { assertFalse(it.moveToFirst()) }
+                requireNotNull(resolver.acquireUnstableContentProviderClient(uri)).use { assertNull(it.getType(uri)) }
+                assertThrows(IllegalStateException::class.java) { StillShares.chooser(context,prepared) }
             } finally { prepared.discard() }
         }
 

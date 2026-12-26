@@ -21,14 +21,14 @@ internal class StillShares(cacheDir: java.io.File) {
         val now = System.currentTimeMillis()
         val file = cache.stage(format, bytes, now)
         janitor.schedule(Runnable(::prune), StillShareCache.TTL_MS, TimeUnit.MILLISECONDS)
-        return PreparedStillShare(file, format, now) { discarded ->
+        return PreparedStillShare(file, format, now,bytes.size.toLong()) { discarded ->
             janitor.execute { runCatching { cache.discard(discarded) } }
         }
     }
 
     companion object {
         fun chooser(context: Context, prepared: PreparedStillShare): Intent {
-            check(prepared.availableAt(System.currentTimeMillis())) { "Sharing copy expired" }
+            check(prepared.readyForChooser(System.currentTimeMillis())) { "Sharing copy no longer available" }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.still-shares", prepared.file)
             val clip = ClipData.newRawUri("Android Mocks image", uri)
             val send = Intent(Intent.ACTION_SEND).apply {

@@ -1013,6 +1013,110 @@ class StudioIntegrationTest {
         } finally { store.delete(id).get(15,TimeUnit.SECONDS) }
     }
 
+    @Test fun motionTrimCancelUndoAndRedoKeepTheReviewedStillAndOriginalInPoint() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        var id:String?=null
+        try {
+            launchProject().use { scenario ->
+                frame(scenario,0)
+                val inUs=230_011L
+                val outUs=1_080_049L
+                val reviewedUs=810_023L
+                val trimUs=reviewedUs-inUs
+                lateinit var original:ProjectDocument
+                lateinit var timing:com.androidmocks.model.MotionTimeline
+                fun viewportRig() : com.androidmocks.model.CameraRig {
+                    lateinit var rig:com.androidmocks.model.CameraRig
+                    scenario.onActivity { rig=checkNotNull(it.studioViewport?.displayedStudioRig) }
+                    return rig
+                }
+                fun mask():BooleanArray {
+                    val result=java.util.concurrent.atomic.AtomicReference<BooleanArray>()
+                    val signal=CountDownLatch(1)
+                    scenario.onActivity { activity ->
+                        val view=checkNotNull(activity.studioViewport)
+                        assertTrue(view.captureStill(true,256) { size,rgba ->
+                            result.set(BooleanArray(size.width*size.height) { pixel ->
+                                (rgba.get(pixel*4+3).toInt() and 255)>128
+                            })
+                            signal.countDown()
+                        })
+                    }
+                    assertTrue("Filament still readback",signal.await(15,TimeUnit.SECONDS))
+                    return checkNotNull(result.get()).also { pixels ->
+                        val opaque=pixels.count { it }
+                        assertTrue(opaque>30 && pixels.size-opaque>30)
+                    }
+                }
+                fun difference(left:BooleanArray,right:BooleanArray):Int {
+                    assertEquals(left.size,right.size)
+                    return left.indices.count { left[it]!=right[it] }
+                }
+                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
+                scenario.onActivity { studio ->
+                    id=checkNotNull(studio.activeDocument).projectId
+                    studio.addMotionPose()
+                    studio.selectComposition(StudioComposition.SIDE)
+                    studio.addMotionPose()
+                    studio.selectMotionPose(0)
+                    studio.updateMotionSegment(100_000L,1_200_000L,MotionEase.LINEAR)
+                    studio.selectMotionPose(1)
+                    studio.updateMotionSegment(900_000L,0L,MotionEase.LINEAR)
+                    original=checkNotNull(studio.activeDocument)
+                    timing=checkNotNull(original.scene.motion)
+                    studio.setMotionReviewRange(timing,inUs,outUs)
+                    studio.scrubMotion(reviewedUs)
+                }
+                assertEquals(timing.evaluate(reviewedUs),viewportRig())
+                val originalMask=mask()
+                clickStudioText(R.string.motion_trim_review,scrollInspector=true,fresh=true)
+                verifiedStudioAction(android.R.string.cancel,StudioActionId.CANCEL_TRIM)
+                scenario.onActivity { assertSame("Cancel must not create a revision",original,it.activeDocument) }
+                assertEquals(timing.evaluate(reviewedUs),viewportRig())
+
+                clickStudioText(R.string.motion_trim_review,scrollInspector=true,fresh=true)
+                verifiedStudioAction(R.string.motion_trim_apply,StudioActionId.CONFIRM_TRIM)
+                lateinit var trimmed:ProjectDocument
+                scenario.onActivity { trimmed=checkNotNull(it.activeDocument) }
+                val clip=checkNotNull(trimmed.scene.motion)
+                assertEquals(original.revision+1,trimmed.revision)
+                assertEquals(outUs-inUs,clip.durationUs)
+                assertEquals(0,trimmed.motionIndex)
+                assertEquals(original.scene.copy(motion=clip),trimmed.scene)
+                assertEquals(clip.evaluate(trimUs),viewportRig())
+                val trimmedMask=mask()
+
+                scenario.onActivity { studio ->
+                    studio.undo()
+                    assertEquals(original.scene,studio.activeDocument?.scene)
+                    assertEquals(1,studio.activeDocument?.motionIndex)
+                }
+                assertEquals(timing.evaluate(reviewedUs),viewportRig())
+                verifiedStudioAction(R.string.studio_lighting,studioInspectorTabTag(R.string.studio_lighting))
+                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
+                verifiedStudioAction(R.string.motion_review_jump_in,StudioActionId.JUMP_REVIEW_IN)
+                assertEquals("Undo must restore the actual custom In action, not only the clip length",
+                    timing.evaluate(inUs),viewportRig())
+                val inMask=mask()
+                val distinct=difference(originalMask,inMask)
+                assertTrue("The reviewed still and in-point must be distinguishable: $distinct",distinct>80)
+                assertTrue("Trim still must match the reviewed pose",difference(trimmedMask,originalMask)<=distinct/8)
+                lateinit var redone:ProjectDocument
+                scenario.onActivity {
+                    it.redo()
+                    redone=checkNotNull(it.activeDocument)
+                    assertEquals(trimmed.scene,redone.scene)
+                    assertEquals(0,redone.motionIndex)
+                }
+                assertEquals(clip.evaluate(trimUs),viewportRig())
+                assertTrue("Redo must render the same trimmed preview, even after Jump to In",
+                    difference(mask(),originalMask)<=distinct/8)
+                assertEquals(redone,(store.load(redone.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+            }
+        } finally { id?.let { store.delete(it).get(15,TimeUnit.SECONDS) } }
+    }
+
     @Test fun pausedMotionLookEditsAndHistoryKeepTheExactExportedPose() {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val store=ProjectStore.get(context)

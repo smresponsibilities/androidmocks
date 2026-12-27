@@ -59,7 +59,9 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         self.assertNotIn("7 tests", product_block)
         all_cases = SUITES["studio"]
         studio = all_cases["StudioIntegrationTest"]
-        before_look_review = tuple(case for case in studio
+        before_trim_recovery = tuple(case for case in studio
+                                     if case != "motionTrimCancelUndoAndRedoKeepTheReviewedStillAndOriginalInPoint")
+        before_look_review = tuple(case for case in before_trim_recovery
                                    if case != "pausedMotionLookEditsAndHistoryKeepTheExactExportedPose")
         before_stale_controls = tuple(case for case in before_look_review
                                       if case != "delayedPoseControlsCannotRetimeOrDeleteAnotherRenderedRevision")
@@ -73,8 +75,10 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         self.assertEqual(13, len(prior_selection_gate))
         self.assertEqual(14, len(before_stale_controls))
         self.assertEqual(15, len(before_look_review))
-        self.assertEqual(16, len(verify_instrumentation(record(all_cases), all_cases)))
-        for old in (studio[:7], prior_device_gate, previous, prior_selection_gate, before_stale_controls, before_look_review):
+        self.assertEqual(16, len(before_trim_recovery))
+        self.assertEqual(17, len(verify_instrumentation(record(all_cases), all_cases)))
+        for old in (studio[:7], prior_device_gate, previous, prior_selection_gate,
+                    before_stale_controls, before_look_review, before_trim_recovery):
             with self.assertRaises(ValueError):
                 verify_instrumentation(record({"StudioIntegrationTest": old}), all_cases)
 

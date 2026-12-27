@@ -1063,7 +1063,12 @@ class MainActivity : ComponentActivity() {
         val previousEditor=editor
         editor=previousEditor.reduce(scoped)
         val edited=editor.scene
-        motionPreviewUs=if (exitPreview || action is EditorAction.SelectMotionPose) null
+        val trimReview=editor.restoredTrimReview.takeIf { editor!==previousEditor }
+        if (trimReview!=null) {
+            motionPreviewUs=trimReview.timeUs
+            motionReviewRange=trimReview.range
+            motionReviewScope=if (trimReview.range==null) MotionReviewScope.WHOLE else MotionReviewScope.CUSTOM
+        } else motionPreviewUs=if (exitPreview || action is EditorAction.SelectMotionPose) null
             else MotionPreviewCamera.afterSceneEdit(previous,edited,motionPreviewUs)
         val restored=editor.restoredMotionIndex.takeIf {
             editor!==previousEditor && (action===EditorAction.Undo || action===EditorAction.Redo)
@@ -1298,10 +1303,8 @@ class MainActivity : ComponentActivity() {
     private fun trimMotionReviewRange(expected: MotionReviewRange) {
         if (!canChangeMotionReview() || exportingOrImporting() || motionReviewScope!=MotionReviewScope.CUSTOM ||
             motionReviewRange!==expected) return
-        val next=MotionTrim.edit(editor.scene,expected) ?: return
-        dispatch(EditorAction.Edit(next),0)
+        dispatch(EditorAction.TrimMotionReview(expected,motionPreviewUs,motionIndex),0)
         motionError=false
-        showMotionTime(0L)
     }
 
     private fun chooseMotionReviewRepeat(repeat: Boolean) {

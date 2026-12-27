@@ -12,6 +12,8 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 internal object StudioActionId {
     const val JUMP_REVIEW_IN="motion_review_jump_in_action"
     const val JUMP_REVIEW_OUT="motion_review_jump_out_action"
+    const val CONFIRM_TRIM="motion_confirm_trim"
+    const val CANCEL_TRIM="motion_cancel_trim"
     const val ORBIT_REVEAL="studio_action_orbit_reveal"
     const val END_POSE="studio_action_end_pose"
     const val NEXT_FRAME="studio_action_next_frame"

@@ -22,6 +22,7 @@ SUITES = {
             "delayedPoseControlsCannotRetimeOrDeleteAnotherRenderedRevision",
             "exactPausedMotionReviewSurvivesRecreationAndCannotFollowAnotherProject",
             "freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt",
+            "motionTrimCancelUndoAndRedoKeepTheReviewedStillAndOriginalInPoint",
             "pausedMotionLookEditsAndHistoryKeepTheExactExportedPose",
             "screenCropAndStillFramingUndoTogetherWithoutLosingThePausedPose",
             "opticalFocusKeepsTransparentReadbackAndRetainedEngine",

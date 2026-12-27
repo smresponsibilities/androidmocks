@@ -348,8 +348,12 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         title={Text(stringResource(R.string.motion_trim_review))},
         text={Text(stringResource(R.string.motion_trim_confirm,MotionSeconds.format(window.startUs),
             MotionSeconds.format(window.endUs),MotionSeconds.format(result.durationUs)))},
-        dismissButton={TextButton(onClick={confirm=false}) { Text(stringResource(android.R.string.cancel)) }},
-        confirmButton={TextButton(onClick={confirm=false; apply(range)}) { Text(stringResource(R.string.motion_trim_apply)) }},
+        dismissButton={TextButton(onClick={confirm=false},modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CANCEL_TRIM)) {
+            Text(stringResource(android.R.string.cancel))
+        }},
+        confirmButton={TextButton(onClick={confirm=false; apply(range)},modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CONFIRM_TRIM)) {
+            Text(stringResource(R.string.motion_trim_apply))
+        }},
     )
 }
 

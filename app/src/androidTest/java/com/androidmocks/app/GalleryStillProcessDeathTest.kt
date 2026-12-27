@@ -31,11 +31,14 @@ class GalleryStillProcessDeathTest {
         val newPid=Process.myPid()
         assertNotEquals("The relaunch must not reuse the writer process",oldPid,newPid)
         val checkpoint=app.galleryStillCheckpoint
-        val entry=checkNotNull(checkpoint.forProject(GalleryProcessFixture.PROJECT))
+        val projects=listOf(GalleryProcessFixture.EARLIER,GalleryProcessFixture.PROJECT)
+        val entries=projects.associateWith { checkNotNull(checkpoint.forProject(it)) }
         // The disposable owned-media guard is required even for cleanup.
-        assertTrue(entry.name.startsWith(GalleryProcessFixture.NAME_PREFIX))
+        assertTrue(entries.values.all { it.name.startsWith(GalleryProcessFixture.NAME_PREFIX) })
+        assertEquals(2,entries.values.map { it.uri }.toSet().size)
+        val expected=projects.associateWith { GalleryProcessFixture.png(it==GalleryProcessFixture.EARLIER) }
+        assertFalse(expected.getValue(projects[0]).contentEquals(expected.getValue(projects[1])))
         val resolver=context.contentResolver
-        val identity=GalleryStillIdentity(entry.uri.toUri(),entry.name,entry.format,entry.proof)
         val ui=instrumentation.uiAutomation
         val service=requireNotNull(ui.serviceInfo)
         val flags=service.flags
@@ -61,42 +64,55 @@ class GalleryStillProcessDeathTest {
                 touch.assertActionable(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
                 touch.assertAbsent(StudioActionId.REVIEW_GALLERY)
             }
-            studio(GalleryProcessFixture.PROJECT).use { scenario ->
-                openExport(scenario,GalleryProcessFixture.PROJECT)
-                touch.awaitVisibleLabel(StudioActionId.EXPORT_STATUS,
-                    context.getString(R.string.still_gallery_recovery_available))
-                touch.assertAbsent(StudioActionId.REVIEW_IMAGE)
-                touch.assertActionable(R.string.still_gallery_check,StudioActionId.REVIEW_GALLERY)
-                touch.tap(R.string.still_gallery_check,StudioActionId.REVIEW_GALLERY)
-                touch.awaitVisibleLabel(StudioActionId.REVIEW_DIMENSIONS,context.getString(R.string.still_gallery_review_size,2,2))
-                touch.awaitVisibleLabel(StudioActionId.REVIEW_IMAGE,context.getString(R.string.still_gallery_review_preview))
-            }
-            assertArrayEquals(GalleryProcessFixture.png(),StillPng.readPublishedGallery(resolver,identity))
             val collection=MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             val name=MediaStore.Images.Media.DISPLAY_NAME
             val path=MediaStore.Images.Media.RELATIVE_PATH
             val id=MediaStore.Images.Media._ID
-            checkNotNull(resolver.query(collection,arrayOf(id),"$name=? AND $path=?",
-                arrayOf(entry.name,"Pictures/AndroidMocks/"),null)).use { rows ->
-                assertTrue(rows.moveToFirst())
-                assertEquals(android.content.ContentUris.parseId(identity.uri),rows.getLong(0))
-                assertFalse("Checking must not create a duplicate",rows.moveToNext())
+            for(project in projects) {
+                val entry=entries.getValue(project)
+                val identity=GalleryStillIdentity(entry.uri.toUri(),entry.name,entry.format,entry.proof)
+                studio(project).use { scenario ->
+                    openExport(scenario,project)
+                    touch.awaitVisibleLabel(StudioActionId.EXPORT_STATUS,
+                        context.getString(R.string.still_gallery_recovery_available))
+                    touch.assertAbsent(StudioActionId.REVIEW_IMAGE)
+                    touch.assertActionable(R.string.still_gallery_check,StudioActionId.REVIEW_GALLERY)
+                    touch.tap(R.string.still_gallery_check,StudioActionId.REVIEW_GALLERY)
+                    touch.awaitVisibleLabel(StudioActionId.REVIEW_DIMENSIONS,context.getString(R.string.still_gallery_review_size,2,2))
+                    touch.awaitVisibleLabel(StudioActionId.REVIEW_IMAGE,context.getString(R.string.still_gallery_review_preview))
+                    val field=MainActivity::class.java.getDeclaredField("exportHolder").apply { isAccessible=true }
+                    scenario.onActivity { activity ->
+                        val holder=field.get(activity) as StillExportRetainer
+                        assertEquals(identity.uri,holder.galleryShareFor(project)?.uri)
+                        assertNull(holder.galleryShareFor(projects.single { it!=project }))
+                    }
+                }
+                assertArrayEquals(expected.getValue(project),StillPng.readPublishedGallery(resolver,identity))
+                checkNotNull(resolver.query(collection,arrayOf(id),"$name=? AND $path=?",
+                    arrayOf(entry.name,"Pictures/AndroidMocks/"),null)).use { rows ->
+                    assertTrue(rows.moveToFirst())
+                    assertEquals(android.content.ContentUris.parseId(identity.uri),rows.getLong(0))
+                    assertFalse("Checking must not create a duplicate",rows.moveToNext())
+                }
             }
         } finally {
             ui.serviceInfo=service.apply { this.flags=flags }
-            checkpoint.forgetIfCurrent(entry)
-            assertEquals(1,resolver.delete(identity.uri,null,null))
-            app.projectStore.delete(GalleryProcessFixture.PROJECT).get(15,TimeUnit.SECONDS)
+            for((project,entry) in entries) {
+                checkpoint.forgetIfCurrent(entry)
+                assertEquals(1,resolver.delete(entry.uri.toUri(),null,null))
+                app.projectStore.delete(project).get(15,TimeUnit.SECONDS)
+            }
             app.projectStore.delete(GalleryProcessFixture.UNRELATED).get(15,TimeUnit.SECONDS)
         }
         File(context.cacheDir,GalleryProcessFixture.VERIFIED).writeText(
             "stoppedPid=$oldPid\nrestartedPid=$newPid\nwrongProjectNoCheck=true\npreviewOnlyAfterExplicitCheck=true\n" +
-                "exactVisibleBytes=true\noneSyntheticGalleryRow=true\nsyntheticRowRemoved=true\n")
+                "bothProjectsExactVisibleBytes=true\noneSyntheticRowPerProject=true\nsyntheticRowsRemoved=true\n")
     }
 }
 
 internal object GalleryProcessFixture {
     const val PROJECT="test-gallery-process-death"
+    const val EARLIER="test-gallery-process-earlier"
     const val UNRELATED="test-gallery-process-unrelated"
     const val NAME_PREFIX="AndroidMocks-force-stop-"
     const val READY="gallery-process-stop-ready.txt"
@@ -109,10 +125,10 @@ internal object GalleryProcessFixture {
             InstrumentationRegistry.getArguments().getString("gallery_process_death")==phase)
     }
 
-    fun png():ByteArray=ByteArrayOutputStream().use { out ->
+    fun png(earlier:Boolean=false):ByteArray=ByteArrayOutputStream().use { out ->
         val image=Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
         try {
-            image.eraseColor(0xff589c67.toInt())
+            image.eraseColor(if(earlier) 0xff253d82.toInt() else 0xff589c67.toInt())
             check(image.compress(Bitmap.CompressFormat.PNG,100,out))
             out.toByteArray()
         } finally { image.recycle() }
@@ -134,7 +150,16 @@ internal object GalleryProcessFixture {
             }))
         val bytes=png()
         val entry=GalleryStillCheckpoint.Entry(PROJECT,uri.toString(),name,StillFormat.PNG,PublishedStillBytes(bytes))
+        var first:GalleryStillCheckpoint.Entry?=null
         try {
+            app.projectStore.open(ProjectOpenRequest.DebugFixture(EARLIER)).get(15,TimeUnit.SECONDS)
+            val earlierName=NAME_PREFIX+UUID.randomUUID()+".png"
+            val initial=StillPng.writeGallery(context,earlierName,png(earlier=true),prepareCheckpoint={ written ->
+                val saved=GalleryStillCheckpoint.Entry(EARLIER,written.uri.toString(),written.name,written.format,written.proof)
+                first=saved
+                checkpoint.stage(saved)
+            })
+            assertNotNull("Earlier project must save before the interrupted export",initial.image)
             val result=StillPublication.saveGallery(bytes,StillOutputTarget(
                 write={resolver.openOutputStream(uri,"wt")},read={resolver.openInputStream(uri)},
                 prepareCheckpoint={
@@ -156,7 +181,16 @@ internal object GalleryProcessFixture {
             error("Host did not force-stop the writer before a result: $result")
         } finally {
             checkpoint.forgetIfCurrent(entry)
-            resolver.delete(uri,null,null)
+            try {
+                if(StillPng.canConfirmGalleryVisibility(resolver,uri)) resolver.delete(uri,null,null)
+                else StillPng.removePendingGalleryRow(resolver,uri)
+            } finally {
+                first?.let { earlier ->
+                    checkpoint.forgetIfCurrent(earlier)
+                    if(StillPng.canConfirmGalleryVisibility(resolver,earlier.uri.toUri())) resolver.delete(earlier.uri.toUri(),null,null)
+                    else StillPng.removePendingGalleryRow(resolver,earlier.uri.toUri())
+                }
+            }
         }
     }
 }

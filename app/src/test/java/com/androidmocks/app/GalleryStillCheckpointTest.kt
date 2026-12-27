@@ -143,6 +143,75 @@ class GalleryStillCheckpointTest {
         assertFalse(File(directory,"last-gallery-still-v1-staging").exists())
     }
 
+    @Test fun aNewGallerySaveOnlyReplacesItsOwnProjectAcrossRelaunch() = inFolder { directory ->
+        val checkpoint=GalleryStillCheckpoint(directory){timestamp}
+        val other=forProject("Other_project",41)
+        val newer=forProject(original.projectId,52)
+        checkpoint.remember(original)
+        checkpoint.remember(other)
+        val fresh=GalleryStillCheckpoint(directory){timestamp+1}
+        assertEquals("Saving another project must not erase the first",original.uri,fresh.forProject(original.projectId)?.uri)
+        assertEquals(other.uri,fresh.forProject(other.projectId)?.uri)
+        fresh.remember(newer)
+        assertEquals(newer.uri,fresh.forProject(original.projectId)?.uri)
+        assertEquals(other.uri,fresh.forProject(other.projectId)?.uri)
+        assertNull(fresh.forProject("missing"))
+    }
+
+    @Test fun readsTheLegacyRecordAndKeepsItWhenAnotherProjectSaves() = inFolder { directory ->
+        val file=File(directory,"last-gallery-still-v1")
+        val v1=listOf("1",timestamp.toString(),original.projectId,original.uri,original.name,original.format.name,
+            original.proof.size.toString(),original.proof.checkpointDigest()).joinToString("\n",postfix="\n")
+        file.writeText(v1)
+        val checkpoint=GalleryStillCheckpoint(directory){timestamp+1}
+        assertEquals(original.uri,checkpoint.forProject(original.projectId)?.uri)
+        assertEquals("A read cannot migrate or refresh expiry",v1,file.readText())
+        val other=forProject("Other_project",42)
+        checkpoint.remember(other)
+        assertEquals(original.uri,checkpoint.forProject(original.projectId)?.uri)
+        assertEquals(other.uri,checkpoint.forProject(other.projectId)?.uri)
+        val expired=GalleryStillCheckpoint(directory){timestamp+86_400_001}
+        assertNull(expired.forProject(original.projectId))
+        assertEquals(other.uri,expired.forProject(other.projectId)?.uri)
+    }
+
+    @Test fun forgettingAProjectAfterStagingCannotResurrectItOnInstall() = inFolder { directory ->
+        val checkpoint=GalleryStillCheckpoint(directory){timestamp}
+        val other=forProject("Other_project",43)
+        val later=forProject("Third_project",44)
+        checkpoint.remember(original)
+        checkpoint.remember(other)
+        checkpoint.stage(later).use { draft ->
+            checkpoint.forgetIfCurrent(original)
+            assertThrows(IOException::class.java) { draft.install() }
+        }
+        assertNull(checkpoint.forProject(original.projectId))
+        assertNull(checkpoint.forProject(later.projectId))
+        assertEquals(other.uri,checkpoint.forProject(other.projectId)?.uri)
+        checkpoint.remember(later)
+        assertNull(checkpoint.forProject(original.projectId))
+        assertEquals(later.uri,checkpoint.forProject(later.projectId)?.uri)
+    }
+
+    @Test fun boundsHistoryToEightProjectsAndRejectsAmbiguousRecords() = inFolder { directory ->
+        val checkpoint=GalleryStillCheckpoint(directory){timestamp}
+        val items=(0..8).map { forProject("Scene_$it",60+it) }
+        items.forEach(checkpoint::remember)
+        assertNull(checkpoint.forProject(items.first().projectId))
+        items.drop(1).forEach { assertEquals(it.uri,checkpoint.forProject(it.projectId)?.uri) }
+        val file=File(directory,"last-gallery-still-v1")
+        assertTrue(file.length()<=4096)
+        val raw=file.readText()
+        val rows=raw.trimEnd().split('\n').drop(1)
+        file.writeText("2\n"+(rows.take(7)+rows.first()).joinToString("\n",postfix="\n"))
+        assertNull(checkpoint.forProject(items.last().projectId))
+        file.writeText(raw+"z".repeat(4097))
+        assertNull(checkpoint.forProject(items.last().projectId))
+    }
+
+    private fun forProject(project:String,id:Int)=original.copy(
+        projectId=project,uri="content://media/external_primary/images/media/$id",name="AndroidMocks-$id.png")
+
     private fun inFolder(run:(File)->Unit) {
         val tmp=Files.createTempDirectory("gallery-checkpoint-test").toFile()
         try { run(tmp) } finally { tmp.deleteRecursively() }

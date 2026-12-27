@@ -33,10 +33,12 @@ deleting anything. Saving another copy requires a separate confirmation.
 The check is scoped to the current project; it is not a scan of the album.
 An encoded still retained across Activity recreation waits for its original
 project to reopen. A different or missing restored project cannot publish it.
-The app privately checkpoints the last byte-verified pending image's exact
-row, project and bounded-byte digest before making it visible. Reopening
-that project within 24 hours can offer a fresh read-only check even when the
-app lost the original result. Cancelling a second save before visibility
+The app privately checkpoints one exact pending Gallery row and byte digest
+per project, before requesting visibility. It keeps at most eight recent
+projects; each check expires after 24 hours. Saving another project never
+replaces this project's hint (unless it falls outside that bounded history).
+Studio still offers only an explicit read-only check of the open project's exact
+row, even if a process restart lost the save result. Cancelling a second save before visibility
 preserves the earlier installed recovery hint; a known unpublished retry
 does not retire it. A cancelled copy also offers **Check previous Gallery save**
 in the same Studio. Trying Files or direct Share keeps that exact Gallery
@@ -44,8 +46,8 @@ identity separate; it requires a fresh, explicit read before it can be
 shared again. No image cache, provider visibility guarantee, automatic
 share, retry or deletion is implied.
 The fault test reinstantiates the checkpoint reader after a lost visibility
-reply; an actual process-stop/relaunch with the same synthetic project is a
-separate runtime gate.
+reply; the separate force-stop gate relaunches two synthetic projects, checks
+each project's distinct image, and verifies that neither check creates a duplicate.
 The API 36 cancellation and retry case preserves only its five tiny synthetic
 PNG samples after exact-row cleanup. The host hashes the first image before
 and after retry, compares the retry to its distinct expected pixels, and

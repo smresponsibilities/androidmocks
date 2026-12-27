@@ -107,11 +107,11 @@ class StudioPushInstrumentationTest(unittest.TestCase):
 
 class GalleryProcessDeathTest(unittest.TestCase):
     GOOD = ("stoppedPid=1044\nrestartedPid=2135\nwrongProjectNoCheck=true\npreviewOnlyAfterExplicitCheck=true\n"
-            "exactVisibleBytes=true\noneSyntheticGalleryRow=true\nsyntheticRowRemoved=true\n")
+            "bothProjectsExactVisibleBytes=true\noneSyntheticRowPerProject=true\nsyntheticRowsRemoved=true\n")
 
     def test_exact_killed_writer_and_fresh_ui_receipts_agree(self):
-        self.assertEqual({"stoppedPid": 1044, "restartedPid": 2135, "actions": 1,
-                          "sameProjectOnly": True, "exactBytes": True, "noDuplicate": True, "syntheticCleanup": True},
+        self.assertEqual({"stoppedPid": 1044, "restartedPid": 2135, "actions": 2,
+                          "sameProjectOnly": True, "projectsWithExactBytes": 2, "noDuplicate": True, "syntheticCleanup": True},
                          verify_gallery_process_death("1044\n", self.GOOD))
 
     def test_reject_same_process_wrong_writer_and_missing_user_or_cleanup_evidence(self):
@@ -119,8 +119,9 @@ class GalleryProcessDeathTest(unittest.TestCase):
             ("2136\n", self.GOOD), ("1044", self.GOOD), ("0\n", self.GOOD),
             ("1044\n", self.GOOD.replace("2135", "1044")),
             ("1044\n", self.GOOD.replace("previewOnlyAfterExplicitCheck=true\n", "")),
-            ("1044\n", self.GOOD.replace("syntheticRowRemoved=true", "syntheticRowRemoved=false")),
-            ("1044\n", self.GOOD + "syntheticRowRemoved=true\n"),
+            ("1044\n", self.GOOD.replace("bothProjectsExactVisibleBytes=true", "exactVisibleBytes=true")),
+            ("1044\n", self.GOOD.replace("syntheticRowsRemoved=true", "syntheticRowsRemoved=false")),
+            ("1044\n", self.GOOD + "syntheticRowsRemoved=true\n"),
         ]:
             with self.subTest(stopped=stopped, result=result), self.assertRaises(ValueError):
                 verify_gallery_process_death(stopped, result)

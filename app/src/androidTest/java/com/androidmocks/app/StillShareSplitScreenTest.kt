@@ -66,6 +66,7 @@ class StillShareSplitScreenTest {
             override fun onActivityStopped(activity:Activity)=Unit
             override fun onActivitySaveInstanceState(activity:Activity,outState:Bundle)=Unit
         }
+        val preSplit=app.stillShares.prepare(StillFormat.PNG,png(Color.GREEN))
         val abandoned=app.stillShares.prepare(StillFormat.PNG,png(Color.RED))
         val expected=png(Color.BLUE)
         val fresh=app.stillShares.prepare(StillFormat.PNG,expected)
@@ -78,6 +79,13 @@ class StillShareSplitScreenTest {
                     it.activeDocument?.projectId==id && !it.isInMultiWindowMode && it.hasWindowFocus()
                 }
                 scenario.onActivity { studio ->
+                    val holder=holderField.get(studio) as StillExportRetainer
+                    val token=holder.beginAlternate(id,"fullscreen.png",StillFormat.PNG,StillDestination.SHARE,
+                        directShareMultiWindow=studio.isInMultiWindowMode)
+                    assertTrue(holder.session.captured(token))
+                    assertTrue(holder.session.readyShare(token,preSplit))
+                    // Arm a real private copy without posting its launch notification,
+                    // then enter two-task Android split-screen with the request pending.
                     studio.startActivity(Intent(studio,ShareAdjacentProbeActivity::class.java)
                         .putExtra("nonce",nonce)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
@@ -91,11 +99,28 @@ class StillShareSplitScreenTest {
                         first.width()>0 && first.height()>0 && second.width()>0 && second.height()>0 &&
                         !Rect.intersects(first,second)
                 }
-                await(scenario,"Android did not place both test tasks in nonoverlapping resumed split-screen panes") { studio ->
+                // Archived Android 36 executions first reported valid panes and then
+                // relaunched both Activities with the final split configuration. Do not
+                // pin the test to transient instances or move the pointer in that interval.
+                data class PanePair(val studio:MainActivity,val other:ShareAdjacentProbeActivity,
+                    val studioRect:Rect,val otherRect:Rect)
+                var previous:PanePair?=null
+                var steadySince=0L
+                await(scenario,"Android never settled into two stable resumed split-screen tasks") { studio ->
                     val other=adjacent
-                    other!=null && split(studio,other) && other.topResumedForTest && !topResumed.getBoolean(studio) &&
-                        other.hasWindowFocus() && studio.activeDocument?.projectId==id
+                    val pair=if(other!=null && split(studio,other) && other.topResumedForTest &&
+                        !topResumed.getBoolean(studio) && other.hasWindowFocus() && studio.activeDocument?.projectId==id)
+                        PanePair(studio,other,visibleBounds(studio.window.decorView),visibleBounds(other.window.decorView))
+                        else null
+                    val now=SystemClock.elapsedRealtime()
+                    if(pair!=previous) {
+                        previous=pair
+                        steadySince=now
+                    }
+                    pair!=null && now-steadySince>=2_250L
                 }
+                assertTrue("Entering split-screen must retire the old full-window copy",!preSplit.file.exists())
+                assertTrue("Changing window modes must not launch the previous Share",calls.isEmpty())
                 lateinit var boundStudio:MainActivity
                 lateinit var boundOther:ShareAdjacentProbeActivity
                 lateinit var studioProbe:View
@@ -113,6 +138,9 @@ class StillShareSplitScreenTest {
                     studio.addContentView(studioProbe,FrameLayout.LayoutParams(64,64,Gravity.CENTER))
                 }
                 instrumentation.waitForIdleSync()
+                // Android may consume the first touch in an inactive pane for
+                // task focus itself. Require actual top/window focus, not a
+                // synthetic click receipt; neither pane may fire extra clicks.
                 fun focusStudio(expectedClicks:Int) {
                     lateinit var point:Point
                     scenario.onActivity { studio ->
@@ -125,7 +153,7 @@ class StillShareSplitScreenTest {
                     await(scenario,"Real tap did not give the original split task focus") {
                         it===boundStudio && adjacent===boundOther && split(it,boundOther) &&
                             topResumed.getBoolean(it) && !boundOther.topResumedForTest &&
-                            it.hasWindowFocus() && !boundOther.hasWindowFocus() && studioClicks==expectedClicks
+                            it.hasWindowFocus() && !boundOther.hasWindowFocus() && studioClicks<=expectedClicks
                     }
                 }
                 focusStudio(1)
@@ -134,7 +162,8 @@ class StillShareSplitScreenTest {
                 scenario.onActivity { studio ->
                     assertEquals(id,studio.activeDocument?.projectId)
                     holder=holderField.get(studio) as StillExportRetainer
-                    val token=holder.beginAlternate(id,"mockup.png",StillFormat.PNG,StillDestination.SHARE)
+                    val token=holder.beginAlternate(id,"mockup.png",StillFormat.PNG,StillDestination.SHARE,
+                        directShareMultiWindow=studio.isInMultiWindowMode)
                     assertTrue(holder.session.captured(token))
                     assertTrue(holder.session.readyShare(token,abandoned))
                     assertEquals(StillExportSession.Stage.READY,holder.session.stage)
@@ -146,7 +175,7 @@ class StillShareSplitScreenTest {
                 await(scenario,"Competing task did not revoke the ready Share while both tasks stayed resumed") {
                     it===boundStudio && adjacent===boundOther && split(it,boundOther) &&
                         !topResumed.getBoolean(it) && boundOther.topResumedForTest &&
-                        !it.hasWindowFocus() && boundOther.hasWindowFocus() && boundOther.probeClicks==1 &&
+                        !it.hasWindowFocus() && boundOther.hasWindowFocus() && boundOther.probeClicks<=1 &&
                         holder.session.stage==StillExportSession.Stage.IDLE &&
                         holder.message==R.string.still_share_focus_required && !abandoned.file.exists()
                 }
@@ -166,7 +195,8 @@ class StillShareSplitScreenTest {
                 val afterRefocus=calls.size
                 scenario.onActivity { studio ->
                     assertEquals(id,studio.activeDocument?.projectId)
-                    val token=holder.beginAlternate(id,"mockup.png",StillFormat.PNG,StillDestination.SHARE)
+                    val token=holder.beginAlternate(id,"mockup.png",StillFormat.PNG,StillDestination.SHARE,
+                        directShareMultiWindow=studio.isInMultiWindowMode)
                     assertTrue(holder.session.captured(token))
                     assertTrue(holder.session.readyShare(token,fresh))
                     holder.changed() // Actual Studio recomposition drives launchReadyExport.
@@ -184,7 +214,7 @@ class StillShareSplitScreenTest {
                 val read=checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() }
                 assertArrayEquals(expected,read)
                 proof.put("chooserCounts",JSONArray(listOf(afterLoss,afterRefocus,calls.size)))
-                    .put("sameProject",true)
+                    .put("sameProject",true).put("preSplitCopyRemoved",!preSplit.file.exists())
                     .put("abandonedSha256",digest(png(Color.RED))).put("expectedSha256",digest(expected))
                     .put("readbackSha256",digest(read)).put("bytes",read.size)
                 File(context.cacheDir,"split-screen-share-receipt.json").writeText(proof.toString())
@@ -193,6 +223,7 @@ class StillShareSplitScreenTest {
             instrumentation.runOnMainSync { adjacent?.finishAndRemoveTask() }
             app.unregisterActivityLifecycleCallbacks(callbacks)
             instrumentation.removeMonitor(monitor)
+            preSplit.discard()
             abandoned.discard()
             fresh.discard()
             app.projectStore.delete(id).get(15,TimeUnit.SECONDS)

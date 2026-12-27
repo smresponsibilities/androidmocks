@@ -271,7 +271,7 @@ def verify_split_screen_share(receipt: str) -> dict:
         raise ValueError("missing or oversized split-screen Share receipt")
     value = json.loads(receipt)
     fields = {"studioTask", "adjacentTask", "studioBounds", "adjacentBounds", "chooserCounts",
-              "bothResumedOnLoss", "inactiveCopyRemoved", "sameProject",
+              "bothResumedOnLoss", "inactiveCopyRemoved", "preSplitCopyRemoved", "sameProject",
               "abandonedSha256", "expectedSha256", "readbackSha256", "bytes"}
     if not isinstance(value, dict) or set(value) != fields:
         raise ValueError("unexpected split-screen Share keys")
@@ -289,7 +289,7 @@ def verify_split_screen_share(receipt: str) -> dict:
     counts = value["chooserCounts"]
     if not isinstance(counts, list) or any(type(n) is not int for n in counts) or counts != [0, 0, 1]:
         raise ValueError("stale Share opened a chooser, replayed on refocus, or the fresh retry failed")
-    if any(value[key] is not True for key in ("bothResumedOnLoss", "inactiveCopyRemoved", "sameProject")):
+    if any(value[key] is not True for key in ("bothResumedOnLoss", "inactiveCopyRemoved", "preSplitCopyRemoved", "sameProject")):
         raise ValueError("split-screen retirement or same-project evidence was not observed")
     expected, read, abandoned = (value[key] for key in ("expectedSha256", "readbackSha256", "abandonedSha256"))
     if (not all(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)

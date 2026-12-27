@@ -13,6 +13,7 @@ import androidx.core.net.toUri
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.ApplicationInfo
 import android.view.MotionEvent
 import android.view.HapticFeedbackConstants
@@ -744,6 +745,10 @@ class MainActivity : ComponentActivity() {
     private fun launchReadyExport() {
         val holder=exportHolder
         if (!resumed || isDestroyed || isFinishing) return
+        // A recreated Activity may not receive the original window-mode event.
+        // Check the captured mode again before using a retained result.
+        val inMultiWindow=isInMultiWindowMode
+        holder.revokeDirectShareIfWindowModeChanged(inMultiWindow)
         val projectId=document?.projectId
         if(holder.session.destination!=StillDestination.GALLERY) {
             if(holder.session.stage!=StillExportSession.Stage.READY && holder.session.stage!=StillExportSession.Stage.PICKER) return
@@ -754,7 +759,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (holder.session.destination == StillDestination.SHARE) {
-            val share = holder.session.takeShare(projectId,projectLoading,canPresentStillChooser) ?: return
+            val share = holder.session.takeShare(projectId,projectLoading,canPresentStillChooser,inMultiWindow) ?: return
             val token = holder.session.generation
             try {
                 startActivity(StillShares.chooser(applicationContext, share))
@@ -850,7 +855,8 @@ class MainActivity : ComponentActivity() {
         val source=document ?: return
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
         val token = if(destination==StillDestination.GALLERY) holder.beginGallery(source.projectId,name,format)
-            else holder.beginAlternate(source.projectId,name,format,destination)
+            else holder.beginAlternate(source.projectId,name,format,destination,
+                directShareMultiWindow=isInMultiWindowMode)
         holder.message = R.string.still_working
         holder.changed()
         val handler=exportHandler
@@ -1399,6 +1405,11 @@ class MainActivity : ComponentActivity() {
         } else if(exportHolder.session.destination==StillDestination.SHARE) {
             launchReadyExport()
         }
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode:Boolean,newConfig:Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode,newConfig)
+        exportHolder.revokeDirectShareIfWindowModeChanged(isInMultiWindowMode)
     }
 
     override fun onPause() {

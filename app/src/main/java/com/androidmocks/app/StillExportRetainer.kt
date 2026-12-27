@@ -84,11 +84,12 @@ internal class StillExportRetainer {
         return token
     }
 
-    fun beginAlternate(id:String,name:String,format:StillFormat,destination:StillDestination):Long {
+    fun beginAlternate(id:String,name:String,format:StillFormat,destination:StillDestination,
+        directShareMultiWindow:Boolean=false):Long {
         require(destination!=StillDestination.GALLERY)
         val previous=galleryCheckFor(id)
         val requiresConfirmation=confirmAnotherGallerySave
-        val token=session.begin(name,format,destination,id)
+        val token=session.begin(name,format,destination,id,directShareMultiWindow)
         clearGalleryReview()
         // Files and direct Share cannot replace a Gallery publication. Keep
         // only its same-project identity, hidden until this request finishes.
@@ -214,6 +215,9 @@ internal class StillExportRetainer {
 
     fun revokeDirectShareFocus() =
         applyPreparationCancellation(session.revokeDirectShare(),R.string.still_share_focus_required)
+
+    fun revokeDirectShareIfWindowModeChanged(inMultiWindow:Boolean) =
+        applyPreparationCancellation(session.revokeDirectShareIfWindowModeChanged(inMultiWindow),R.string.still_share_focus_required)
 
     private fun applyPreparationCancellation(cancel:StillExportSession.Cancel,resultMessage:Int) {
         message = when (cancel) {

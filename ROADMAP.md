@@ -39,7 +39,8 @@ or missing project cannot publish it, and process death never keeps that
 pending destination or its encoded bytes. In Android 10+ split-screen,
 direct Share also requires the top-resumed Studio at the handoff. Losing
 that status revokes an unfinished Share; returning to the pane requires a new
-tap. Android 8 and 9 revoke on split-pane pause instead. An actual background
+tap. Entering or leaving split-screen retires an unfinished Share from the
+previous window mode, including a result retained by Android recreation. Android 8 and 9 revoke on split-pane pause instead. An actual background
 stop revokes unfinished Share even if Studio is later recreated while
 backgrounded. Immediate configuration recreation still waits for the exact
 source project instead of replaying into a different one.

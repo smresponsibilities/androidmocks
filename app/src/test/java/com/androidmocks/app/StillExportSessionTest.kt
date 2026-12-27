@@ -323,6 +323,34 @@ class StillExportSessionTest {
         }
     }
 
+    @Test fun pendingShareCannotCrossWindowModeInEitherDirection() {
+        for(fromSplit in listOf(false,true)) {
+            val state=StillExportSession()
+            val token=state.begin("old.png",output=StillDestination.SHARE,sourceProjectId=source,
+                directShareMultiWindow=fromSplit)
+            assertEquals(StillExportSession.Cancel.REFUSED,state.revokeDirectShareIfWindowModeChanged(fromSplit))
+            assertTrue(state.captured(token))
+            assertEquals(StillExportSession.Cancel.DRAINING,state.revokeDirectShareIfWindowModeChanged(!fromSplit))
+            assertEquals(StillExportSession.Cancel.REFUSED,state.revokeDirectShareIfWindowModeChanged(fromSplit))
+            val old=PreparedStillShare(java.io.File("old.png"),StillFormat.PNG,1000) {}
+            assertFalse(state.readyShare(token,old))
+            assertTrue(state.finish(token))
+            assertNull(state.takeShare(source,false,true))
+            val fresh=state.begin("fresh.png",output=StillDestination.SHARE,sourceProjectId=source,
+                directShareMultiWindow=!fromSplit)
+            assertTrue(state.captured(fresh))
+            var discarded=0
+            val copy=PreparedStillShare(java.io.File("fresh.png"),StillFormat.PNG,1000) { discarded++ }
+            assertTrue(state.readyShare(fresh,copy))
+            assertNull(state.takeShare(source,false,true,inMultiWindow=fromSplit))
+            assertEquals(StillExportSession.Stage.READY,state.stage)
+            assertEquals(StillExportSession.Cancel.REFUSED,state.revokeDirectShareIfWindowModeChanged(!fromSplit))
+            assertEquals(StillExportSession.Cancel.DISCARDED,state.revokeDirectShareIfWindowModeChanged(fromSplit))
+            assertEquals(1,discarded)
+            assertNull(state.takeShare(source,false,true))
+        }
+    }
+
     @Test fun filesPickerAndReturnedBytesBothRequireTheOriginalLoadedProject() {
         val state=StillExportSession()
         val token=state.begin("files.png",sourceProjectId=source)

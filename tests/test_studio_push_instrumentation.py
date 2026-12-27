@@ -88,14 +88,14 @@ class StudioPushInstrumentationTest(unittest.TestCase):
     def test_split_share_requires_two_real_tasks_no_replay_and_exact_fresh_bytes(self):
         good = {"studioTask": 8, "adjacentTask": 9, "studioBounds": [0, 20, 480, 620],
                 "adjacentBounds": [0, 624, 480, 1200], "chooserCounts": [0, 0, 1],
-                "bothResumedOnLoss": True, "inactiveCopyRemoved": True, "sameProject": True,
+                "bothResumedOnLoss": True, "inactiveCopyRemoved": True, "preSplitCopyRemoved": True, "sameProject": True,
                 "abandonedSha256": "a" * 64, "expectedSha256": "b" * 64,
                 "readbackSha256": "b" * 64, "bytes": 93}
         self.assertEqual(verify_split_screen_share(json.dumps(good)), good)
         for key, replacement in (
             ("adjacentTask", 8), ("bothResumedOnLoss", False), ("adjacentBounds", [0, 600, 480, 1200]),
             ("chooserCounts", [0, 1, 1]), ("chooserCounts", [False, 0, 1]),
-            ("inactiveCopyRemoved", False), ("sameProject", False), ("readbackSha256", "a" * 64),
+            ("inactiveCopyRemoved", False), ("preSplitCopyRemoved", False), ("sameProject", False), ("readbackSha256", "a" * 64),
             ("abandonedSha256", "b" * 64), ("bytes", 4097)
         ):
             with self.subTest(key=key, replacement=replacement), self.assertRaises(ValueError):

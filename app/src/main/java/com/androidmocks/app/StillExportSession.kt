@@ -40,6 +40,7 @@ internal class StillExportSession {
     private var payload: ByteArray? = null
     private var share: PreparedStillShare? = null
     private var sourceProjectId:String?=null
+    private var sourceShareMultiWindow:Boolean?=null
     enum class SourceAccess { WAITING, MATCHED, RETIRED }
     fun sourceAccess(openProjectId:String?,projectLoading:Boolean):SourceAccess = when {
         projectLoading -> SourceAccess.WAITING
@@ -59,11 +60,13 @@ internal class StillExportSession {
         outputFormat: StillFormat = StillFormat.PNG,
         output: StillDestination = StillDestination.DOCUMENT,
         sourceProjectId: String,
+        directShareMultiWindow: Boolean = false,
     ): Long {
         check(stage == Stage.IDLE)
         require(filename.endsWith(".${outputFormat.extension}",ignoreCase=true))
         require(sourceProjectId.isNotBlank())
         this.sourceProjectId=sourceProjectId
+        sourceShareMultiWindow=directShareMultiWindow.takeIf { output==StillDestination.SHARE }
         generation = Math.addExact(generation,1L)
         name = filename
         format = outputFormat
@@ -85,6 +88,9 @@ internal class StillExportSession {
     fun revokeDirectShare(): Cancel =
         if (destination == StillDestination.SHARE) cancelPreparation() else Cancel.REFUSED
 
+    fun revokeDirectShareIfWindowModeChanged(inMultiWindow:Boolean): Cancel =
+        if (sourceShareMultiWindow?.let { it != inMultiWindow }==true) revokeDirectShare() else Cancel.REFUSED
+
     fun captured(token: Long): Boolean {
         if (token != generation || stage != Stage.CAPTURING || cancellationPending) return false
         stage = Stage.ENCODING
@@ -105,8 +111,10 @@ internal class StillExportSession {
         stage = Stage.READY
         return true
     }
-    fun takeShare(openProjectId:String?,projectLoading:Boolean,canPresentChooser:Boolean): PreparedStillShare? {
-        if (!canPresentChooser || stage != Stage.READY || destination != StillDestination.SHARE ||
+    fun takeShare(openProjectId:String?,projectLoading:Boolean,canPresentChooser:Boolean,
+        inMultiWindow:Boolean=false): PreparedStillShare? {
+        if (!canPresentChooser || sourceShareMultiWindow!=inMultiWindow ||
+            stage != Stage.READY || destination != StillDestination.SHARE ||
             sourceAccess(openProjectId,projectLoading)!=SourceAccess.MATCHED) return null
         val prepared = requireNotNull(share)
         share = null
@@ -156,6 +164,7 @@ internal class StillExportSession {
         format=StillFormat.PNG
         destination = StillDestination.DOCUMENT
         sourceProjectId=null
+        sourceShareMultiWindow=null
         cancellationPending = false
         stage=Stage.IDLE
         abandoned?.discard()

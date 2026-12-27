@@ -44,6 +44,17 @@ fun Scene.withStudioRig(rig: CameraRig): Scene = copy(
     camera = Camera(rig.position, rig.orientation, rig.verticalFovDegrees, 0.001, 100.0),
 )
 
+/** Keep a deliberately selected motion camera attached to its converted keyframe.
+ * A standalone still or unmatched camera keeps the normal model-home behavior. */
+fun Scene.changeStudioDevice(target:StudioDevice,selectedMotionIndex:Int):Scene {
+    if (device==target) return this
+    val selected=motion?.keyframes?.getOrNull(selectedMotionIndex)?.rig
+    val converted=motion?.forDevice(target)
+    val view=if(selected!=null && selected==studioRig)
+        converted?.keyframes?.getOrNull(selectedMotionIndex)?.rig else null
+    return copy(device=target,motion=converted).withStudioRig(view ?: target.homeRig())
+}
+
 /** Single dominant directional light, linear RGB and lux. Original studio presets. */
 enum class StudioLighting(val x: Float, val y: Float, val z: Float,
     val red: Float, val green: Float, val blue: Float, val lux: Float) {

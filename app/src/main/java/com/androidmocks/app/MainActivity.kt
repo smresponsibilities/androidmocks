@@ -1266,9 +1266,9 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun selectDevice(device: StudioDevice) {
-        if (editor.scene.device == device) return
-        dispatch(EditorAction.Edit(editor.scene.copy(device = device,
-            motion = editor.scene.motion?.forDevice(device)).withStudioRig(device.homeRig())))
+        val current=editor.scene
+        val changed=current.changeStudioDevice(device,motionIndex)
+        if(changed!==current) dispatch(EditorAction.Edit(changed))
     }
     internal fun selectFinish(finish: StudioFinish) =
         dispatch(EditorAction.Edit(editor.scene.copy(finish = finish)))

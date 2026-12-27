@@ -122,11 +122,34 @@ class MotionTimelineTest {
         assertEquals(old.keyframes.first().ease,tablet.keyframes.first().ease)
         assertEquals(old.keyframes.last(),tablet.keyframes.last())
         assertEquals(.18,old.keyframes.first().rig.distanceMeters,0.0)
-        val original=Scene(device=StudioDevice.PHONE,motion=old)
-        val changed=original.copy(device=StudioDevice.TABLET,motion=tablet)
+        val original=Scene(device=StudioDevice.PHONE,motion=old,lighting=StudioLighting.EDGE).withStudioRig(close)
+        val changed=original.changeStudioDevice(StudioDevice.TABLET,0)
+        assertEquals(tablet.keyframes.first().rig,changed.studioRig)
+        assertNotEquals(StudioDevice.TABLET.homeRig(),changed.studioRig)
+        assertEquals(tablet,changed.motion)
+        assertEquals(original.copy(device=StudioDevice.TABLET,motion=tablet)
+            .withStudioRig(tablet.keyframes.first().rig),changed)
+        assertEquals(tablet,tablet.replace(0,tablet.keyframes.first().copy(rig=changed.studioRig!!)))
         val state=EditorState.create(original).reduce(EditorAction.Edit(changed))
-        assertEquals(original,state.reduce(EditorAction.Undo).scene)
+        val undo=state.reduce(EditorAction.Undo)
+        assertEquals(original,undo.scene)
+        assertEquals(changed,undo.reduce(EditorAction.Redo).scene)
         assertEquals(53L,VideoExportPlan(changed,VideoOutput(VideoQuality.HD,VideoFraming.SQUARE)).frameCount)
+    }
+
+    @Test fun modelSwitchDoesNotPretendAStandaloneCameraIsAnAuthoredPose() {
+        val phone=StudioDevice.PHONE
+        val tablet=StudioDevice.TABLET
+        val angles=MotionTimeline(listOf(MotionKeyframe(a),MotionKeyframe(b)))
+        val standalone=phone.homeRig().orbit(-92.0,33.0)
+        val scene=Scene(device=phone,motion=angles,customBackgroundRgb=0x345678).withStudioRig(standalone)
+        assertNotEquals(a,standalone)
+        assertNotEquals(b,standalone)
+        val expected=scene.copy(device=tablet,motion=angles.forDevice(tablet)).withStudioRig(tablet.homeRig())
+        assertEquals(expected,scene.changeStudioDevice(tablet,1))
+        assertEquals(expected,scene.withStudioRig(a).changeStudioDevice(tablet,1))
+        assertSame(scene,scene.changeStudioDevice(phone,1))
+        assertEquals(expected.copy(motion=null),scene.copy(motion=null).changeStudioDevice(tablet,0))
     }
 
     @Test fun inputBoundsAndImmutableCopiesRejectMalformedEdits() {

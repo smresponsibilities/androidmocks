@@ -653,6 +653,50 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun switchingMockupKeepsTheSelectedMotionAngleThroughUndoAndRedo() {
+        launchProject().use { scenario ->
+            val openingFrame=frame(scenario,0)
+            lateinit var initial:ProjectDocument
+            lateinit var switched:ProjectDocument
+            scenario.onActivity { activity ->
+                activity.addMotionPose()
+                activity.selectComposition(StudioComposition.SIDE)
+                activity.addMotionPose()
+                initial=checkNotNull(activity.activeDocument)
+                assertEquals(1,initial.motionIndex)
+                val expected=checkNotNull(initial.scene.motion).forDevice(StudioDevice.TABLET)
+                activity.selectDevice(StudioDevice.TABLET)
+                switched=checkNotNull(activity.activeDocument)
+                val rig=expected.keyframes[1].rig
+                assertNotEquals(StudioDevice.TABLET.homeRig(),rig)
+                assertEquals(initial.revision+1,switched.revision)
+                assertEquals(StudioDevice.TABLET,switched.scene.device)
+                assertEquals(1,switched.motionIndex)
+                assertEquals(expected,switched.scene.motion)
+                assertEquals(rig,switched.scene.studioRig)
+                assertEquals(rig,checkNotNull(activity.studioViewport).displayedStudioRig)
+                activity.replaceMotionPose()
+                assertEquals("Updating the untouched view after choosing a model must be a no-op",
+                    switched,activity.activeDocument)
+            }
+            val tabletFrame=frame(scenario,openingFrame)
+            scenario.onActivity { activity ->
+                activity.undo()
+                assertEquals(initial.scene,activity.activeDocument?.scene)
+                assertEquals(1,activity.activeDocument?.motionIndex)
+                assertEquals(initial.scene.studioRig,checkNotNull(activity.studioViewport).displayedStudioRig)
+            }
+            val restoredFrame=frame(scenario,tabletFrame)
+            scenario.onActivity { activity ->
+                activity.redo()
+                assertEquals(switched.scene,activity.activeDocument?.scene)
+                assertEquals(1,activity.activeDocument?.motionIndex)
+                assertEquals(switched.scene.studioRig,checkNotNull(activity.studioViewport).displayedStudioRig)
+            }
+            frame(scenario,restoredFrame)
+        }
+    }
+
     @Test fun exactPausedMotionReviewSurvivesRecreationAndCannotFollowAnotherProject() {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val store=ProjectStore.get(context)

@@ -51,10 +51,13 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         self.assertIn('[[ "$studio_rc" != 0 ]]', product_block)
         self.assertNotIn("7 tests", product_block)
         all_cases = SUITES["studio"]
-        seven = {"StudioIntegrationTest": all_cases["StudioIntegrationTest"][:7]}
-        self.assertEqual(10, len(verify_instrumentation(record(all_cases), all_cases)))
-        with self.assertRaises(ValueError):
-            verify_instrumentation(record(seven), all_cases)
+        studio = all_cases["StudioIntegrationTest"]
+        previous = tuple(case for case in studio if case != "draggingAndReversingMotionNeverArmAPoseDifferentFromTheRenderedCamera")
+        self.assertEqual(10, len(previous))
+        self.assertEqual(11, len(verify_instrumentation(record(all_cases), all_cases)))
+        for old in (studio[:7], previous):
+            with self.assertRaises(ValueError):
+                verify_instrumentation(record({"StudioIntegrationTest": old}), all_cases)
 
     def test_min_sdk_retains_supported_contracts_without_claiming_gated_apis(self):
         expected = SUITES["persistence-min-sdk"]

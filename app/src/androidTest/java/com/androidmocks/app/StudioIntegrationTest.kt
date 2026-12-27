@@ -8,7 +8,10 @@ import android.os.SystemClock
 import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.androidmocks.model.MotionStoryboard
+import com.androidmocks.model.StudioComposition
 import com.androidmocks.model.StudioDevice
+import com.androidmocks.model.TimelineLayout
 import com.androidmocks.model.StudioLookPreset
 import org.junit.Assert.*
 import org.junit.Test
@@ -593,6 +596,60 @@ class StudioIntegrationTest {
                 assertEquals(side,checkNotNull(it.studioViewport).displayedStudioRig)
             }
             frame(scenario,count)
+        }
+    }
+
+    @Test fun draggingAndReversingMotionNeverArmAPoseDifferentFromTheRenderedCamera() {
+        launchProject().use { scenario ->
+            val initialFrame=frame(scenario,0)
+            val home=StudioDevice.PHONE.homeRig()
+            val hero=StudioComposition.HERO.rig(StudioDevice.PHONE)
+            lateinit var before:ProjectDocument
+            lateinit var dragged:ProjectDocument
+            fun assertEditablePose(activity:MainActivity,index:Int,rig:com.androidmocks.model.CameraRig) {
+                val visible=checkNotNull(activity.studioViewport).displayedStudioRig
+                val doc=checkNotNull(activity.activeDocument)
+                assertEquals(index,doc.motionIndex)
+                assertEquals(rig,doc.scene.motion?.keyframes?.get(index)?.rig)
+                assertEquals(rig,doc.scene.studioRig)
+                assertEquals(rig,visible)
+                activity.replaceMotionPose()
+                assertEquals("Replacing an unedited view must not change the document",doc,activity.activeDocument)
+            }
+            scenario.onActivity { activity ->
+                activity.addMotionPose()
+                activity.selectComposition(StudioComposition.HERO)
+                activity.addMotionPose()
+                activity.selectMotionPose(0)
+                before=checkNotNull(activity.activeDocument)
+                assertEditablePose(activity,0,home)
+                val start=TimelineLayout.starts(checkNotNull(before.scene.motion))[1]
+                activity.moveMotionPose(1,start)
+                assertEquals(before,activity.activeDocument) // no-op drag keeps the selection
+                activity.moveMotionPose(1,start-100_000L)
+                dragged=checkNotNull(activity.activeDocument)
+                assertEquals(start-100_000L,TimelineLayout.starts(checkNotNull(dragged.scene.motion))[1])
+                assertEditablePose(activity,1,hero)
+            }
+            val draggedFrame=frame(scenario,initialFrame)
+            scenario.onActivity { activity ->
+                activity.undo()
+                assertEquals(before.scene,activity.activeDocument?.scene)
+                assertEditablePose(activity,0,home)
+                activity.redo()
+                assertEquals(dragged.scene,activity.activeDocument?.scene)
+                assertEditablePose(activity,1,hero)
+                activity.editMotionStoryboard(MotionStoryboard.Command.REVERSE)
+                val reversed=checkNotNull(activity.activeDocument).scene
+                assertEditablePose(activity,0,hero)
+                activity.undo() // Camera is unchanged, but its motion position is not.
+                assertEquals(dragged.scene,activity.activeDocument?.scene)
+                assertEditablePose(activity,1,hero)
+                activity.redo()
+                assertEquals(reversed,activity.activeDocument?.scene)
+                assertEditablePose(activity,0,hero)
+            }
+            frame(scenario,draggedFrame)
         }
     }
 

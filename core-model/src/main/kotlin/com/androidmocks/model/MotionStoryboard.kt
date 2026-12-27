@@ -9,6 +9,13 @@ object MotionStoryboard {
             .copy(motion=timeline)
     }
 
+    /** A drag arms the moved pose for editing, even if another pose was visible before it. */
+    fun movePoseStart(timeline:MotionTimeline,index:Int,timeUs:Long):Edit? {
+        if(index !in 1..timeline.keyframes.lastIndex) return null
+        val moved=TimelineLayout.move(timeline,index,timeUs)
+        return if(moved==timeline) null else Edit(moved,index)
+    }
+
     data class Removal(val scene:Scene,val selectedIndex:Int)
 
     /** Delete and rebind the visible editable camera as one undoable edit.
@@ -30,6 +37,16 @@ object MotionStoryboard {
         val rig=scene.studioRig ?: return fallback
         return poses.indices.filter { poses[it].rig==rig }
             .minByOrNull { kotlin.math.abs(it-fallback) } ?: fallback
+    }
+
+    /** A reorder can move the visible view between slots without moving the camera.
+     * Restore it when it was bound to the selection (or history itself moved the camera).
+     * An independently edited camera keeps its separate selected motion slot. */
+    fun restoreHistorySelection(previous:Scene,restored:Scene,preferred:Int):Int {
+        val rig=previous.studioRig
+        val wasBound=rig!=null && previous.motion?.keyframes?.getOrNull(preferred)?.rig==rig
+        return if(wasBound || rig!=restored.studioRig) restoredPoseIndex(restored,preferred)
+            else preferred.coerceIn(0,restored.motion?.keyframes?.lastIndex ?: 0)
     }
 
     /** A command that is unavailable, out of bounds or makes no change produces no history entry. */

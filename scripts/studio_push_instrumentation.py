@@ -13,6 +13,7 @@ SUITES = {
             "gradientExportHasColorVariationAndTransparentModeExcludesIt",
             "contactShadowsKeepScreenAndTransparentExportAcrossDeviceReplacement",
             "timelineScrubUsesDisplayedPoseAndDoesNotPolluteUndo",
+            "draggingAndReversingMotionNeverArmAPoseDifferentFromTheRenderedCamera",
             "exactPausedMotionReviewSurvivesRecreationAndCannotFollowAnotherProject",
             "freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt",
             "screenCropAndStillFramingUndoTogetherWithoutLosingThePausedPose",

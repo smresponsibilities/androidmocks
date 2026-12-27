@@ -1021,9 +1021,8 @@ class MainActivity : ComponentActivity() {
             previous.copy(screenFit=edited.screenFit,stillExport=edited.stillExport)==edited
         if(!framingOnly) motionPreviewUs=null
         if (previous.motion != edited.motion) {
-            val restoredCamera=previous.studioRig!=edited.studioRig &&
-                (action===EditorAction.Undo || action===EditorAction.Redo)
-            motionIndex=if(restoredCamera) MotionStoryboard.restoredPoseIndex(edited,motionIndex)
+            val restoring=action===EditorAction.Undo || action===EditorAction.Redo
+            motionIndex=if(restoring) MotionStoryboard.restoreHistorySelection(previous,edited,motionIndex)
                 else motionIndex.coerceIn(0,edited.motion?.keyframes?.lastIndex ?: 0)
         }
         if (motionReviewRange!=null && motionReviewRange?.forTimeline(editor.scene.motion)==null) {
@@ -1059,9 +1058,14 @@ class MainActivity : ComponentActivity() {
         dispatch(EditorAction.Edit(removal.scene))
         motionError=false
     }
-    internal fun moveMotionPose(index:Int,timeUs:Long) = editMotion { it?.let { timeline ->
-        TimelineLayout.move(timeline,index,timeUs).also { motionIndex=index }
-    } }
+    internal fun moveMotionPose(index:Int,timeUs:Long) {
+        if(!canChangeMotionReview() || exportingOrImporting() || motionPreviewUs!=null) return
+        val timeline=editor.scene.motion ?: return
+        val edit=MotionStoryboard.movePoseStart(timeline,index,timeUs) ?: return
+        motionIndex=edit.selectedIndex
+        dispatch(EditorAction.Edit(edit.applyTo(editor.scene)))
+        motionError=false
+    }
 
     internal fun insertMotionPose() {
         if (exportBusy || motionPlaying || editor.activeGestureId != null) return

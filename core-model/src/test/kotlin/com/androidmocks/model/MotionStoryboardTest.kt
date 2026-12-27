@@ -148,6 +148,51 @@ class MotionStoryboardTest {
         assertEquals(1,MotionStoryboard.restoredPoseIndex(duplicate.withStudioRig(c),1))
     }
 
+    @Test fun draggingAnotherPoseBindsItsViewWithoutChangingAnyAuthoredViewOrDwell() {
+        val original=Scene(motion=authored,lighting=StudioLighting.EDGE).withStudioRig(a)
+        val oldStarts=TimelineLayout.starts(authored)
+        val drag=checkNotNull(MotionStoryboard.movePoseStart(authored,1,oldStarts[1]-100_000L))
+        val next=drag.applyTo(original)
+        assertEquals(1,drag.selectedIndex)
+        assertEquals(b,next.studioRig)
+        assertEquals(oldStarts[1]-100_000L,TimelineLayout.starts(drag.timeline)[1])
+        assertEquals(oldStarts[2],TimelineLayout.starts(drag.timeline)[2])
+        assertEquals(authored.durationUs,drag.timeline.durationUs)
+        assertEquals(authored.keyframes.map { Triple(it.rig,it.holdUs,it.ease) },
+            drag.timeline.keyframes.map { Triple(it.rig,it.holdUs,it.ease) })
+        assertEquals(drag.timeline,drag.timeline.replace(1,drag.timeline.keyframes[1].copy(rig=next.studioRig!!)))
+        assertEquals(original.copy(motion=drag.timeline).withStudioRig(b),next)
+        for(index in listOf(-1,0,authored.keyframes.size)) {
+            assertNull(MotionStoryboard.movePoseStart(authored,index,oldStarts[1]))
+        }
+        assertNull(MotionStoryboard.movePoseStart(authored,1,oldStarts[1]))
+        val state=EditorState.create(original).reduce(EditorAction.Edit(next))
+        val undo=state.reduce(EditorAction.Undo)
+        assertEquals(0,MotionStoryboard.restoreHistorySelection(state.scene,undo.scene,1))
+        assertEquals(1,MotionStoryboard.restoreHistorySelection(undo.scene,undo.reduce(EditorAction.Redo).scene,0))
+    }
+
+    @Test fun undoAndRedoRebindTheUnmovedCameraAfterReorderingPoses() {
+        val original=Scene(motion=authored).withStudioRig(a)
+        for(command in listOf(MotionStoryboard.Command.REVERSE,MotionStoryboard.Command.MOVE_LATER)) {
+            val change=checkNotNull(MotionStoryboard.edit(authored,0,command))
+            val state=EditorState.create(original).reduce(EditorAction.Edit(change.applyTo(original)))
+            assertEquals(original.studioRig,state.scene.studioRig)
+            val undo=state.reduce(EditorAction.Undo)
+            assertEquals(0,MotionStoryboard.restoreHistorySelection(state.scene,undo.scene,change.selectedIndex))
+            val redo=undo.reduce(EditorAction.Redo)
+            assertEquals(change.selectedIndex,MotionStoryboard.restoreHistorySelection(undo.scene,redo.scene,0))
+            assertEquals(authored,undo.scene.motion)
+        }
+    }
+
+    @Test fun unchangedIndependentCameraDoesNotOverrideTheUsersSelectedSlotOnHistory() {
+        val original=Scene(motion=authored).withStudioRig(b)
+        val reordered=checkNotNull(MotionStoryboard.edit(authored,0,MotionStoryboard.Command.REVERSE)).timeline
+        val changed=original.copy(motion=reordered)
+        assertEquals(0,MotionStoryboard.restoreHistorySelection(changed,original,0))
+    }
+
     private fun sameRig(expected: CameraRig, actual: CameraRig) {
         assertEquals(expected.target.x,actual.target.x,1e-12)
         assertEquals(expected.target.y,actual.target.y,1e-12)

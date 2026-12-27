@@ -70,6 +70,7 @@ SUITES = {
             "earlyReturnedFilesGrantWaitsAndCannotPublishIntoAnotherStudio",
             "recreatedStudioBlocksFilesAndShareUntilTheBoundProjectActuallyLoads",
             "directShareWaitsForTopResumedAndRevokedCopyCannotLaunch",
+            "stoppingStudioRetiresShareButKeepsExplicitFilesHandoff",
         ),
         "StillShareProviderTest": (
             "bothStillFormatsUseOnePrivateReadOnlyUri",

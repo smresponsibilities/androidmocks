@@ -1403,6 +1403,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         motionExportAuthority.leaveForeground()
+        // On Oreo/Pie a split pane can lose input and pause without stopping;
+        // the top-resumed callback is only available from Android 10.
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q && resumed && isInMultiWindowMode)
+            exportHolder.revokeDirectShareFocus()
         resumed=false
         topResumed=false
         exportHolder.galleryReview.revokeShare(galleryShareOwner)
@@ -1411,6 +1415,10 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() { super.onStart(); started = true; studioViewport?.setActive(true) }
     override fun onStop() {
+        // A genuinely hidden Studio cannot keep an unhanded Share, even if
+        // Android rotates and recreates it later while it is still stopped.
+        // Immediate configuration recreation retains the exact-project check.
+        if(!isChangingConfigurations) exportHolder.revokeDirectShareFocus()
         motionExportAuthority.leaveForeground(); recording.stopLoop(); pauseMotion(); touch.cancel(); saveEditor(immediate=true)
         rememberMotionReview()
         started=false

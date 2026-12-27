@@ -39,7 +39,12 @@ or missing project cannot publish it, and process death never keeps that
 pending destination or its encoded bytes. In Android 10+ split-screen,
 direct Share also requires the top-resumed Studio at the handoff. Losing
 that status revokes an unfinished Share; returning to the pane requires a new
-tap. Studio's own sheet is not another Activity. The minimum-SDK suite
+tap. Android 8 and 9 revoke on split-pane pause instead. An actual background
+stop revokes unfinished Share even if Studio is later recreated while
+backgrounded. Immediate configuration recreation still waits for the exact
+source project instead of replaying into a different one.
+The Files picker handoff and Studio's own sheet keep their existing behavior.
+The minimum-SDK suite
 checks the native chooser boundary; the API 36 suite also requires genuine
 multi-resume in two nonoverlapping Android tasks, focus transfer by touch,
 private-copy cleanup, no replay on refocus and exact bytes on a fresh Share.

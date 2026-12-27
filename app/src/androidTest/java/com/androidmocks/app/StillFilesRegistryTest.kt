@@ -321,6 +321,127 @@ class StillFilesRegistryTest {
         }
     }
 
+    @Suppress("DEPRECATION")
+    @Test fun stoppingStudioRetiresShareButKeepsExplicitFilesHandoff() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val app=context.applicationContext as StudioApplication
+        val id="test-share-return-"+UUID.randomUUID()
+        val holderField=MainActivity::class.java.getDeclaredField("exportHolder").apply { isAccessible=true }
+        fun png(color:Int):ByteArray {
+            val bitmap=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888)
+            return try {
+                bitmap.eraseColor(color)
+                ByteArrayOutputStream().use {
+                    assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
+                    it.toByteArray()
+                }
+            } finally { bitmap.recycle() }
+        }
+        val abandoned=app.stillShares.prepare(StillFormat.PNG,png(Color.RED))
+        val expected=png(Color.BLUE)
+        val fresh=app.stillShares.prepare(StillFormat.PNG,expected)
+        val calls=CopyOnWriteArrayList<Intent>()
+        val monitor=object:Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent:Intent):Instrumentation.ActivityResult? {
+                if(intent.action!=Intent.ACTION_CHOOSER && intent.action!=Intent.ACTION_CREATE_DOCUMENT) return null
+                calls.add(intent)
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED,null)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context,MainActivity::class.java)
+                .putExtra("studio_test_project",id)).use { scenario ->
+                fun await(message:String,condition:(MainActivity)->Boolean) {
+                    val deadline=SystemClock.elapsedRealtime()+20_000L
+                    do {
+                        var accepted=false
+                        scenario.onActivity { accepted=condition(it) }
+                        if(accepted) return
+                        SystemClock.sleep(40L)
+                    } while(SystemClock.elapsedRealtime()<deadline)
+                    fail(message)
+                }
+                await("Original Studio did not start") { it.activeDocument?.projectId==id && it.hasWindowFocus() }
+                lateinit var holder:StillExportRetainer
+                lateinit var original:MainActivity
+                var oldToken=0L
+                scenario.onActivity {
+                    original=it
+                    holder=holderField.get(it) as StillExportRetainer
+                    oldToken=holder.beginAlternate(id,"old.png",StillFormat.PNG,StillDestination.SHARE)
+                    assertTrue(holder.session.captured(oldToken))
+                    holder.changed()
+                }
+                // ActivityScenario's CREATED transition takes the real Android
+                // stop path without destroying this Activity instance.
+                scenario.moveToState(Lifecycle.State.CREATED)
+                scenario.onActivity {
+                    assertSame(original,it)
+                    assertEquals(Lifecycle.State.CREATED,it.lifecycle.currentState)
+                    assertFalse(it.isChangingConfigurations)
+                    assertEquals(StillExportSession.Stage.ENCODING,holder.session.stage)
+                    assertTrue("A real stop must revoke before a later worker result",holder.session.cancellationPending)
+                    assertFalse("Late encoding must not restore chooser authority",holder.session.readyShare(oldToken,abandoned))
+                    abandoned.discard()
+                    holder.finish(oldToken,R.string.still_share_error)
+                }
+                await("The stopped Studio did not clean up its late Share copy") {
+                    it===original && it.lifecycle.currentState==Lifecycle.State.CREATED &&
+                        holder.session.stage==StillExportSession.Stage.IDLE &&
+                        holder.message==R.string.still_share_focus_required && !abandoned.file.exists()
+                }
+                assertTrue("Backgrounded Studio cannot launch a chooser",calls.isEmpty())
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                await("The exact original scene was not preserved after backgrounding") {
+                    it===original && it.activeDocument?.projectId==id && it.hasWindowFocus()
+                }
+                assertTrue("Returning must not replay the previous Share",calls.isEmpty())
+                scenario.onActivity {
+                    val token=holder.beginAlternate(id,"fresh.png",StillFormat.PNG,StillDestination.SHARE)
+                    assertTrue(holder.session.captured(token))
+                    assertTrue(holder.session.readyShare(token,fresh))
+                    holder.changed()
+                }
+                await("Fresh user Share did not reach the chooser") {
+                    calls.size==1 && holder.session.stage==StillExportSession.Stage.IDLE
+                }
+                val send=checkNotNull(calls[0].getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
+                val uri=checkNotNull(send.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+                assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,send.flags)
+                assertEquals(fresh.file.name,uri.lastPathSegment)
+                assertArrayEquals(expected,checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() })
+
+                var filesToken=0L
+                scenario.onActivity {
+                    assertSame(original,it)
+                    filesToken=holder.beginAlternate(id,"files.png",StillFormat.PNG,StillDestination.DOCUMENT)
+                    assertTrue(holder.session.captured(filesToken))
+                }
+                scenario.moveToState(Lifecycle.State.CREATED)
+                scenario.onActivity {
+                    assertSame(original,it)
+                    assertTrue(holder.session.ready(filesToken,expected))
+                    holder.changed()
+                }
+                instrumentation.waitForIdleSync()
+                assertEquals(listOf(Intent.ACTION_CHOOSER),calls.map { it.action })
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                await("Explicit save to Files should still resume and accept picker cancellation") {
+                    it===original && it.activeDocument?.projectId==id &&
+                        holder.session.stage==StillExportSession.Stage.IDLE && holder.message==R.string.still_files_cancelled
+                }
+                assertEquals(listOf(Intent.ACTION_CHOOSER,Intent.ACTION_CREATE_DOCUMENT),calls.map { it.action })
+            }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            abandoned.discard()
+            fresh.discard()
+            app.projectStore.delete(id).get(15,TimeUnit.SECONDS)
+        }
+    }
+
     private fun prepared(value: Byte): Pair<StillExportSession,StillFilesRequest> {
         val session=StillExportSession()
         val token=session.begin("mockup.png",sourceProjectId=source)

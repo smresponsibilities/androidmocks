@@ -71,9 +71,10 @@ class StudioPushInstrumentationTest(unittest.TestCase):
 
     def test_min_sdk_retains_supported_contracts_without_claiming_gated_apis(self):
         expected = SUITES["persistence-min-sdk"]
-        self.assertEqual(20, sum(map(len, expected.values())))
+        self.assertEqual(21, sum(map(len, expected.values())))
         self.assertIn("earlyReturnedFilesGrantWaitsAndCannotPublishIntoAnotherStudio", expected["StillFilesRegistryTest"])
         self.assertIn("directShareWaitsForTopResumedAndRevokedCopyCannotLaunch", expected["StillFilesRegistryTest"])
+        self.assertIn("stoppingStudioRetiresShareButKeepsExplicitFilesHandoff", expected["StillFilesRegistryTest"])
         self.assertIn("recreatedStudioBlocksFilesAndShareUntilTheBoundProjectActuallyLoads", expected["StillFilesRegistryTest"])
         self.assertEqual(
             {"GalleryStillCommitTest", "StillFilesProviderTest"},

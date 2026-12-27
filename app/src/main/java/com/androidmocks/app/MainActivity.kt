@@ -1095,18 +1095,13 @@ class MainActivity : ComponentActivity() {
             holdUs=holdUs,transitionUs=transitionUs,ease=ease)) }
     }
 
-    internal fun appendMotionPreset(preset: StudioMotionPreset) = editMotion { timeline ->
-        val start = timeline?.keyframes?.last()?.rig ?: currentRig()
-        val added = preset.keyframes(start,editor.scene.device)
-        val next = if (timeline == null) MotionTimeline(added) else {
-            // The terminal transition was previously ignored. Configure the newly active
-            // segment from the preset while preserving the user's existing terminal hold.
-            val last = timeline.keyframes.last()
-            timeline.replace(timeline.keyframes.lastIndex,last.copy(
-                transitionUs=added.first().transitionUs,ease=added.first().ease)).append(added.drop(1))
-        }
-        motionIndex = next.keyframes.lastIndex
-        next
+    internal fun appendMotionPreset(preset:StudioMotionPreset) {
+        if(!canChangeMotionReview() || exportingOrImporting() || motionPreviewUs!=null) return
+        val edit=preset.appendTo(editor.scene)
+        if(edit==null) { motionError=true; return }
+        motionIndex=edit.selectedIndex
+        dispatch(EditorAction.Edit(edit.applyTo(editor.scene)))
+        motionError=false
     }
 
     private fun editMotion(change: (MotionTimeline?) -> MotionTimeline?) {

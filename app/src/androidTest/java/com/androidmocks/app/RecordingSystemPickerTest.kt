@@ -215,6 +215,16 @@ class RecordingSystemPickerTest {
         val timeline=checkNotNull(authored.scene.motion)
         assertEquals(2,timeline.keyframes.size)
         assertNotEquals(timeline.keyframes.first().rig,timeline.keyframes.last().rig)
+        assertEquals(0,authored.motionIndex)
+        assertEquals(timeline.keyframes.first().rig,authored.scene.studioRig)
+        scenario.onActivity {
+            assertEquals(authored.scene.studioRig,checkNotNull(it.studioViewport).displayedStudioRig)
+            // Enter the production Replace action without a camera gesture.
+            // The subsequent actual End touch and Gallery pixel oracle must
+            // still reach the distinct authored destination, not a flat clip.
+            it.replaceMotionPose()
+            assertEquals("An untouched Replace must not flatten the just-authored orbit",authored,it.activeDocument)
+        }
         assertEquals(imported.screenMedia,authored.screenMedia)
         assertEquals(StillExportRecipe(),authored.stillExport)
         val initial=referenceMask(scenario,authored.stillExport.longEdge)

@@ -8,6 +8,54 @@ class MotionAuthoringTest {
     private val a = StudioDevice.PHONE.homeRig()
     private val b = a.orbit(65.0,-18.0).pan(.02,-.035).dolly(.82)
 
+    @Test fun untouchedReplaceCannotFlattenEitherFreshStarter() {
+        val original=Scene(lighting=StudioLighting.REAR,customBackgroundRgb=0x53391E).withStudioRig(b)
+        for(preset in StudioMotionPreset.entries) {
+            val edit=checkNotNull(preset.appendTo(original))
+            val scene=edit.applyTo(original)
+            val keys=edit.timeline.keyframes
+            assertEquals(0,edit.selectedIndex)
+            assertEquals(b,scene.studioRig)
+            assertEquals(b,keys[edit.selectedIndex].rig)
+            assertNotEquals(b,keys.last().rig)
+            assertEquals(edit.timeline,edit.timeline.replace(edit.selectedIndex,
+                keys[edit.selectedIndex].copy(rig=checkNotNull(scene.studioRig))))
+            assertEquals(original.copy(motion=edit.timeline),scene)
+        }
+    }
+
+    @Test fun appendingStartsAtTheOldTerminalViewWithoutChangingAnyAuthoredSample() {
+        val timeline=MotionTimeline(listOf(MotionKeyframe(a,71_000,900_000,MotionEase.EASE_IN),
+            MotionKeyframe(b,411_500,333_000,MotionEase.EASE_OUT)))
+        // The standalone still view and the terminal motion view may differ.
+        val original=Scene(motion=timeline,lighting=StudioLighting.REAR).withStudioRig(a)
+        val edit=checkNotNull(StudioMotionPreset.ORBIT_REVEAL.appendTo(original))
+        val scene=edit.applyTo(original)
+        assertEquals(1,edit.selectedIndex)
+        assertEquals(b,scene.studioRig)
+        assertEquals(timeline.keyframes.first(),edit.timeline.keyframes.first())
+        assertEquals(timeline.keyframes.last().holdUs,edit.timeline.keyframes[1].holdUs)
+        assertNotEquals(b,edit.timeline.keyframes.last().rig)
+        for(time in (0L..timeline.durationUs step 4_793L)+timeline.durationUs)
+            assertEquals(timeline.evaluate(time),edit.timeline.evaluate(time))
+        val state=EditorState.create(original).reduce(EditorAction.Edit(scene))
+        assertEquals(original,state.reduce(EditorAction.Undo).scene)
+        assertEquals(scene,state.reduce(EditorAction.Undo).reduce(EditorAction.Redo).scene)
+    }
+
+    @Test fun overLimitStarterNeverReturnsAPartialTimelineEdit() {
+        val maximum=MotionTimeline(List(MotionTimeline.MAX_KEYFRAMES) { MotionKeyframe(a,0,0) })
+        val almostFullDuration=MotionTimeline(listOf(MotionKeyframe(a,MotionTimeline.MAX_DURATION_US-10L)))
+        for(timeline in listOf(maximum,almostFullDuration)) {
+            val original=Scene(motion=timeline).withStudioRig(b)
+            for(preset in StudioMotionPreset.entries) {
+                assertNull(preset.appendTo(original))
+                assertEquals(timeline,original.motion)
+                assertEquals(b,original.studioRig)
+            }
+        }
+    }
+
     @Test fun frameStepVisitsEveryExportTimestampAndOneTerminalPreview() {
         val rate = VideoRate(30)
         for (duration in listOf(1L,33_333L,33_334L,66_666L,66_667L,1_001_001L,MotionTimeline.MAX_DURATION_US)) {

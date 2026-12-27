@@ -1,9 +1,14 @@
+import hashlib
 import re
+import struct
+import tempfile
+import zlib
 import unittest
 from pathlib import Path
 
 from scripts.studio_push_instrumentation import (
-    PREFIX, SUITES, verify_compact_still_journey, verify_gallery_process_death, verify_instrumentation, verify_recording_journey,
+    GALLERY_RETRY_COMPLETED, GALLERY_RETRY_IMAGES, PREFIX, SUITES, verify_compact_still_journey,
+    verify_gallery_process_death, verify_gallery_retry_proof, verify_instrumentation, verify_recording_journey,
 )
 
 
@@ -134,6 +139,65 @@ class GalleryProcessDeathTest(unittest.TestCase):
         skipped = record(expected).replace("INSTRUMENTATION_STATUS_CODE: 0", "INSTRUMENTATION_STATUS_CODE: -4")
         with self.assertRaises(ValueError):
             verify_instrumentation(skipped, expected)
+
+
+class GalleryRetryProofTest(unittest.TestCase):
+    @staticmethod
+    def png(color: bytes) -> bytes:
+        def chunk(kind, value):
+            return struct.pack(">I", len(value)) + kind + value + struct.pack(">I", zlib.crc32(kind + value))
+
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)) + \
+            chunk(b"IDAT", zlib.compress((b"\x00" + color * 2) * 2)) + chunk(b"IEND", b"")
+
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.directory = Path(folder)
+        self.original = self.png(b"\x30\x70\x84")
+        self.retry = self.png(b"\x58\x9c\x39")
+        for name in GALLERY_RETRY_IMAGES:
+            (self.directory / name).write_bytes(self.original if name.startswith("first") else self.retry)
+        (self.directory / "completed.txt").write_bytes(GALLERY_RETRY_COMPLETED)
+
+    def test_computes_independent_exact_native_byte_digests(self):
+        result = verify_gallery_retry_proof(self.directory)
+        self.assertTrue(result["cancelledRowAbsent"])
+        self.assertTrue(result["sameProjectOnly"])
+        self.assertTrue(result["syntheticCleanup"])
+        hashes = result["images"]
+        self.assertEqual(hashlib.sha256(self.original).hexdigest(), hashes["first-after-cancel.png"]["sha256"])
+        self.assertEqual(hashes["first-after-cancel.png"], hashes["first-after-retry.png"])
+        self.assertEqual(hashlib.sha256(self.retry).hexdigest(), hashes["retry-visible.png"]["sha256"])
+        self.assertNotEqual(hashes["first-after-retry.png"], hashes["retry-visible.png"])
+
+    def test_rejects_replaced_lost_trailing_or_oversized_native_bytes(self):
+        path = self.directory / "first-after-retry.png"
+        for value in (self.retry, self.original[:-1], self.original + b"junk", b"a" * 4097):
+            with self.subTest(value_bytes=len(value)), self.assertRaises(ValueError):
+                path.write_bytes(value)
+                verify_gallery_retry_proof(self.directory)
+        path.unlink()
+        with self.assertRaises(ValueError):
+            verify_gallery_retry_proof(self.directory)
+
+    def test_rejects_missing_cleanup_and_cross_project_proof(self):
+        complete = self.directory / "completed.txt"
+        for claim in (b"cancelledRowAbsent", b"previousOnlyForOriginalProject", b"fixtureRowsCleaned"):
+            with self.subTest(claim=claim), self.assertRaises(ValueError):
+                complete.write_bytes(GALLERY_RETRY_COMPLETED.replace(claim + b"=true", claim + b"=false"))
+                verify_gallery_retry_proof(self.directory)
+
+    def test_only_the_api29_plus_native_lane_collects_guest_proof_after_its_suite(self):
+        source = Path("scripts/studio_push_acceptance.sh").read_text()
+        min_sdk = source.split('  # Direct recording decode and native scoped Files', 1)[1].split('exit 0', 1)[0]
+        self.assertNotIn("run_persistence_with_gallery_retry_proof", min_sdk)
+        self.assertIn("run_persistence_with_gallery_retry_proof || failed=1", source)
+        self.assertIn('persistence "$out/persistence.log" --gallery-retry-proof "$proof"', source)
+        native = Path("app/src/androidTest/java/com/androidmocks/app/GalleryStillCommitTest.kt").read_text()
+        method = native.split("fun cancellingAfterGalleryRecoveryDraftKeepsEarlierStillAndRetryVerifiable()", 1)[1].split("@Test", 1)[0]
+        cleanup = "cleanupGalleryFixture(resolver,syntheticRows,folder,assertionFailure)"
+        self.assertLess(method.index(cleanup), method.index('File(evidence,"completed.txt")'))
+        self.assertTrue(all(name in method for name in GALLERY_RETRY_IMAGES))
 
 
 class RecordingJourneyTest(unittest.TestCase):

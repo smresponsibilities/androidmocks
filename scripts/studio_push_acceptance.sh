@@ -30,6 +30,26 @@ run_suite() {
   [[ "$rc" == 0 ]]
 }
 
+run_persistence_with_gallery_retry_proof() {
+  local name rc=0 package=com.androidmocks.app cache=cache/gallery-retry-proof
+  local proof="$out/gallery-retry-proof"
+  local names=(completed.txt first-expected.png first-after-cancel.png first-after-retry.png retry-expected.png retry-visible.png)
+  mkdir -p "$proof"
+  for name in "${names[@]}"; do
+    adb_cmd shell run-as "$package" rm -f "$cache/$name" || rc=1
+  done
+  run_suite persistence || rc=1
+  # Collect the exact test's evidence even on failure, but never certify a
+  # partial suite or reuse a prior installation's cached fixture.
+  for name in "${names[@]}"; do
+    adb_cmd exec-out run-as "$package" cat "$cache/$name" | head -c 4097 > "$proof/$name" || rc=1
+    adb_cmd shell run-as "$package" rm -f "$cache/$name" || rc=1
+  done
+  python3 -m scripts.studio_push_instrumentation persistence "$out/persistence.log" --gallery-retry-proof "$proof" \
+    | tee "$out/gallery-retry-proof.json" || rc=1
+  return "$rc"
+}
+
 run_gallery_process_death() {
   local package=com.androidmocks.app path=cache/gallery-process-stop-ready.txt
   local writer="$out/gallery-process-writer.log" stopped="$out/gallery-process-stopped.txt"
@@ -103,7 +123,7 @@ if [[ "$mode" == studio-min-sdk ]]; then
   echo 'PASS: API 26 Studio, project recovery, exact recording decode, and native scoped Files'
   exit 0
 fi
-run_suite persistence || failed=1
+run_persistence_with_gallery_retry_proof || failed=1
 run_gallery_process_death || failed=1
 run_suite codec-probe || failed=1
 for kind in encoder-probe encoder-markers; do

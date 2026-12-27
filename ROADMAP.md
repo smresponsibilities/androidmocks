@@ -43,7 +43,12 @@ or an automatic share, retry or delete.
 The fault test reinstantiates the checkpoint reader after a lost visibility
 reply; an actual process-stop/relaunch with the same synthetic project is a
 separate runtime gate.
-These checks use disposable API 36 rows and no path exposes user MP4 export.
+The API 36 cancellation and retry case preserves only its five tiny synthetic
+PNG samples after exact-row cleanup. The host hashes the first image before
+and after retry, compares the retry to its distinct expected pixels, and
+requires the completed persistence suite. No user image or MediaStore URI
+is placed in an artifact. These checks use disposable API 36 rows and no
+path exposes user MP4 export.
 A fresh Studio task can restore the last paused review from a tiny private
 bookmark only when the committed scene and original media still match. The
 Library opens in edit mode; playback and export never restart from a bookmark.

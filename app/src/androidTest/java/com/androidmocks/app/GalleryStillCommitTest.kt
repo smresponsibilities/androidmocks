@@ -143,6 +143,7 @@ class GalleryStillCommitTest {
         val identity=GalleryStillIdentity(item,name,StillFormat.PNG,PublishedStillBytes(bytes))
         val entry=GalleryStillCheckpoint.Entry("GalleryRecoveryFixture",item.toString(),name,StillFormat.PNG,identity.proof)
         var writes=0
+        var assertionFailure:Throwable?=null
         try {
             val result=StillPublication.saveGallery(bytes,StillOutputTarget(
                 write={resolver.openOutputStream(item,"wt")},read={resolver.openInputStream(item)},
@@ -170,9 +171,11 @@ class GalleryStillCommitTest {
             assertNull(StillPng.readPublishedGallery(resolver,still))
             assertArrayEquals(changed,checkNotNull(resolver.openInputStream(item)).use { it.readBytes() })
             assertEquals(1,writes)
+        } catch (failure:Throwable) {
+            assertionFailure=failure
+            throw failure
         } finally {
-            folder.deleteRecursively()
-            assertEquals(1,resolver.delete(item,null,null))
+            cleanupGalleryFixture(resolver,listOf(item),folder,assertionFailure)
         }
     }
 
@@ -333,6 +336,9 @@ class GalleryStillCommitTest {
         val next=png(0xff589c39.toInt())
         val syntheticRows=linkedSetOf<Uri>()
         var assertionFailure:Throwable?=null
+        lateinit var firstAfterCancel:ByteArray
+        lateinit var firstAfterRetry:ByteArray
+        lateinit var retryVisible:ByteArray
         fun stage(row:GalleryStillIdentity):GalleryStillCheckpoint.Prepared {
             syntheticRows.add(row.uri)
             return checkpoint.stage(GalleryStillCheckpoint.Entry(project,row.uri.toString(),row.name,row.format,row.proof))
@@ -364,34 +370,40 @@ class GalleryStillCommitTest {
             assertTrue(syntheticRows.remove(removed))
             val previous=recovered()
             assertEquals(first.uri,previous.uri)
-            assertArrayEquals(original,StillPng.readPublishedGallery(resolver,previous))
+            assertNull(GalleryStillCheckpoint(folder).forProject("UnrelatedFixture"))
+            firstAfterCancel=checkNotNull(StillPng.readPublishedGallery(resolver,previous))
+            assertArrayEquals(original,firstAfterCancel)
 
             val retry=checkNotNull(StillPng.writeGallery(context,name(),next,prepareCheckpoint=::stage).image)
             assertNotEquals(first.uri,retry.uri)
             assertEquals(retry.uri,recovered().uri)
-            assertArrayEquals(next,StillPng.readPublishedGallery(resolver,recovered()))
-            assertArrayEquals(original,StillPng.readPublishedGallery(resolver,first))
+            retryVisible=checkNotNull(StillPng.readPublishedGallery(resolver,recovered()))
+            firstAfterRetry=checkNotNull(StillPng.readPublishedGallery(resolver,first))
+            assertArrayEquals(next,retryVisible)
+            assertArrayEquals(original,firstAfterRetry)
         } catch (failure:Throwable) {
             assertionFailure=failure
             throw failure
         } finally {
-            var cleanupFailure:Throwable?=null
-            fun clean(action:()->Unit) {
-                runCatching(action).exceptionOrNull()?.let { failure ->
-                    cleanupFailure?.addSuppressed(failure) ?: run { cleanupFailure=failure }
-                }
-            }
-            for(row in syntheticRows) clean {
-                if(hasImageIncludingPending(resolver,row)) {
-                    assertEquals("Only this synthetic image must be deleted",1,resolver.delete(row,null,null))
-                    assertFalse(hasImageIncludingPending(resolver,row))
-                }
-            }
-            clean { assertTrue("Private Gallery fixture must be deleted",folder.deleteRecursively()) }
-            cleanupFailure?.let { failure ->
-                assertionFailure?.addSuppressed(failure) ?: throw failure
-            }
+            cleanupGalleryFixture(resolver,syntheticRows,folder,assertionFailure)
         }
+        // Only this test's 2×2 synthetic PNGs, written after native read-back
+        // assertions and all exact-row cleanup. No URI, image from the user or
+        // project metadata is exported. The host computes independent digests.
+        val evidence=java.io.File(context.cacheDir,"gallery-retry-proof")
+        check(evidence.mkdir() || evidence.isDirectory)
+        for((name,bytes) in mapOf(
+            "first-expected.png" to original,
+            "first-after-cancel.png" to firstAfterCancel,
+            "first-after-retry.png" to firstAfterRetry,
+            "retry-expected.png" to next,
+            "retry-visible.png" to retryVisible,
+        )) {
+            check(bytes.size in 45..4096)
+            java.io.File(evidence,name).writeBytes(bytes)
+        }
+        java.io.File(evidence,"completed.txt").writeText(
+            "cancelledRowAbsent=true\npreviousOnlyForOriginalProject=true\nfixtureRowsCleaned=true\n")
     }
 
     @Test fun uncertainGallerySaveRechecksOnlyItsExactVisibleImageWithoutWritingAgain() {
@@ -567,6 +579,29 @@ class GalleryStillCommitTest {
     }
 
     @Suppress("DEPRECATION") // Android 10's supported include-pending query transport.
+    /** Only row URIs created by this synthetic fixture are eligible here.
+     * The system scanner can finish row removal while the provider handles
+     * delete, leaving its count at zero. Prove exact absence independently. */
+    private fun cleanupGalleryFixture(resolver:ContentResolver,rows:Iterable<Uri>,folder:java.io.File,
+        assertionFailure:Throwable?) {
+        var cleanupFailure:Throwable?=null
+        fun clean(action:()->Unit) {
+            runCatching(action).exceptionOrNull()?.let { failure ->
+                cleanupFailure?.addSuppressed(failure) ?: run { cleanupFailure=failure }
+            }
+        }
+        for(row in rows) clean {
+            if(hasImageIncludingPending(resolver,row)) {
+                assertTrue("Cleanup may affect at most this exact synthetic item",resolver.delete(row,null,null) in 0..1)
+                assertFalse("Synthetic image still exists, including pending rows",hasImageIncludingPending(resolver,row))
+            }
+        }
+        clean { assertTrue("Private Gallery fixture must be deleted",folder.deleteRecursively()) }
+        cleanupFailure?.let { failure ->
+            assertionFailure?.addSuppressed(failure) ?: throw failure
+        }
+    }
+
     private fun hasImageIncludingPending(resolver:ContentResolver,item:Uri):Boolean {
         val collection=MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val id=MediaStore.Images.Media._ID

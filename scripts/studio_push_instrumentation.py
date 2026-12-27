@@ -1,5 +1,7 @@
 """Fail-closed receipt for focused AndroidJUnitRunner raw instrumentation runs."""
 import argparse
+import hashlib
+import struct
 import json
 import re
 from pathlib import Path
@@ -208,6 +210,48 @@ def verify_gallery_process_death(stopped: str, resumed: str) -> dict:
             "sameProjectOnly": True, "exactBytes": True, "noDuplicate": True, "syntheticCleanup": True}
 
 
+
+GALLERY_RETRY_IMAGES = (
+    "first-expected.png", "first-after-cancel.png", "first-after-retry.png",
+    "retry-expected.png", "retry-visible.png",
+)
+GALLERY_RETRY_COMPLETED = (
+    b"cancelledRowAbsent=true\npreviousOnlyForOriginalProject=true\nfixtureRowsCleaned=true\n"
+)
+
+
+def verify_gallery_retry_proof(directory: Path) -> dict:
+    """Digest bounded synthetic pixels independently, after the exact test's cleanup."""
+    expected = {"completed.txt", *GALLERY_RETRY_IMAGES}
+    if {p.name for p in directory.iterdir()} != expected:
+        raise ValueError("incomplete Gallery retry evidence")
+    completed = directory / "completed.txt"
+    if completed.is_symlink() or not completed.is_file():
+        raise ValueError("invalid Gallery lifecycle receipt")
+    with completed.open("rb") as stream:
+        if stream.read(len(GALLERY_RETRY_COMPLETED) + 1) != GALLERY_RETRY_COMPLETED:
+            raise ValueError("missing exact Gallery cancellation and cleanup")
+    images = {}
+    for name in GALLERY_RETRY_IMAGES:
+        path = directory / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"invalid synthetic Gallery file {name}")
+        with path.open("rb") as stream:
+            data = stream.read(4097)
+        if (not 45 <= len(data) <= 4096 or
+                not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") or
+                struct.unpack(">II", data[16:24]) != (2, 2) or
+                not data.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")):
+            raise ValueError(f"not a bounded 2x2 synthetic PNG: {name}")
+        images[name] = data
+    first, after_cancel, after_retry, retry, retry_visible = images.values()
+    if first != after_cancel or first != after_retry or retry != retry_visible or first == retry:
+        raise ValueError("Gallery first/retry bytes do not match the distinct expected images")
+    return {"cancelledRowAbsent": True, "sameProjectOnly": True, "syntheticCleanup": True,
+            "images": {name: {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+                       for name, data in images.items()}}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=SUITES)
@@ -217,7 +261,19 @@ def main() -> None:
     receipts.add_argument("--still-journey", type=Path, help="verify the test-owned compact playhead-to-Gallery receipt")
     receipts.add_argument("--gallery-process", type=Path, nargs=2,
                           metavar=("HOST_STOPPED_PID", "GUEST_RECOVERY"), help="verify the separate stop and relaunch receipts")
+    receipts.add_argument("--gallery-retry-proof", type=Path, metavar="DIRECTORY",
+                          help="verify exact host digests from the successful native persistence suite")
     args = parser.parse_args()
+    if args.gallery_retry_proof:
+        if args.suite != "persistence" or not args.log:
+            parser.error("Gallery retry proof requires the exact native persistence test log")
+        try:
+            verify_instrumentation(args.log.read_text(), SUITES["persistence"])
+            result = verify_gallery_retry_proof(args.gallery_retry_proof)
+        except (OSError, ValueError) as failure:
+            parser.exit(1, f"{args.suite}: {failure}\n")
+        print(json.dumps(result, indent=2))
+        return
     if args.gallery_process:
         if args.suite != "gallery-process-death" or args.log:
             parser.error("Gallery process validation requires only the Gallery process death suite")

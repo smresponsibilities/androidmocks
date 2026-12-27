@@ -18,6 +18,7 @@ SUITES = {
             "draggingAndReversingMotionNeverArmAPoseDifferentFromTheRenderedCamera",
             "duplicateSameAngleUndoKeepsTimingOnTheOriginalPose",
             "switchingMockupKeepsTheSelectedMotionAngleThroughUndoAndRedo",
+            "selectingMotionCameraRestoresTheExportedPoseAndEditTargetThroughUndoRedo",
             "exactPausedMotionReviewSurvivesRecreationAndCannotFollowAnotherProject",
             "freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt",
             "screenCropAndStillFramingUndoTogetherWithoutLosingThePausedPose",

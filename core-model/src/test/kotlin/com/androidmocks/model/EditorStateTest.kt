@@ -58,6 +58,31 @@ class EditorStateTest {
         assertEquals(scene(7), s.reduce(EditorAction.Undo).scene)
     }
 
+    @Test fun selectingDifferentCameraRestoresItsOriginalKeyframeWithoutEditingTiming() {
+        val home=StudioDevice.PHONE.homeRig()
+        val side=StudioComposition.SIDE.rig(StudioDevice.PHONE)
+        val timeline=MotionTimeline(listOf(MotionKeyframe(home,holdUs=700_000L),
+            MotionKeyframe(side,holdUs=1_500_000L)))
+        val original=Scene(motion=timeline).withStudioRig(side)
+        val selected=original.withStudioRig(home)
+        val editor=EditorState.create(original)
+        assertSame(editor,editor.reduce(EditorAction.SelectMotionPose(1,9)))
+        assertSame(editor,editor.reduce(EditorAction.SelectMotionPose(9,0)))
+        val committed=editor.reduce(EditorAction.SelectMotionPose(1,0))
+        assertEquals(1,committed.undoCount)
+        assertSame(timeline,committed.scene.motion)
+
+        val undone=committed.reduce(EditorAction.Undo)
+        assertEquals(original,undone.scene)
+        assertEquals(1,undone.restoredMotionIndex)
+        assertSame("Same-camera navigation must not consume redo",undone,
+            undone.reduce(EditorAction.SelectMotionPose(1,1)))
+        val redone=undone.reduce(EditorAction.Redo)
+        assertEquals(selected,redone.scene)
+        assertEquals(0,redone.restoredMotionIndex)
+        assertSame(timeline,redone.scene.motion)
+    }
+
     @Test fun invalidHistoryLimitsRejected() {
         for (limit in listOf(0, -1, 129, Int.MAX_VALUE)) {
             assertThrows(IllegalArgumentException::class.java) { EditorState.create(historyLimit = limit) }

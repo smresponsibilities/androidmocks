@@ -76,6 +76,11 @@ A fresh Studio task can restore the last paused review from a tiny private
 bookmark only when the committed scene and original media still match. The
 Library opens in edit mode; playback and export never restart from a bookmark.
 The on-disk bookmark leaves the project revision and export recipe unchanged.
+Selecting a distinct authored camera moves both the rendered camera and its
+timing row in one Undo/Redo step. Moving between identical cameras changes the
+selected timing row without creating a camera edit. The Studio guest tests
+read actual transparent stills before and after both history actions and
+verify that the next duration change only edits the restored row.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.

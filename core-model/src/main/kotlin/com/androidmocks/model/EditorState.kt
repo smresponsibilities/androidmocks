@@ -12,7 +12,7 @@ class EditorState private constructor(
     private val gesture: Gesture?,
     private val lastGestureId: Long,
     val historyLimit: Int,
-    /** Set only when Undo/Redo crosses a timeline edit with recorded selection. */
+    /** Set only when Undo/Redo crosses an edit with recorded motion selection. */
     val restoredMotionIndex: Int?,
 ) {
     private data class Snapshot(val scene:Scene,val selection:MotionSelectionChange?)
@@ -39,12 +39,13 @@ class EditorState private constructor(
         restoredMotionIndex: Int? = null,
     ) = EditorState(scene, past, future, gesture, lastGestureId, historyLimit, restoredMotionIndex)
 
-    private fun committed(original: Scene, edited: Scene, selection:MotionSelectionChange?=null): EditorState {
+    private fun committed(original: Scene, edited: Scene, selection:MotionSelectionChange?=null,
+        selectingAuthoredPose:Boolean=false): EditorState {
         if(original==edited) return next(scene=original,gesture=null)
-        val scoped=selection?.takeIf { original.motion!=edited.motion }?.let {
+        val scoped=selection?.let {
             MotionSelectionChange(it.before.coerceIn(0,original.motion?.keyframes?.lastIndex ?: 0),
                 it.after.coerceIn(0,edited.motion?.keyframes?.lastIndex ?: 0))
-        }
+        }?.takeIf { original.motion!=edited.motion || (selectingAuthoredPose && it.before!=it.after) }
         return next(scene=edited,past=(past+Snapshot(original,scoped)).takeLast(historyLimit),
             future=emptyList(),gesture=null)
     }
@@ -53,6 +54,16 @@ class EditorState private constructor(
         is EditorAction.Edit -> {
             if (gesture != null || scene == action.scene) this
             else committed(scene,action.scene,action.motionSelection)
+        }
+        is EditorAction.SelectMotionPose -> {
+            val keys=scene.motion?.keyframes
+            val selected=keys?.getOrNull(action.index)
+            if(gesture!=null || selected==null || keys?.getOrNull(action.before)==null) this
+            else {
+                val chosen=scene.withStudioRig(selected.rig)
+                if(chosen==scene) this
+                else committed(scene,chosen,MotionSelectionChange(action.before,action.index),selectingAuthoredPose=true)
+            }
         }
         is EditorAction.BeginGesture -> {
             if (gesture != null || action.id <= lastGestureId) this
@@ -95,6 +106,7 @@ data class MotionSelectionChange(val before:Int,val after:Int)
 /** Gesture IDs are session-local, never native resource IDs. */
 sealed interface EditorAction {
     data class Edit(val scene: Scene,val motionSelection:MotionSelectionChange?=null) : EditorAction
+    data class SelectMotionPose(val before:Int,val index:Int) : EditorAction
     data class BeginGesture(val id: Long) : EditorAction
     data class PreviewCamera(val id: Long, val camera: Camera, val rig: CameraRig? = null) : EditorAction
     data class CommitGesture(val id: Long) : EditorAction

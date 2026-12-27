@@ -1040,18 +1040,22 @@ class MainActivity : ComponentActivity() {
     private fun dispatch(action: EditorAction,targetMotionIndex:Int=motionIndex) {
         pauseMotion()
         val previous = editor.scene
+        val retargeting=(action is EditorAction.Edit || action is EditorAction.SelectMotionPose) &&
+            targetMotionIndex!=motionIndex && editor.activeGestureId==null
         val scoped=if(action is EditorAction.Edit && previous.motion!=action.scene.motion) {
             action.copy(motionSelection=MotionSelectionChange(motionIndex,targetMotionIndex))
         } else action
-        editor = editor.reduce(scoped)
+        val previousEditor=editor
+        editor=previousEditor.reduce(scoped)
         val edited=editor.scene
         val framingOnly=previous!=edited &&
             previous.copy(screenFit=edited.screenFit,stillExport=edited.stillExport)==edited
         if(!framingOnly) motionPreviewUs=null
-        val retargeting=action is EditorAction.Edit && targetMotionIndex!=motionIndex && editor.activeGestureId==null
-        if (previous.motion!=edited.motion || retargeting) {
-            val restored=editor.restoredMotionIndex.takeIf { action===EditorAction.Undo || action===EditorAction.Redo }
-            motionIndex=restored ?: targetMotionIndex.coerceIn(0,edited.motion?.keyframes?.lastIndex ?: 0)
+        val restored=editor.restoredMotionIndex.takeIf {
+            editor!==previousEditor && (action===EditorAction.Undo || action===EditorAction.Redo)
+        }
+        if (previous.motion!=edited.motion || retargeting || restored!=null) {
+            motionIndex=(restored ?: targetMotionIndex).coerceIn(0,edited.motion?.keyframes?.lastIndex ?: 0)
         }
         if (motionReviewRange!=null && motionReviewRange?.forTimeline(editor.scene.motion)==null) {
             motionReviewRange=null
@@ -1068,9 +1072,11 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun selectMotionPose(index: Int) {
-        val key = editor.scene.motion?.keyframes?.getOrNull(index) ?: return
-        motionIndex = index
-        dispatch(EditorAction.Edit(editor.scene.withStudioRig(key.rig)))
+        if(projectLoading || exportingOrImporting() || editor.activeGestureId!=null) return
+        if(editor.scene.motion?.keyframes?.getOrNull(index)==null) return
+        // Camera and selected keyframe enter the same edit. An identical camera
+        // still lets the user pick another timing row without an undo entry.
+        dispatch(EditorAction.SelectMotionPose(motionIndex,index),index)
     }
 
     internal fun replaceMotionPose() = editMotion { timeline ->

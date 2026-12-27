@@ -692,6 +692,83 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun selectingMotionCameraRestoresTheExportedPoseAndEditTargetThroughUndoRedo() {
+        launchProject().use { scenario ->
+            frame(scenario,0)
+            val home=StudioDevice.PHONE.homeRig()
+            val side=StudioComposition.SIDE.rig(StudioDevice.PHONE)
+            lateinit var before:ProjectDocument
+            lateinit var selected:ProjectDocument
+            fun mask():BooleanArray {
+                var result:BooleanArray?=null
+                val captured=java.util.concurrent.CountDownLatch(1)
+                scenario.onActivity {
+                    val view=checkNotNull(it.studioViewport)
+                    assertTrue(view.captureStill(true,256) { size,rgba ->
+                        result=BooleanArray(size.width*size.height) { pixel -> (rgba.get(pixel*4+3).toInt() and 255)>128 }
+                        captured.countDown()
+                    })
+                }
+                assertTrue("Real native still capture timed out",captured.await(15,java.util.concurrent.TimeUnit.SECONDS))
+                return checkNotNull(result).also {
+                    assertTrue("Expected visible device and transparency",it.count { opaque -> opaque }>30 && it.count { opaque -> !opaque }>30)
+                }
+            }
+            fun difference(a:BooleanArray,b:BooleanArray):Int {
+                assertEquals(a.size,b.size)
+                return a.indices.count { a[it]!=b[it] }
+            }
+            scenario.onActivity {
+                it.addMotionPose()
+                it.updateMotionSegment(700_000L,0L,MotionEase.LINEAR)
+                it.selectComposition(StudioComposition.SIDE)
+                it.addMotionPose()
+                it.updateMotionSegment(1_500_000L,0L,MotionEase.LINEAR)
+                before=checkNotNull(it.activeDocument)
+                assertEquals(1,before.motionIndex)
+                assertEquals(side,checkNotNull(it.studioViewport).displayedStudioRig)
+            }
+            val sideMask=mask()
+            scenario.onActivity {
+                it.selectMotionPose(0)
+                selected=checkNotNull(it.activeDocument)
+                assertEquals(0,selected.motionIndex)
+                assertEquals(before.scene.motion,selected.scene.motion)
+                assertEquals(home,checkNotNull(it.studioViewport).displayedStudioRig)
+            }
+            val homeMask=mask()
+            val separation=difference(homeMask,sideMask)
+            assertTrue("The two captured poses need independently distinguishable geometry: $separation",separation>80)
+            scenario.onActivity {
+                it.undo()
+                assertEquals(before.scene,it.activeDocument?.scene)
+                assertEquals("Undo must not leave the other timing row armed",1,it.activeDocument?.motionIndex)
+                assertEquals(side,checkNotNull(it.studioViewport).displayedStudioRig)
+            }
+            val undone=mask()
+            assertTrue("Undo still must match the original camera",difference(undone,sideMask)<=separation/8)
+            scenario.onActivity {
+                it.redo()
+                assertEquals(selected.scene,it.activeDocument?.scene)
+                assertEquals(0,it.activeDocument?.motionIndex)
+                assertEquals(home,checkNotNull(it.studioViewport).displayedStudioRig)
+            }
+            val redone=mask()
+            assertTrue("Redo still must match the selected camera",difference(redone,homeMask)<=separation/8)
+            scenario.onActivity {
+                it.undo()
+                val timeline=checkNotNull(before.scene.motion)
+                it.updateMotionSegment(1_990_000L,0L,MotionEase.LINEAR)
+                val edited=checkNotNull(it.activeDocument)
+                assertEquals(1,edited.motionIndex)
+                assertEquals(listOf(timeline.keyframes[0],timeline.keyframes[1].copy(holdUs=1_990_000L)),
+                    edited.scene.motion?.keyframes)
+                it.redo()
+                assertEquals("A new timing edit retires the original redo branch",edited,it.activeDocument)
+            }
+        }
+    }
+
     @Test fun switchingMockupKeepsTheSelectedMotionAngleThroughUndoAndRedo() {
         launchProject().use { scenario ->
             val openingFrame=frame(scenario,0)

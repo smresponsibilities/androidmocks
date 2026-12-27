@@ -15,3 +15,7 @@ data class StillExportRecipe(
     fun chooseFormat(next: StillFormat) = copy(format=next,transparent=next.allowsTransparency(transparent))
     fun chooseTransparency() = copy(format=StillFormat.PNG,transparent=true)
 }
+
+/** Selecting a backdrop opts the still into it in the same undoable scene edit. */
+fun Scene.chooseStillBackdrop(background:StudioBackground,customRgb:Int?=null):Scene =
+    copy(background=background,customBackgroundRgb=customRgb,stillExport=stillExport.copy(transparent=false))

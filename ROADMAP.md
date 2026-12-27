@@ -89,7 +89,9 @@ is saved normally.
 An appearance change made while reviewing Motion keeps the exact paused pose
 in the viewport and the still, including Studio Looks and Undo/Redo. The
 edit camera and authored keys stay unchanged; explicitly choosing a camera
-or changing the timeline exits review instead.
+or changing the timeline exits review instead. Selecting an opaque backdrop
+changes its color and output transparency together: one Undo restores both
+and leaves the same reviewed pose ready to export.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.

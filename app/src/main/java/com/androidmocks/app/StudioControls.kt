@@ -58,9 +58,12 @@ import kotlin.math.roundToInt
     }
 }
 
-@Composable internal fun BackdropCards(selected:StudioBackground,transparent:Boolean,labels:List<Int>,clear:()->Unit,choose:(StudioBackground)->Unit,customRgb:Int?=null) {
+internal fun studioBackdropTag(background:StudioBackground)="studio-backdrop-${background.name.lowercase(java.util.Locale.ROOT)}"
+
+@Composable internal fun BackdropCards(selected:StudioBackground,transparent:Boolean,labels:List<Int>,
+    clear:()->Unit,choose:(StudioBackground)->Unit,customRgb:Int?,enabled:Boolean) {
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        FilterChip(transparent,onClick=clear,modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_transparent))},leadingIcon={
+        FilterChip(transparent,onClick=clear,enabled=enabled,modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.still_transparent))},leadingIcon={
             Canvas(Modifier.size(22.dp)) {
                 val cell=size.width/4
                 for(y in 0 until 4) for(x in 0 until 4) drawRect(if((x+y)%2==0) StudioMuted else StudioChip,Offset(x*cell,y*cell),Size(cell,cell))
@@ -68,7 +71,8 @@ import kotlin.math.roundToInt
         })
         StudioBackground.entries.forEachIndexed { i,bg ->
             val tint=Color(bg.red,bg.green,bg.blue)
-            FilterChip(!transparent && customRgb==null && selected==bg,onClick={choose(bg)},modifier=Modifier.heightIn(min=48.dp),
+            FilterChip(!transparent && customRgb==null && selected==bg,onClick={choose(bg)},enabled=enabled,
+                modifier=Modifier.heightIn(min=48.dp).studioActionId(studioBackdropTag(bg)),
                 label={Text(stringResource(labels[i]))},leadingIcon={
                     if(bg.gradient) Box(Modifier.size(26.dp).background(Brush.verticalGradient(listOf(tint,StudioSurround)),CircleShape))
                     else Box(Modifier.size(26.dp).background(tint,CircleShape))

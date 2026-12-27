@@ -1062,8 +1062,8 @@ class StudioIntegrationTest {
                 val separation=delta(editMask,reviewedMask)
                 assertTrue("Pick a review with visibly different silhouette from the editable camera",separation>80)
 
-                clickStudioText(R.string.studio_lighting,fresh=true)
-                clickStudioText(R.string.studio_look_paper,scrollInspector=true,fresh=true)
+                verifiedStudioAction(R.string.studio_lighting,studioInspectorTabTag(R.string.studio_lighting))
+                verifiedStudioAction(R.string.studio_look_paper,studioLookTag(StudioLookPreset.PAPER))
                 lateinit var saved:ProjectDocument
                 scenario.onActivity { studio ->
                     val paper=checkNotNull(studio.activeDocument)
@@ -1083,14 +1083,36 @@ class StudioIntegrationTest {
                 val finalMask=mask()
                 assertTrue("Still capture must not use the old editable camera after Look + Undo/Redo",
                     delta(finalMask,reviewedMask)<=separation/8 && delta(finalMask,editMask)>separation*3/4)
-                val reopened=store.load(saved.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found
-                assertEquals(saved,reopened.value)
+                assertTrue(saved.stillExport.transparent)
+                verifiedStudioAction(R.string.studio_background,studioInspectorTabTag(R.string.studio_background))
+                verifiedStudioAction(R.string.studio_charcoal,studioBackdropTag(com.androidmocks.model.StudioBackground.CHARCOAL))
+                lateinit var opaque:ProjectDocument
                 scenario.onActivity { studio ->
+                    opaque=checkNotNull(studio.activeDocument)
+                    assertEquals("One tap must apply the backdrop and opacity in one project revision",saved.revision+1,opaque.revision)
+                    assertEquals(com.androidmocks.model.StudioBackground.CHARCOAL,opaque.scene.background)
+                    assertEquals(saved.stillExport.copy(transparent=false),opaque.stillExport)
+                    assertSame(timeline,opaque.scene.motion)
+                    assertEquals(sampled,studio.studioViewport?.displayedStudioRig)
+                    studio.undo()
+                    assertEquals("One Undo must restore the previous backdrop AND transparent output",saved.scene,studio.activeDocument?.scene)
+                    assertEquals(sampled,studio.studioViewport?.displayedStudioRig)
+                }
+                val transparentAgain=mask()
+                assertTrue("Undo must restore a transparent still at the reviewed pose",
+                    delta(transparentAgain,reviewedMask)<=separation/8)
+                scenario.onActivity { studio ->
+                    studio.redo()
+                    assertEquals(opaque.scene,studio.activeDocument?.scene)
+                    assertEquals(sampled,studio.studioViewport?.displayedStudioRig)
+                    opaque=checkNotNull(studio.activeDocument)
                     // Explicitly selecting a camera must exit review even when it is already the editable camera.
                     studio.selectComposition(StudioComposition.SIDE)
                     assertEquals(original.scene.studioRig,studio.studioViewport?.displayedStudioRig)
-                    assertEquals(saved,studio.activeDocument)
+                    assertEquals(opaque,studio.activeDocument)
                 }
+                val reopened=store.load(opaque.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found
+                assertEquals(opaque,reopened.value)
             }
         } finally { id?.let { store.delete(it).get(15,TimeUnit.SECONDS) } }
     }

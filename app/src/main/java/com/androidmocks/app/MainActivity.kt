@@ -1329,11 +1329,13 @@ class MainActivity : ComponentActivity() {
     }
     internal fun selectFinish(finish: StudioFinish) =
         dispatch(EditorAction.Edit(editor.scene.copy(finish = finish)))
-    internal fun selectBackground(background: StudioBackground) =
-        dispatch(EditorAction.Edit(editor.scene.copy(background = background,customBackgroundRgb=null)))
+    internal fun selectBackground(background: StudioBackground) {
+        if (!canEditStudioLook()) return
+        dispatch(EditorAction.Edit(editor.scene.chooseStillBackdrop(background)))
+    }
     internal fun selectPaletteBackground(rgb: Int) {
-        if(rgb !in photoPalette || importing || projectLoading || exportBusy) return
-        dispatch(EditorAction.Edit(editor.scene.copy(background=StudioBackground.CHARCOAL,customBackgroundRgb=rgb)))
+        if (!canEditStudioLook() || rgb !in photoPalette) return
+        dispatch(EditorAction.Edit(editor.scene.chooseStillBackdrop(StudioBackground.CHARCOAL,rgb)))
     }
     internal fun selectLighting(lighting: StudioLighting) =
         dispatch(EditorAction.Edit(editor.scene.copy(lighting = lighting)))
@@ -1763,10 +1765,8 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             R.string.gradient_slate,R.string.gradient_amber,R.string.gradient_mint)
                         BackdropCards(state.scene.background,transparent,labels,
                             {output.changeRecipe(recipe.chooseTransparency())},
-                            {output.changeRecipe(recipe.copy(transparent=false)); look.chooseBackground(it)},state.scene.customBackgroundRgb)
-                        PaletteCards(look.palette,state.scene.customBackgroundRgb,transparent,!device.importing && !output.exportBusy) {
-                            output.changeRecipe(recipe.copy(transparent=false)); look.choosePalette(it)
-                        }
+                            look.chooseBackground,state.scene.customBackgroundRgb,look.canApplyPreset)
+                        PaletteCards(look.palette,state.scene.customBackgroundRgb,transparent,look.canApplyPreset,look.choosePalette)
                     }
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
                         motion.poseScope,!output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,

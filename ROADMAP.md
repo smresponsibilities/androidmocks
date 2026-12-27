@@ -39,9 +39,12 @@ or missing project cannot publish it, and process death never keeps that
 pending destination or its encoded bytes. In Android 10+ split-screen,
 direct Share also requires the top-resumed Studio at the handoff. Losing
 that status revokes an unfinished Share; returning to the pane requires a new
-tap. Studio's own sheet is not another Activity. Native tests cover the
-chooser boundary and an injected top-resumed loss; two-task SystemUI
-split-screen remains a separate device check.
+tap. Studio's own sheet is not another Activity. The minimum-SDK suite
+checks the native chooser boundary; the API 36 suite also requires genuine
+multi-resume in two nonoverlapping Android tasks, focus transfer by touch,
+private-copy cleanup, no replay on refocus and exact bytes on a fresh Share.
+It uses Android's public launch-adjacent Intent in a debug build, not a
+simulated lifecycle callback or an outbound share.
 The app privately checkpoints one exact pending Gallery row and byte digest
 per project, before requesting visibility. It keeps at most eight recent
 projects; each check expires after 24 hours. Saving another project never

@@ -75,6 +75,11 @@ SUITES = {
             "bothStillFormatsUseOnePrivateReadOnlyUri",
         ),
     },
+    "split-screen-share": {
+        "StillShareSplitScreenTest": (
+            "splitTaskFocusLossRevokesReadyShareWithoutReplayingIt",
+        ),
+    },
     "gallery-process-death": {
         "GalleryStillProcessDeathTest": (
             "freshStudioOffersOnlyItsOriginalGalleryStillAndChecksItOnDemand",
@@ -259,6 +264,41 @@ def verify_gallery_retry_proof(directory: Path) -> dict:
                        for name, data in images.items()}}
 
 
+def verify_split_screen_share(receipt: str) -> dict:
+    """Bind the Android multi-resume handoff to two disjoint tasks and exact bytes."""
+    if not receipt or len(receipt) > 2048:
+        raise ValueError("missing or oversized split-screen Share receipt")
+    value = json.loads(receipt)
+    fields = {"studioTask", "adjacentTask", "studioBounds", "adjacentBounds", "chooserCounts",
+              "bothResumedOnLoss", "inactiveCopyRemoved", "sameProject",
+              "abandonedSha256", "expectedSha256", "readbackSha256", "bytes"}
+    if not isinstance(value, dict) or set(value) != fields:
+        raise ValueError("unexpected split-screen Share keys")
+    if any(type(value[key]) is not int or value[key] <= 0 for key in ("studioTask", "adjacentTask")):
+        raise ValueError("invalid Android split task identity")
+    if value["studioTask"] == value["adjacentTask"]:
+        raise ValueError("window focus must move between distinct Android tasks")
+    first, second = value["studioBounds"], value["adjacentBounds"]
+    for bounds in (first, second):
+        if (not isinstance(bounds, list) or len(bounds) != 4 or any(type(n) is not int for n in bounds)
+                or not (bounds[0] < bounds[2] and bounds[1] < bounds[3])):
+            raise ValueError("invalid split-screen pane bounds")
+    if max(first[0], second[0]) < min(first[2], second[2]) and max(first[1], second[1]) < min(first[3], second[3]):
+        raise ValueError("Studio and competing task must occupy disjoint panes")
+    counts = value["chooserCounts"]
+    if not isinstance(counts, list) or any(type(n) is not int for n in counts) or counts != [0, 0, 1]:
+        raise ValueError("stale Share opened a chooser, replayed on refocus, or the fresh retry failed")
+    if any(value[key] is not True for key in ("bothResumedOnLoss", "inactiveCopyRemoved", "sameProject")):
+        raise ValueError("split-screen retirement or same-project evidence was not observed")
+    expected, read, abandoned = (value[key] for key in ("expectedSha256", "readbackSha256", "abandonedSha256"))
+    if (not all(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)
+                for digest in (expected, read, abandoned))
+            or expected != read or expected == abandoned or type(value["bytes"]) is not int
+            or not 45 <= value["bytes"] <= 4096):
+        raise ValueError("fresh exact Share bytes did not differ from the retired copy")
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=SUITES)
@@ -270,7 +310,18 @@ def main() -> None:
                           metavar=("HOST_STOPPED_PID", "GUEST_RECOVERY"), help="verify the separate stop and relaunch receipts")
     receipts.add_argument("--gallery-retry-proof", type=Path, metavar="DIRECTORY",
                           help="verify exact host digests from the successful native persistence suite")
+    receipts.add_argument("--split-share", type=Path, help="verify real adjacent Android panes and the exact Share receipt")
     args = parser.parse_args()
+    if args.split_share:
+        if args.suite != "split-screen-share" or not args.log:
+            parser.error("split-screen Share proof requires the exact adjacent task instrumentation log")
+        try:
+            verify_instrumentation(args.log.read_text(), SUITES["split-screen-share"])
+            result = verify_split_screen_share(args.split_share.read_text())
+        except (OSError, ValueError) as failure:
+            parser.exit(1, f"{args.suite}: {failure}\n")
+        print(json.dumps(result, indent=2))
+        return
     if args.gallery_retry_proof:
         if args.suite != "persistence" or not args.log:
             parser.error("Gallery retry proof requires the exact native persistence test log")

@@ -50,6 +50,18 @@ run_persistence_with_gallery_retry_proof() {
   return "$rc"
 }
 
+run_split_screen_share() {
+  local proof="$out/split-screen-share-receipt.raw.json"
+  local rc=0 package=com.androidmocks.app path=cache/split-screen-share-receipt.json
+  adb_cmd shell run-as "$package" rm -f "$path" || return 1
+  run_suite split-screen-share || rc=1
+  adb_cmd exec-out run-as "$package" cat "$path" | head -c 2049 > "$proof" || rc=1
+  adb_cmd shell run-as "$package" rm -f "$path" || rc=1
+  python3 -m scripts.studio_push_instrumentation split-screen-share "$out/split-screen-share.log" --split-share "$proof" \
+    | tee "$out/split-screen-share-journey.json" || rc=1
+  return "$rc"
+}
+
 run_gallery_process_death() {
   local package=com.androidmocks.app path=cache/gallery-process-stop-ready.txt
   local writer="$out/gallery-process-writer.log" stopped="$out/gallery-process-stopped.txt"
@@ -124,6 +136,7 @@ if [[ "$mode" == studio-min-sdk ]]; then
   exit 0
 fi
 run_persistence_with_gallery_retry_proof || failed=1
+run_split_screen_share || failed=1
 run_gallery_process_death || failed=1
 run_suite codec-probe || failed=1
 for kind in encoder-probe encoder-markers; do

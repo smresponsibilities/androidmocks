@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 import struct
 import tempfile
@@ -9,6 +10,7 @@ from pathlib import Path
 from scripts.studio_push_instrumentation import (
     GALLERY_RETRY_COMPLETED, GALLERY_RETRY_IMAGES, PREFIX, SUITES, verify_compact_still_journey,
     verify_gallery_process_death, verify_gallery_retry_proof, verify_instrumentation, verify_recording_journey,
+    verify_split_screen_share,
 )
 
 
@@ -81,6 +83,26 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         self.assertNotIn("NativeMotionCandidateTest", expected)
         with self.assertRaises(ValueError):
             verify_instrumentation(record(SUITES["persistence"]), expected)
+
+    def test_split_share_requires_two_real_tasks_no_replay_and_exact_fresh_bytes(self):
+        good = {"studioTask": 8, "adjacentTask": 9, "studioBounds": [0, 20, 480, 620],
+                "adjacentBounds": [0, 624, 480, 1200], "chooserCounts": [0, 0, 1],
+                "bothResumedOnLoss": True, "inactiveCopyRemoved": True, "sameProject": True,
+                "abandonedSha256": "a" * 64, "expectedSha256": "b" * 64,
+                "readbackSha256": "b" * 64, "bytes": 93}
+        self.assertEqual(verify_split_screen_share(json.dumps(good)), good)
+        for key, replacement in (
+            ("adjacentTask", 8), ("bothResumedOnLoss", False), ("adjacentBounds", [0, 600, 480, 1200]),
+            ("chooserCounts", [0, 1, 1]), ("chooserCounts", [False, 0, 1]),
+            ("inactiveCopyRemoved", False), ("sameProject", False), ("readbackSha256", "a" * 64),
+            ("abandonedSha256", "b" * 64), ("bytes", 4097)
+        ):
+            with self.subTest(key=key, replacement=replacement), self.assertRaises(ValueError):
+                verify_split_screen_share(json.dumps(dict(good, **{key: replacement})))
+        script = Path("scripts/studio_push_acceptance.sh").read_text()
+        self.assertNotIn("run_split_screen_share", script.split("run_suite persistence-min-sdk", 1)[1].split("exit 0", 1)[0])
+        self.assertIn('split-screen-share "$out/split-screen-share.log" --split-share "$proof"', script)
+        self.assertIn("run_split_screen_share || failed=1", script)
 
     def test_native_files_fences_back_and_checks_the_completed_monitor(self):
         root = Path("app/src/androidTest/java/com/androidmocks/app")

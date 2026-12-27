@@ -1022,7 +1022,10 @@ class MainActivity : ComponentActivity() {
                     {applyMotionPoseAction(poseScope,MotionPoseUiAction.Insert(renderedTime))},
                     {applyMotionPoseAction(poseScope,MotionPoseUiAction.Organize(it))},
                     ::retimeMotion,::seekExactMotion,::takePreviewCamera,MotionReviewOptions(motionReviewScope,motionReviewRange,motionReviewRepeat,
-                        ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat,::trimMotionReviewRange,::forkMotionReviewRange),
+                        ::chooseMotionReviewScope,{timeline,start,end ->
+                            if(poseScope?.allows(projectEditorSession,document,editor.scene,motionIndex)==true)
+                                setMotionReviewRange(timeline,start,end)
+                        },::chooseMotionReviewRepeat,::trimMotionReviewRange,::forkMotionReviewRange),
                     ::pauseMotion,::chooseSavedMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.canCancelExport,exportHolder::cancelExport,exportHolder::cancelPreparation,::changeStillExport,::exportStill,

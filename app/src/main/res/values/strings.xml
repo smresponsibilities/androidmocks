@@ -32,6 +32,9 @@
     <string name="motion_review_repeat">Repeat preview</string>
     <string name="motion_review_custom">Custom range</string>
     <string name="motion_review_set_range">Set preview in/out</string>
+    <string name="motion_review_range_action">Range</string>
+    <string name="motion_review_trim_action">Trim range</string>
+    <string name="motion_review_copy_action">Save copy</string>
     <string name="motion_review_range_help">Review only this part of the motion. Saved camera poses and timing won’t change.</string>
     <string name="motion_review_range_invalid">Choose an in point before the out point, within 0 to %1$s seconds.</string>
     <string name="motion_review_in_seconds">In point in seconds</string>

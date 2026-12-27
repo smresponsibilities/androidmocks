@@ -94,7 +94,9 @@ changes its color and output transparency together: one Undo restores both
 and leaves the same reviewed pose ready to export.
 Trimming a reviewed range keeps an in-range paused camera at the equivalent
 clip time. Undo restores the old in/out points, playhead, and timing row;
-Redo returns to the same trimmed clip without starting playback. An out-of-range
+Redo returns to the same trimmed clip without starting playback. Compact Motion
+keeps Range, Trim range and Save copy beside its transport without inspector
+scrolling; both trim and copy still require their own confirmation. An out-of-range
 playhead enters the clip at its in-point. This history is session-only.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing

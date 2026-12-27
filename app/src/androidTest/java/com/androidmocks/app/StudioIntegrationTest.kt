@@ -1065,17 +1065,25 @@ class StudioIntegrationTest {
                     studio.updateMotionSegment(900_000L,0L,MotionEase.LINEAR)
                     original=checkNotNull(studio.activeDocument)
                     timing=checkNotNull(original.scene.motion)
+                }
+                // Real compact touches prove Range, Trim and Save copy are not hidden in the scroll body.
+                verifiedStudioAction(R.string.motion_review_range_action,StudioActionId.EDIT_REVIEW_RANGE)
+                clickStudioText(R.string.motion_review_set_range,performClick=false,visibleTextOnly=true,fresh=true)
+                verifiedStudioAction(android.R.string.cancel,StudioActionId.CANCEL_REVIEW_RANGE)
+                scenario.onActivity { studio ->
+                    assertSame(original,studio.activeDocument)
                     studio.setMotionReviewRange(timing,inUs,outUs)
                     studio.scrubMotion(reviewedUs)
                 }
                 assertEquals(timing.evaluate(reviewedUs),viewportRig())
                 val originalMask=mask()
-                clickStudioText(R.string.motion_trim_review,scrollInspector=true,fresh=true)
+                verifiedStudioAction(R.string.motion_review_copy_action,StudioActionId.OPEN_COPY_RANGE,tap=false)
+                verifiedStudioAction(R.string.motion_review_trim_action,StudioActionId.OPEN_TRIM)
                 verifiedStudioAction(android.R.string.cancel,StudioActionId.CANCEL_TRIM)
                 scenario.onActivity { assertSame("Cancel must not create a revision",original,it.activeDocument) }
                 assertEquals(timing.evaluate(reviewedUs),viewportRig())
 
-                clickStudioText(R.string.motion_trim_review,scrollInspector=true,fresh=true)
+                verifiedStudioAction(R.string.motion_review_trim_action,StudioActionId.OPEN_TRIM)
                 verifiedStudioAction(R.string.motion_trim_apply,StudioActionId.CONFIRM_TRIM)
                 lateinit var trimmed:ProjectDocument
                 scenario.onActivity { trimmed=checkNotNull(it.activeDocument) }

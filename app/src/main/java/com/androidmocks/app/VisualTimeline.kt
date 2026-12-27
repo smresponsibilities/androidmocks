@@ -71,6 +71,15 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     } else {
         val cursor = time ?: 0L
         val seek = enabled && !playing && duration>0
+        val rangeEnabled=seek && organizeReady && poseScope!=null
+        val configuredRange=review.custom?.forTimeline(timeline)
+        var editingRange by remember(poseScope,timeline,review.custom,rangeEnabled) { mutableStateOf(false) }
+        val rangeAction:@Composable ()->Unit = {
+            TextButton(onClick={editingRange=true},enabled=rangeEnabled,
+                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.EDIT_REVIEW_RANGE)) {
+                Text(stringResource(R.string.motion_review_range_action))
+            }
+        }
         // At the top of the authored editor, before anything that can wrap a
         // whole row at enlarged text, keep the exact review controls reachable.
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
@@ -82,9 +91,10 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                 Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
             }
         }
-        // A restored custom review needs both boundary actions in the transport,
-        // not buried below the scrubber, settings and storyboard in a compact dock.
-        if (seek && review.scope==MotionReviewScope.CUSTOM && scopedRange!=null) {
+        // Keep the authored review and its final actions together. A compact dock
+        // should not require scrolling past the timeline just to keep or copy it.
+        val custom=review.custom?.takeIf { review.scope==MotionReviewScope.CUSTOM && scopedRange!=null }
+        if (seek && custom!=null && scopedRange!=null) {
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick={seekExact(timeline,scopedRange.startUs)},enabled=organizeReady,
                     modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.JUMP_REVIEW_IN)) {
@@ -94,19 +104,28 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                     modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.JUMP_REVIEW_OUT)) {
                     Text(stringResource(R.string.motion_review_jump_out))
                 }
+                rangeAction()
             }
+            TrimReviewedMotion(timeline,custom,scopedRange,rangeEnabled,review.trimRange,review.copyRange)
         }
         if (duration>0) {
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick={scrub(duration)},enabled=seek && cursor<duration,
+                    contentPadding=PaddingValues(horizontal=12.dp),
                     modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.END_POSE)) {
                     Text(stringResource(R.string.motion_end_frame))
                 }
                 OutlinedButton(onClick={scrub(TimelineLayout.step(cursor,duration,forward=true))},
-                    enabled=seek && cursor<duration,modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.NEXT_FRAME)) {
+                    enabled=seek && cursor<duration,contentPadding=PaddingValues(horizontal=12.dp),
+                    modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.NEXT_FRAME)) {
                     Text(stringResource(R.string.motion_next_frame))
                 }
+                if (custom==null) rangeAction()
             }
+        }
+        if (editingRange && rangeEnabled) ReviewRangeDialog(timeline,time,configuredRange,{editingRange=false}) { bounds ->
+            review.setRange(timeline,bounds.startUs,bounds.endUs)
+            editingRange=false
         }
         if (duration>0 && time!=null) {
             // Inserting the reviewed frame belongs with seeking. Keep its full
@@ -148,7 +167,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                 }
                 MotionSeek(timeline,cursor,seek && organizeReady,seekExact)
             }
-            MotionReviewControls(timeline,time,review,scopedRange,selectedRange!=null,index,
+            MotionReviewControls(timeline,review,scopedRange,selectedRange!=null,index,
                 enabled && organizeReady && !playing)
         }
         MotionDuration(timeline,enabled && organizeReady && !playing && time==null,retime)
@@ -287,10 +306,9 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         dismissButton={TextButton(onClick={requested=null}) { Text(stringResource(android.R.string.cancel)) }})
 }
 
-@Composable private fun MotionReviewControls(timeline:MotionTimeline,cursor:Long?,review:MotionReviewOptions,window:MotionPreviewWindow?,
+@Composable private fun MotionReviewControls(timeline:MotionTimeline,review:MotionReviewOptions,window:MotionPreviewWindow?,
     hasSelectedRange:Boolean,index:Int,enabled:Boolean) {
     val configured=review.custom?.forTimeline(timeline)
-    var editing by remember(timeline,enabled) { mutableStateOf<MotionTimeline?>(null) }
     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         FilterChip(selected=review.scope==MotionReviewScope.WHOLE,onClick={review.chooseScope(MotionReviewScope.WHOLE)},enabled=enabled,
             modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.motion_review_all))})
@@ -301,9 +319,6 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
             label={Text(stringResource(R.string.motion_review_custom))})
         FilterChip(selected=review.repeat,onClick={review.chooseRepeat(!review.repeat)},enabled=enabled,
             modifier=Modifier.heightIn(min=48.dp),label={Text(stringResource(R.string.motion_review_repeat))})
-        TextButton(onClick={editing=timeline},enabled=enabled,modifier=Modifier.heightIn(min=48.dp)) {
-            Text(stringResource(R.string.motion_review_set_range))
-        }
     }
     when (review.scope) {
         MotionReviewScope.WHOLE -> Unit
@@ -316,13 +331,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         MotionReviewScope.CUSTOM -> if (window!=null) {
             Text(stringResource(R.string.motion_review_custom_limits,MotionSeconds.format(window.startUs),MotionSeconds.format(window.endUs)),
                 style=MaterialTheme.typography.bodySmall)
-            review.custom?.let { TrimReviewedMotion(timeline,it,window,enabled,review.trimRange,review.copyRange) }
         }
-    }
-    val source=editing
-    if (source!=null && source===timeline && enabled) ReviewRangeDialog(source,cursor,configured,{editing=null}) { bounds ->
-        review.setRange(source,bounds.startUs,bounds.endUs)
-        editing=null
     }
 }
 
@@ -332,11 +341,13 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     val result=remember(timeline,range) { MotionTrim.keep(timeline,window.startUs,window.endUs) }
     var confirm by remember(timeline,range,enabled) { mutableStateOf(false) }
     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick={copy(range)},enabled=enabled && result!=null,modifier=Modifier.heightIn(min=48.dp)) {
-            Text(stringResource(R.string.motion_copy_review))
+        OutlinedButton(onClick={confirm=true},enabled=enabled && result!=null,
+            modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.OPEN_TRIM)) {
+            Text(stringResource(R.string.motion_review_trim_action))
         }
-        TextButton(onClick={confirm=true},enabled=enabled && result!=null,modifier=Modifier.heightIn(min=48.dp)) {
-            Text(stringResource(R.string.motion_trim_review))
+        TextButton(onClick={copy(range)},enabled=enabled && result!=null,
+            modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.OPEN_COPY_RANGE)) {
+            Text(stringResource(R.string.motion_review_copy_action))
         }
     }
     if (result==null) {
@@ -383,7 +394,9 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
             if (valid==null) Text(stringResource(R.string.motion_review_range_invalid,MotionSeconds.format(timeline.durationUs)),
                 color=MaterialTheme.colorScheme.error)
         }},confirmButton={TextButton(onClick={valid?.let(apply)},enabled=valid!=null) { Text(stringResource(R.string.motion_review_range_apply)) }},
-        dismissButton={TextButton(onClick=close) { Text(stringResource(android.R.string.cancel)) }})
+        dismissButton={TextButton(onClick=close,modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CANCEL_REVIEW_RANGE)) {
+            Text(stringResource(android.R.string.cancel))
+        }})
 }
 
 @Composable private fun PoseStoryboard(timeline: MotionTimeline,index: Int,enabled: Boolean,

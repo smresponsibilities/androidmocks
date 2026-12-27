@@ -769,6 +769,66 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun delayedPoseControlsCannotRetimeOrDeleteAnotherRenderedRevision() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        launchProject().use { scenario ->
+            frame(scenario,0)
+            lateinit var finished:ProjectDocument
+            scenario.onActivity { studio ->
+                studio.applyMotionPoseAction(studio.captureMotionPoseScope(),MotionPoseUiAction.Add)
+                studio.applyMotionPoseAction(studio.captureMotionPoseScope(),
+                    MotionPoseUiAction.Timing(700_000L,0L,MotionEase.LINEAR))
+                studio.applyMotionPoseAction(studio.captureMotionPoseScope(),MotionPoseUiAction.Add)
+                studio.applyMotionPoseAction(studio.captureMotionPoseScope(),
+                    MotionPoseUiAction.Timing(1_500_000L,0L,MotionEase.LINEAR))
+                studio.applyMotionPoseAction(studio.captureMotionPoseScope(),MotionPoseUiAction.Select(0))
+                val oldRow=checkNotNull(studio.captureMotionPoseScope())
+                val before=checkNotNull(studio.activeDocument)
+                val timeline=checkNotNull(before.scene.motion)
+                assertEquals(timeline.keyframes[0].rig,timeline.keyframes[1].rig)
+                assertEquals(0,before.motionIndex)
+                studio.applyMotionPoseAction(oldRow,MotionPoseUiAction.Select(1))
+                val nextRow=checkNotNull(studio.activeDocument)
+                assertSame(timeline,nextRow.scene.motion)
+                assertEquals(1,nextRow.motionIndex)
+
+                val late=MotionPoseUiAction.Timing(990_000L,0L,MotionEase.LINEAR)
+                studio.applyMotionPoseAction(oldRow,late)
+                studio.applyMotionPoseAction(oldRow,MotionPoseUiAction.Remove)
+                studio.applyMotionPoseAction(oldRow,MotionPoseUiAction.Move(1,500_000L))
+                assertSame("Callbacks from the previous rendered row cannot author this project",nextRow,studio.activeDocument)
+
+                val modern=checkNotNull(studio.captureMotionPoseScope())
+                studio.scrubMotion(200_000)
+                studio.scrubMotion(450_000)
+                studio.applyMotionPoseAction(modern,MotionPoseUiAction.Insert(200_000))
+                assertSame("A queued insertion cannot move to a different preview frame",nextRow,studio.activeDocument)
+                studio.exitMotionPreview()
+                studio.applyMotionPoseAction(modern,MotionPoseUiAction.Timing(1_990_000L,0L,MotionEase.LINEAR))
+                val edited=checkNotNull(studio.activeDocument)
+                assertEquals(listOf(timeline.keyframes[0],timeline.keyframes[1].copy(holdUs=1_990_000L)),
+                    edited.scene.motion?.keyframes)
+                studio.undo()
+                val restored=checkNotNull(studio.activeDocument)
+                assertSame(timeline,restored.scene.motion)
+                assertEquals(1,restored.motionIndex)
+                studio.applyMotionPoseAction(modern,MotionPoseUiAction.Remove)
+                assertSame("Even a restored timeline must not revive callbacks from its prior revision",restored,studio.activeDocument)
+
+                studio.applyMotionPoseAction(studio.captureMotionPoseScope(),
+                    MotionPoseUiAction.Timing(2_200_000L,0L,MotionEase.LINEAR))
+                finished=checkNotNull(studio.activeDocument)
+                assertEquals(listOf(timeline.keyframes[0],timeline.keyframes[1].copy(holdUs=2_200_000L)),
+                    finished.scene.motion?.keyframes)
+                assertEquals(timeline.keyframes[1].rig,checkNotNull(studio.studioViewport).displayedStudioRig)
+            }
+            store.flush(finished.projectId).get(15,java.util.concurrent.TimeUnit.SECONDS).getOrThrow()
+            val reloaded=store.load(finished.projectId).get(15,java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals(finished,(reloaded as ProjectStorage.Loaded.Found).value)
+        }
+    }
+
     @Test fun switchingMockupKeepsTheSelectedMotionAngleThroughUndoAndRedo() {
         launchProject().use { scenario ->
             val openingFrame=frame(scenario,0)

@@ -997,16 +997,31 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-            } else key(projectId) { StudioScreen(editor,status,::viewport,
+            } else key(projectId) {
+                val writer=projectEditorSession
+                val source=document
+                val selected=motionIndex
+                val renderedTime=motionPreviewUs
+                val poseScope=remember(writer,source,editor.scene,selected) { captureMotionPoseScope() }
+                StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,photoPickerWaiting,photoPickerRetry,screenFit,
                     ::pickPhoto,::pickRecording,::clearPhoto,::changeFit,::cancelActivePhotoRead,photoImportCancelled,::pickOriginalPhoto,
                     originalPhotoRequest!=null || restoringOriginal,originalRestoreMessage,recordingPickerWaiting,recordingNotice),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,
                     ::selectGlare,canEditScenePreset(),::selectLookPreset),
-                MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,::addMotionPose,::selectMotionPose,
-                    ::replaceMotionPose,::removeMotionPose,::updateMotionSegment,::appendMotionPreset,::scrubMotion,::toggleMotion,::exitMotionPreview,::moveMotionPose,::insertMotionPose,
-                    ::editMotionStoryboard,::retimeMotion,::seekExactMotion,::takePreviewCamera,MotionReviewOptions(motionReviewScope,motionReviewRange,motionReviewRepeat,
+                MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,poseScope,
+                    {applyMotionPoseAction(poseScope,MotionPoseUiAction.Add)},
+                    {applyMotionPoseAction(poseScope,MotionPoseUiAction.Select(it))},
+                    {applyMotionPoseAction(poseScope,MotionPoseUiAction.Replace)},
+                    {applyMotionPoseAction(poseScope,MotionPoseUiAction.Remove)},
+                    {hold,transition,ease -> applyMotionPoseAction(poseScope,MotionPoseUiAction.Timing(hold,transition,ease))},
+                    {applyMotionPoseAction(poseScope,MotionPoseUiAction.Preset(it))},
+                    ::scrubMotion,::toggleMotion,::exitMotionPreview,
+                    {index,time -> applyMotionPoseAction(poseScope,MotionPoseUiAction.Move(index,time))},
+                    {applyMotionPoseAction(poseScope,MotionPoseUiAction.Insert(renderedTime))},
+                    {applyMotionPoseAction(poseScope,MotionPoseUiAction.Organize(it))},
+                    ::retimeMotion,::seekExactMotion,::takePreviewCamera,MotionReviewOptions(motionReviewScope,motionReviewRange,motionReviewRepeat,
                         ::chooseMotionReviewScope,::setMotionReviewRange,::chooseMotionReviewRepeat,::trimMotionReviewRange,::forkMotionReviewRange),
                     ::pauseMotion,::chooseSavedMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
@@ -1064,6 +1079,25 @@ class MainActivity : ComponentActivity() {
         studioViewport?.showStudioScene(displayScene())
         if(previous.screenFit!=edited.screenFit) studioViewport?.changeScreenFit(edited.screenFit)
         if (editor.activeGestureId == null) saveEditor()
+    }
+
+    internal fun captureMotionPoseScope():MotionPoseEditScope? =
+        MotionPoseEditScope.capture(projectEditorSession,document,editor.scene,motionIndex)
+
+    internal fun applyMotionPoseAction(scope:MotionPoseEditScope?,action:MotionPoseUiAction) {
+        if(projectLoading || exportingOrImporting() || editor.activeGestureId!=null ||
+            scope?.allows(projectEditorSession,document,editor.scene,motionIndex)!=true) return
+        when(action) {
+            MotionPoseUiAction.Add -> addMotionPose()
+            MotionPoseUiAction.Replace -> replaceMotionPose()
+            MotionPoseUiAction.Remove -> removeMotionPose()
+            is MotionPoseUiAction.Insert -> if(motionPreviewUs==action.displayedTimeUs) insertMotionPose()
+            is MotionPoseUiAction.Select -> selectMotionPose(action.index)
+            is MotionPoseUiAction.Move -> moveMotionPose(action.index,action.timeUs)
+            is MotionPoseUiAction.Timing -> updateMotionSegment(action.holdUs,action.transitionUs,action.ease)
+            is MotionPoseUiAction.Preset -> appendMotionPreset(action.preset)
+            is MotionPoseUiAction.Organize -> editMotionStoryboard(action.command)
+        }
     }
 
     internal fun addMotionPose() = editMotion(selectLast=true) {
@@ -1559,7 +1593,7 @@ private data class LookTools(val chooseBackground:(StudioBackground)->Unit,val c
     val chooseGlare:(StudioGlare)->Unit,val canApplyPreset:Boolean,val choosePreset:(StudioLookPreset)->Unit)
 private data class MotionPlayback(val timeline: MotionTimeline,val window: MotionPreviewWindow,val startUs: Long,val repeat: Boolean)
 private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,val motionIndex:Int,val motionError:Boolean,
-    val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
+    val poseScope:MotionPoseEditScope?,val addPose:()->Unit,val selectPose:(Int)->Unit,val replacePose:()->Unit,val removePose:()->Unit,
     val updateSegment:(Long,Long,MotionEase)->Unit,val appendPreset:(StudioMotionPreset)->Unit,
     val scrubMotion:(Long)->Unit,val toggleMotion:()->Unit,val exitPreview:()->Unit,val movePose:(Int,Long)->Unit,val insertPose:()->Unit,
     val organize:(MotionStoryboard.Command)->Unit,val retime:(MotionTimeline,Long)->Unit,val seekExact:(MotionTimeline,Long)->Unit,
@@ -1735,7 +1769,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         }
                     }
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
-                        !output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
+                        motion.poseScope,!output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
                         motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose,motion.insertPose,motion.organize,motion.retime,motion.seekExact,motion.takePreviewCamera,
                         state.activeGestureId==null,motion.review,motion.reuseMotion)
             }

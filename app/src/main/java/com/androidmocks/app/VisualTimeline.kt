@@ -48,7 +48,7 @@ internal data class MotionReviewOptions(val scope: MotionReviewScope,val custom:
 
 @Composable
 internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boolean, index: Int,
-    error: Boolean, enabled: Boolean, add: () -> Unit, select: (Int) -> Unit, replace: () -> Unit,
+    error: Boolean, poseScope:MotionPoseEditScope?,enabled: Boolean, add: () -> Unit, select: (Int) -> Unit, replace: () -> Unit,
     remove: () -> Unit, update: (Long,Long,MotionEase) -> Unit, preset: (StudioMotionPreset) -> Unit,
     scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit,
     organize:(MotionStoryboard.Command)->Unit,retime:(MotionTimeline,Long)->Unit,seekExact:(MotionTimeline,Long)->Unit,
@@ -129,7 +129,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         }
         val native=LocalView.current
         TimelineTrack(timeline,cursor,index,enabled,enabled && organizeReady && !playing && time==null,
-            select,move,scopedRange)
+            select,move,scopedRange,poseScope)
         var lastSnap by remember(timeline) { mutableLongStateOf(-1L) }
         Slider(value=cursor.toFloat().coerceIn(0f,duration.toFloat()),
             onValueChange={
@@ -448,7 +448,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
 
 /** Proportional track, separate accessible pose buttons remain below for overlapping keys. */
 @Composable private fun TimelineTrack(timeline:MotionTimeline,time:Long,selected:Int,enabled:Boolean,dragEnabled:Boolean,
-    select:(Int)->Unit,move:(Int,Long)->Unit,review:MotionPreviewWindow?) {
+    select:(Int)->Unit,move:(Int,Long)->Unit,review:MotionPreviewWindow?,poseScope:MotionPoseEditScope?) {
     val keys=timeline.keyframes;val starts=TimelineLayout.starts(timeline);val duration=timeline.durationUs.coerceAtLeast(1L)
     BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp).background(StudioSurround,RoundedCornerShape(8.dp))) {
         val usable=(maxWidth-48.dp).coerceAtLeast(1.dp)
@@ -469,13 +469,13 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
             drawLine(StudioAccent,Offset(x(time.coerceIn(0,duration)),4.dp.toPx()),Offset(x(time.coerceIn(0,duration)),size.height-4.dp.toPx()),1.5.dp.toPx())
         }
         keys.forEachIndexed { i,_ ->
-            var delta by remember(timeline,i) { mutableFloatStateOf(0f) }
+            var delta by remember(timeline,poseScope,i) { mutableFloatStateOf(0f) }
             val fraction=(starts[i].toDouble()/duration).toFloat()
             val shift=with(LocalDensity.current){delta.toDp()}
             val label=stringResource(R.string.motion_pose,i+1)
             Box(Modifier.offset(x=(usable*fraction+shift).coerceIn(0.dp,usable),y=8.dp).size(48.dp)
                 .semantics { contentDescription=label }.clickable(enabled=enabled){select(i)}
-                .pointerInput(timeline,i,dragEnabled,widthPx) {
+                .pointerInput(timeline,poseScope,i,dragEnabled,widthPx) {
                     if(dragEnabled && i>0 && widthPx>0) detectDragGestures(onDragStart={delta=0f},onDragCancel={delta=0f},onDragEnd={
                         val target=(starts[i]+(delta/widthPx*duration).toLong()).coerceIn(0L,MotionTimeline.MAX_DURATION_US)
                         delta=0f;move(i,TimelineLayout.snap(target,MotionTimeline.MAX_DURATION_US))

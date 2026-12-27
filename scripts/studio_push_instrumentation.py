@@ -19,6 +19,7 @@ SUITES = {
             "duplicateSameAngleUndoKeepsTimingOnTheOriginalPose",
             "switchingMockupKeepsTheSelectedMotionAngleThroughUndoAndRedo",
             "selectingMotionCameraRestoresTheExportedPoseAndEditTargetThroughUndoRedo",
+            "delayedPoseControlsCannotRetimeOrDeleteAnotherRenderedRevision",
             "exactPausedMotionReviewSurvivesRecreationAndCannotFollowAnotherProject",
             "freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt",
             "screenCropAndStillFramingUndoTogetherWithoutLosingThePausedPose",

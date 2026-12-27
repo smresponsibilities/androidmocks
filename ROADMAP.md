@@ -81,6 +81,11 @@ timing row in one Undo/Redo step. Moving between identical cameras changes the
 selected timing row without creating a camera edit. The Studio guest tests
 read actual transparent stills before and after both history actions and
 verify that the next duration change only edits the restored row.
+Timeline authoring controls are tied to the project revision and selected row
+they displayed. A delayed tap or drag cannot retime, replace, or delete a
+different row after a project change, selection, or Undo. A queued insertion
+also cannot move to a later preview frame. A fresh edit of the restored row
+is saved normally.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.

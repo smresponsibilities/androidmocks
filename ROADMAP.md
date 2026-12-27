@@ -74,7 +74,13 @@ journeys, 17 supported persistence/recording/share checks and a real
 DocumentsUI cancel/scoped-save round trip. The test requires the exact granted
 document, byte-for-byte output, refusal to overwrite and synthetic cleanup.
 [Oreo DocumentsUI](https://android.googlesource.com/platform/packages/apps/DocumentsUI/+/refs/heads/oreo-release/res/layout/fragment_save.xml)
-and current AOSP declare the same filename and Save resource IDs. API 29
+and current AOSP declare the same filename and Save resource IDs. One later
+API 26 guest booted but timed out before the app APK installed; there was no
+Studio instrumentation result from that attempt. The Oreo guest uses
+[ADB push-install](https://android.googlesource.com/platform/packages/modules/adb/+/refs/tags/android-16.0.0_r4/docs/user/adb.1.md)
+with a separate bounded install budget and explicit package readback. This
+does not relax a Studio assertion or treat a timeout as a retry or success.
+API 29
 MediaStore Gallery/Downloads and the API 36 recording-picker and MP4
 instrumentation are not substituted for API 26 features. The full release
 script checks the exact current Studio method list instead of a stale

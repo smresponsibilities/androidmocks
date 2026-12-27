@@ -94,8 +94,12 @@ done
 if [[ -n "${MOCKS_EMULATOR_PAGE_SIZE:-}" ]]; then
   bash scripts/verify_emulator_page_size.sh "$serial" "$MOCKS_EMULATOR_PAGE_SIZE" "$ram_mib" | tee "$out/page-size-runtime.txt"
 fi
-adb_cmd install "$apk" 2>&1 | tee "$out/install.txt"
-grep -q '^Success' "$out/install.txt"
+if [[ "$api" == 26 ]]; then
+  bash scripts/install_api26_apk.sh "$serial" "$apk" app "$out/install.txt"
+else
+  adb_cmd install "$apk" 2>&1 | tee "$out/install.txt"
+  grep -q '^Success' "$out/install.txt"
+fi
 # Fresh, isolated AVD: read the crash buffer rather than requiring a
 # clear operation on the main log buffer (fails on API 26).
 adb_cmd logcat -b crash -d -v brief > "$out/crashes-before.txt"
@@ -183,8 +187,12 @@ for attempt in 1 2; do
   python3 scripts/fixture_smoke.py crashes "$out/crashes-after-$attempt.txt"
 done
 # Independent surface-buffer observation, after the unchanged display smoke.
-adb_cmd install -t "$test_apk" 2>&1 | tee "$out/install-test.txt"
-grep -q '^Success' "$out/install-test.txt"
+if [[ "$api" == 26 ]]; then
+  bash scripts/install_api26_apk.sh "$serial" "$test_apk" instrumentation "$out/install-test.txt"
+else
+  adb_cmd install -t "$test_apk" 2>&1 | tee "$out/install-test.txt"
+  grep -q '^Success' "$out/install-test.txt"
+fi
 # Product journeys run before legacy telemetry so their evidence is retained even if a later gate fails.
 # Do not turn any failed product journey into a successful overall gate.
 studio_failed=0

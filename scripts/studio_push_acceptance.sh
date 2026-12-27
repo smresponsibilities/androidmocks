@@ -9,8 +9,12 @@ mode="${4:-studio-push}"
 [[ "$mode" == studio-push || "$mode" == studio-min-sdk ]]
 mkdir -p "$out"
 adb_cmd() { timeout -k 5s 45s adb -s "$serial" "$@"; }
-adb_cmd install -t "$test_apk" 2>&1 | tee "$out/install-test.txt"
-grep -Fxq Success "$out/install-test.txt"
+if [[ "$mode" == studio-min-sdk ]]; then
+  bash scripts/install_api26_apk.sh "$serial" "$test_apk" instrumentation "$out/install-test.txt"
+else
+  adb_cmd install -t "$test_apk" 2>&1 | tee "$out/install-test.txt"
+  grep -Fxq Success "$out/install-test.txt"
+fi
 adb_cmd shell dumpsys SurfaceFlinger > "$out/surfaceflinger.txt"
 
 run_suite() {

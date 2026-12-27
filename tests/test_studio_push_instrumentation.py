@@ -116,7 +116,7 @@ class GalleryProcessDeathTest(unittest.TestCase):
 
     def test_min_sdk_does_not_execute_api29_media_store(self):
         source = Path("scripts/studio_push_acceptance.sh").read_text()
-        narrow = source.split('if [[ "$mode" == studio-min-sdk ]]', 1)[1].split('exit 0', 1)[0]
+        narrow = source.split('  # Direct recording decode and native scoped Files', 1)[1].split('exit 0', 1)[0]
         self.assertNotIn("run_gallery_process_death", narrow)
         self.assertIn('run_gallery_process_death || failed=1', source)
         self.assertNotIn("GalleryStillProcessDeathTest", SUITES["persistence-min-sdk"])

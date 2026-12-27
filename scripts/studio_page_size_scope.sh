@@ -9,7 +9,7 @@ if [[ "$before" =~ ^[0-9a-f]{40}$ && "$before" != 000000000000000000000000000000
   if git diff --quiet "$before" HEAD -- \
       .github/workflows/android.yml .github/workflows/studio-fast.yml \
       scripts/studio_page_size_scope.sh scripts/verify_emulator_page_size.sh \
-      scripts/bounded_emulator_smoke.sh scripts/studio_push_acceptance.sh \
+      scripts/bounded_emulator_smoke.sh scripts/studio_push_acceptance.sh scripts/install_api26_apk.sh \
       scripts/studio_push_instrumentation.py scripts/check_16kb_alignment.py \
       app/build.gradle.kts app/gradle.lockfile gradle.properties gradle build.gradle.kts settings.gradle.kts \
       app/src/main app/src/androidTest; then

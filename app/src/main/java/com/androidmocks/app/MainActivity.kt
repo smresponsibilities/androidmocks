@@ -723,7 +723,11 @@ class MainActivity : ComponentActivity() {
             holder.finish(request.generation,if(uri==null) R.string.still_files_cancelled else R.string.still_error)
             return
         }
-        val bytes=holder.session.documentBytes(request) ?: return
+        if(holder.holdDocument(request,uri)) launchReadyExport()
+    }
+
+    private fun writeSelectedDocument(request:StillFilesRequest,uri:Uri,bytes:ByteArray) {
+        val holder=exportHolder
         holder.message=R.string.still_finishing
         holder.changed()
         val context=applicationContext
@@ -736,8 +740,17 @@ class MainActivity : ComponentActivity() {
     private fun launchReadyExport() {
         val holder=exportHolder
         if (!resumed || isDestroyed || isFinishing) return
+        val projectId=document?.projectId
+        if(holder.session.destination!=StillDestination.GALLERY) {
+            if(holder.session.stage!=StillExportSession.Stage.READY && holder.session.stage!=StillExportSession.Stage.PICKER) return
+            when(holder.session.sourceAccess(projectId,projectLoading)) {
+                StillExportSession.SourceAccess.WAITING -> return
+                StillExportSession.SourceAccess.RETIRED -> { holder.retireAlternate(); return }
+                StillExportSession.SourceAccess.MATCHED -> Unit
+            }
+        }
         if (holder.session.destination == StillDestination.SHARE) {
-            val share = holder.session.takeShare() ?: return
+            val share = holder.session.takeShare(projectId,projectLoading) ?: return
             val token = holder.session.generation
             try {
                 startActivity(StillShares.chooser(applicationContext, share))
@@ -767,7 +780,12 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        val request=holder.session.launchPicker() ?: return
+        if(holder.session.stage==StillExportSession.Stage.PICKER) {
+            val (selection,uri,bytes)=holder.takeDocument(projectId,projectLoading) ?: return
+            writeSelectedDocument(selection,uri,bytes)
+            return
+        }
+        val request=holder.session.launchPicker(projectId,projectLoading) ?: return
         holder.changed()
         try { registerDocumentPicker(request).launch(request.name) }
         catch (_: RuntimeException) {

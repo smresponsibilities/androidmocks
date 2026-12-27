@@ -32,7 +32,11 @@ can recheck that same row and the attempted byte digest, without writing or
 deleting anything. Saving another copy requires a separate confirmation.
 The check is scoped to the current project; it is not a scan of the album.
 An encoded still retained across Activity recreation waits for its original
-project to reopen. A different or missing restored project cannot publish it.
+project to reopen before Gallery, Files, or a Sharesheet can start. If Files
+returns a destination before the project finishes loading, its one scoped
+result stays in live memory until the original project matches. A different
+or missing project cannot publish it, and process death never keeps that
+pending destination or its encoded bytes.
 The app privately checkpoints one exact pending Gallery row and byte digest
 per project, before requesting visibility. It keeps at most eight recent
 projects; each check expires after 24 hours. Saving another project never

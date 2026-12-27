@@ -3,65 +3,64 @@ import org.junit.Assert.*
 import org.junit.Test
 class StillExportSessionTest {
     private val source="original-project"
-    private fun ownerFor(target:StillDestination)=source.takeIf { target==StillDestination.GALLERY }
 
     @Test fun configurationChangeCancelsOnlyNativeCapture() {
         val state=StillExportSession()
-        val old=state.begin("old.png")
+        val old=state.begin("old.png",sourceProjectId=source)
         assertTrue(state.cancelCapture()); assertFalse(state.captured(old))
-        val token=state.begin("new.png")
+        val token=state.begin("new.png",sourceProjectId=source)
         assertTrue(state.captured(token)); assertFalse(state.cancelCapture())
         assertTrue(state.ready(token,byteArrayOf(1,2,3))); assertFalse(state.cancelCapture())
-        val request=checkNotNull(state.launchPicker())
-        assertNull(state.launchPicker()); assertFalse(state.cancelCapture())
-        assertArrayEquals(byteArrayOf(1,2,3),state.documentBytes(request))
-        assertNull(state.documentBytes(request))
+        val request=checkNotNull(state.launchPicker(source,false))
+        assertNull(state.launchPicker(source,false)); assertFalse(state.cancelCapture())
+        assertArrayEquals(byteArrayOf(1,2,3),state.documentBytes(request,source,false))
+        assertNull(state.documentBytes(request,source,false))
         assertNull(state.filesRequest)
         assertFalse(state.finish(old)); assertTrue(state.finish(token)); assertEquals(StillExportSession.Stage.IDLE,state.stage)
     }
     @Test fun jpegIdentitySurvivesRetainedPickerAndRejectsWrongFormat() {
         val state=StillExportSession()
-        assertThrows(IllegalArgumentException::class.java) { state.begin("wrong.png",StillFormat.JPEG) }
+        assertThrows(IllegalArgumentException::class.java) { state.begin("wrong.png",StillFormat.JPEG,sourceProjectId=source) }
         assertEquals(StillExportSession.Stage.IDLE,state.stage)
-        val token=state.begin("image.jpg",StillFormat.JPEG)
+        val token=state.begin("image.jpg",StillFormat.JPEG,sourceProjectId=source)
         assertEquals(StillFormat.JPEG,state.format)
         assertTrue(state.captured(token))
         assertTrue(state.ready(token,byteArrayOf(4,5,6)))
-        val request=checkNotNull(state.launchPicker())
+        val request=checkNotNull(state.launchPicker(source,false))
         assertEquals(StillFormat.JPEG,request.format)
         assertEquals("image.jpg",request.name)
-        assertNull(state.documentBytes(StillFilesRequest(token,StillFormat.PNG,"wrong.png")))
+        assertNull(state.documentBytes(StillFilesRequest(token,StillFormat.PNG,"wrong.png"),source,false))
         assertEquals(StillExportSession.Stage.PICKER,state.stage)
         assertSame(request,state.filesRequest)
-        assertArrayEquals(byteArrayOf(4,5,6),state.documentBytes(request))
+        assertArrayEquals(byteArrayOf(4,5,6),state.documentBytes(request,source,false))
         assertTrue(state.finish(token))
         assertEquals(StillFormat.PNG,state.format)
     }
     @Test fun oldFilesResultCannotConsumeANewSameFormatPayload() {
         fun picker(b: Byte): Pair<StillExportSession,StillFilesRequest> {
             val s=StillExportSession()
-            val token=s.begin("mockup.png")
+            val token=s.begin("mockup.png",sourceProjectId=source)
             assertTrue(s.captured(token))
             assertTrue(s.ready(token,byteArrayOf(b)))
-            return s to checkNotNull(s.launchPicker())
+            return s to checkNotNull(s.launchPicker(source,false))
         }
         val (retired,olderRequest)=picker(1)
         val (current,newRequest)=picker(2)
         assertEquals(retired.generation,current.generation)
         assertEquals(olderRequest.format,newRequest.format)
         assertNotEquals(olderRequest.key,newRequest.key)
-        assertNull("Format and generation do not authorize another request",current.documentBytes(olderRequest))
+        assertNull("Format and generation do not authorize another request",current.documentBytes(olderRequest,source,false))
         assertEquals(StillExportSession.Stage.PICKER,current.stage)
-        assertArrayEquals(byteArrayOf(2),current.documentBytes(newRequest))
-        assertNull(current.documentBytes(newRequest))
+        assertArrayEquals(byteArrayOf(2),current.documentBytes(newRequest,source,false))
+        assertNull(current.documentBytes(newRequest,source,false))
     }
 
     @Test fun onlyConfigurationRetentionKeepsTheTicketAndSavedKeysContainNoPayloadOrUri() {
         val retained=StillExportSession()
-        val output=retained.begin("mock.png")
+        val output=retained.begin("mock.png",sourceProjectId=source)
         assertTrue(retained.captured(output))
         assertTrue(retained.ready(output,byteArrayOf(71,82)))
-        val ticket=checkNotNull(retained.launchPicker())
+        val ticket=checkNotNull(retained.launchPicker(source,false))
         assertSame(ticket,retained.filesRequest)
         val forged=StillFilesRequest(ticket.generation,ticket.format,ticket.name)
         assertFalse(retained.ownsDocument(forged))
@@ -72,9 +71,9 @@ class StillExportSessionTest {
         assertTrue(keys.none { it.contains("content:") || it.contains("mock.png") })
         val afterProcessDeath=StillExportSession()
         assertNull(afterProcessDeath.filesRequest)
-        assertNull(afterProcessDeath.documentBytes(ticket))
+        assertNull(afterProcessDeath.documentBytes(ticket,source,false))
         assertSame(ticket,retained.filesRequest)
-        assertArrayEquals(byteArrayOf(71,82),retained.documentBytes(ticket))
+        assertArrayEquals(byteArrayOf(71,82),retained.documentBytes(ticket,source,false))
         assertNull(retained.filesRequest)
     }
 
@@ -86,7 +85,7 @@ class StillExportSessionTest {
     }
     @Test fun readyShareCanOnlyBeConsumedOnceAndNeverOpensADocumentPicker() {
         val state=StillExportSession()
-        val token=state.begin("image.jpg",StillFormat.JPEG,StillDestination.SHARE)
+        val token=state.begin("image.jpg",StillFormat.JPEG,StillDestination.SHARE,sourceProjectId=source)
         assertTrue(state.captured(token))
         assertFalse(state.ready(token,byteArrayOf(2)))
         var discarded=0
@@ -95,10 +94,10 @@ class StillExportSessionTest {
         assertFalse(state.readyShare(token-1,prepared))
         assertTrue(state.readyShare(token,prepared))
         assertFalse(state.cancelCapture()) // retained on recreation
-        assertNull(state.launchPicker())
-        assertNull(state.documentBytes(StillFilesRequest(token,StillFormat.JPEG,"not-a-doc.jpg")))
-        assertSame(prepared,state.takeShare())
-        assertNull(state.takeShare())
+        assertNull(state.launchPicker(source,false))
+        assertNull(state.documentBytes(StillFilesRequest(token,StillFormat.JPEG,"not-a-doc.jpg"),source,false))
+        assertSame(prepared,state.takeShare(source,false))
+        assertNull(state.takeShare(source,false))
         assertTrue(state.finish(token))
         assertEquals(0,discarded) // Published ticket belongs to the receiving application.
         assertEquals(StillDestination.DOCUMENT,state.destination)
@@ -106,7 +105,7 @@ class StillExportSessionTest {
 
     @Test fun abandoningReadyShareDiscardsItAndGalleryCannotTakeIt() {
         val state=StillExportSession()
-        val token=state.begin("image.png",StillFormat.PNG,StillDestination.SHARE)
+        val token=state.begin("image.png",StillFormat.PNG,StillDestination.SHARE,sourceProjectId=source)
         assertTrue(state.captured(token))
         val wrong=PreparedStillShare(java.io.File("wrong.jpg"),StillFormat.JPEG,1_000) {}
         assertFalse(state.readyShare(token,wrong))
@@ -123,24 +122,24 @@ class StillExportSessionTest {
         val gallery=state.begin("next.png",StillFormat.PNG,StillDestination.GALLERY,source)
         assertTrue(state.captured(gallery))
         assertFalse(state.readyShare(gallery,ticket))
-        assertNull(state.launchPicker())
-        assertNull(state.takeShare())
+        assertNull(state.launchPicker(source,false))
+        assertNull(state.takeShare(source,false))
         assertEquals(1,discarded)
     }
     @Test fun preparationCancellationDrainsOldCaptureBeforeAnotherExportCanBegin() {
         for (target in StillDestination.entries) {
             val state = StillExportSession()
-            val old = state.begin("old.png",output=target,sourceProjectId=ownerFor(target))
+            val old = state.begin("old.png",output=target,sourceProjectId=source)
             assertTrue(state.canCancelPreparation)
             assertEquals(StillExportSession.Cancel.DRAINING,state.cancelPreparation())
             assertTrue(state.cancellationPending)
             assertFalse(state.canCancelPreparation)
             assertEquals(StillExportSession.Cancel.REFUSED,state.cancelPreparation())
             assertFalse(state.captured(old))
-            assertThrows(IllegalStateException::class.java) { state.begin("next.png") }
+            assertThrows(IllegalStateException::class.java) { state.begin("next.png",sourceProjectId=source) }
             assertTrue(state.finish(old))
             assertFalse(state.cancellationPending)
-            val next = state.begin("next.png")
+            val next = state.begin("next.png",sourceProjectId=source)
             assertFalse(state.captured(old))
             assertFalse(state.finish(old))
             assertTrue(state.captured(next))
@@ -150,15 +149,15 @@ class StillExportSessionTest {
     @Test fun cancellingEncodingNeverPreparesGalleryFilesOrShareDestination() {
         for (target in StillDestination.entries) {
             val state=StillExportSession()
-            val token=state.begin("image.png",output=target,sourceProjectId=ownerFor(target))
+            val token=state.begin("image.png",output=target,sourceProjectId=source)
             assertTrue(state.captured(token))
             assertEquals(StillExportSession.Cancel.DRAINING,state.cancelPreparation())
             assertFalse(state.ready(token,byteArrayOf(1,2,3)))
             val prepared=PreparedStillShare(java.io.File("prepared.png"),StillFormat.PNG,1000) {}
             assertFalse(state.readyShare(token,prepared))
             assertSame(StillExportSession.GalleryHandoff.NotReady,state.takeGallery(source,false))
-            assertNull(state.takeShare())
-            assertNull(state.launchPicker())
+            assertNull(state.takeShare(source,false))
+            assertNull(state.launchPicker(source,false))
             assertTrue(state.finish(token))
         }
     }
@@ -170,8 +169,8 @@ class StillExportSessionTest {
         assertSame(StillExportSession.GalleryHandoff.NotReady,state.takeGallery(source,false))
         val bytes=byteArrayOf(7,8,9)
         assertTrue(state.ready(abandoned,bytes))
-        assertNull(state.launchPicker())
-        assertNull(state.takeShare())
+        assertNull(state.launchPicker(source,false))
+        assertNull(state.takeShare(source,false))
         assertSame(StillExportSession.GalleryHandoff.WaitingForProject,state.takeGallery(null,true))
         assertEquals(StillExportSession.Cancel.DISCARDED,state.cancelPreparation())
         assertSame(StillExportSession.GalleryHandoff.NotReady,state.takeGallery(source,false))
@@ -229,37 +228,67 @@ class StillExportSessionTest {
         }
     }
 
-    @Test fun cannotPrepareUnownedGalleryOrAttachProjectToAnExternalDestination() {
+    @Test fun everyDestinationRequiresAnOriginatingProject() {
+        for(target in StillDestination.entries) {
+            val state=StillExportSession()
+            for(id in listOf(""," ")) {
+                assertThrows(IllegalArgumentException::class.java) {
+                    state.begin("image.png",output=target,sourceProjectId=id)
+                }
+                assertEquals(StillExportSession.Stage.IDLE,state.stage)
+            }
+        }
+    }
+
+    @Test fun retainedShareCannotOpenAChooserWhileLoadingOrForAnotherProject() {
         val state=StillExportSession()
-        for(id in listOf(null,""," ")) {
-            assertThrows(IllegalArgumentException::class.java) {
-                state.begin("image.png",output=StillDestination.GALLERY,sourceProjectId=id)
-            }
-        }
-        for(target in listOf(StillDestination.DOCUMENT,StillDestination.SHARE)) {
-            assertThrows(IllegalArgumentException::class.java) {
-                state.begin("image.png",output=target,sourceProjectId=source)
-            }
-        }
-        assertEquals(StillExportSession.Stage.IDLE,state.stage)
+        val share=state.begin("share.png",output=StillDestination.SHARE,sourceProjectId=source)
+        assertTrue(state.captured(share))
+        var discarded=0
+        val prepared=PreparedStillShare(java.io.File("prepared.png"),StillFormat.PNG,1000) { discarded++ }
+        assertTrue(state.readyShare(share,prepared))
+        assertNull(state.takeShare(source,true))
+        assertNull(state.takeShare(null,false))
+        assertNull(state.takeShare("different-project",false))
+        assertEquals(StillExportSession.SourceAccess.RETIRED,state.sourceAccess("different-project",false))
+        assertEquals(StillExportSession.Stage.READY,state.stage)
+        assertTrue(state.finish(share))
+        assertEquals(1,discarded)
+        assertNull(state.takeShare(source,false))
+    }
+
+    @Test fun filesPickerAndReturnedBytesBothRequireTheOriginalLoadedProject() {
+        val state=StillExportSession()
+        val token=state.begin("files.png",sourceProjectId=source)
+        assertTrue(state.captured(token))
+        val bytes=byteArrayOf(4,8,15)
+        assertTrue(state.ready(token,bytes))
+        assertNull(state.launchPicker(source,true))
+        assertNull(state.launchPicker(null,false))
+        assertNull(state.launchPicker("different-project",false))
+        val request=checkNotNull(state.launchPicker(source,false))
+        assertNull(state.documentBytes(request,source,true))
+        assertNull(state.documentBytes(request,"different-project",false))
+        assertSame(bytes,state.documentBytes(request,source,false))
+        assertNull(state.documentBytes(request,source,false))
     }
 
     @Test fun readyShareIsRemovedOnceButCancellationDoesNotRecallAnExternalHandoff() {
         val state=StillExportSession()
-        val share=state.begin("share.png",output=StillDestination.SHARE)
+        val share=state.begin("share.png",output=StillDestination.SHARE,sourceProjectId=source)
         assertTrue(state.captured(share))
         var discarded=0
         assertTrue(state.readyShare(share,PreparedStillShare(java.io.File("prepared.png"),StillFormat.PNG,1000) { discarded++ }))
         assertEquals(StillExportSession.Cancel.DISCARDED,state.cancelPreparation())
-        assertNull(state.takeShare())
+        assertNull(state.takeShare(source,false))
         assertFalse(state.finish(share))
         assertEquals(1,discarded)
-        val document=state.begin("document.png")
+        val document=state.begin("document.png",sourceProjectId=source)
         assertTrue(state.captured(document))
         assertTrue(state.ready(document,byteArrayOf(1)))
-        val files=checkNotNull(state.launchPicker())
+        val files=checkNotNull(state.launchPicker(source,false))
         assertEquals(StillExportSession.Cancel.REFUSED,state.cancelPreparation())
-        assertNotNull(state.documentBytes(files))
+        assertNotNull(state.documentBytes(files,source,false))
         assertEquals(StillExportSession.Cancel.REFUSED,state.cancelPreparation())
         assertTrue(state.finish(document))
     }

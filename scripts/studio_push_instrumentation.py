@@ -67,6 +67,8 @@ SUITES = {
         ),
         "StillFilesRegistryTest": (
             "delayedRetiredSelectionCannotClaimTheNewSameFormatBytes",
+            "earlyReturnedFilesGrantWaitsAndCannotPublishIntoAnotherStudio",
+            "recreatedStudioBlocksFilesAndShareUntilTheBoundProjectActuallyLoads",
         ),
         "StillShareProviderTest": (
             "bothStillFormatsUseOnePrivateReadOnlyUri",

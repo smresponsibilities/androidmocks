@@ -39,7 +39,13 @@ internal class StillExportSession {
         (stage == Stage.CAPTURING || stage == Stage.ENCODING || stage == Stage.READY)
     private var payload: ByteArray? = null
     private var share: PreparedStillShare? = null
-    private var gallerySourceProjectId:String?=null
+    private var sourceProjectId:String?=null
+    enum class SourceAccess { WAITING, MATCHED, RETIRED }
+    fun sourceAccess(openProjectId:String?,projectLoading:Boolean):SourceAccess = when {
+        projectLoading -> SourceAccess.WAITING
+        sourceProjectId!=null && sourceProjectId==openProjectId -> SourceAccess.MATCHED
+        else -> SourceAccess.RETIRED
+    }
     var filesRequest: StillFilesRequest? = null
         private set
     var name: String = ""
@@ -52,12 +58,12 @@ internal class StillExportSession {
         filename: String,
         outputFormat: StillFormat = StillFormat.PNG,
         output: StillDestination = StillDestination.DOCUMENT,
-        sourceProjectId: String? = null,
+        sourceProjectId: String,
     ): Long {
         check(stage == Stage.IDLE)
         require(filename.endsWith(".${outputFormat.extension}",ignoreCase=true))
-        require(if(output==StillDestination.GALLERY) !sourceProjectId.isNullOrBlank() else sourceProjectId==null)
-        gallerySourceProjectId=sourceProjectId
+        require(sourceProjectId.isNotBlank())
+        this.sourceProjectId=sourceProjectId
         generation = Math.addExact(generation,1L)
         name = filename
         format = outputFormat
@@ -96,8 +102,9 @@ internal class StillExportSession {
         stage = Stage.READY
         return true
     }
-    fun takeShare(): PreparedStillShare? {
-        if (stage != Stage.READY || destination != StillDestination.SHARE) return null
+    fun takeShare(openProjectId:String?,projectLoading:Boolean): PreparedStillShare? {
+        if (stage != Stage.READY || destination != StillDestination.SHARE ||
+            sourceAccess(openProjectId,projectLoading)!=SourceAccess.MATCHED) return null
         val prepared = requireNotNull(share)
         share = null
         stage = Stage.PUBLISHING
@@ -109,23 +116,24 @@ internal class StillExportSession {
     fun takeGallery(openProjectId:String?,projectLoading:Boolean):GalleryHandoff {
         if(stage!=Stage.READY || destination!=StillDestination.GALLERY) return GalleryHandoff.NotReady
         if(projectLoading) return GalleryHandoff.WaitingForProject
-        val source=checkNotNull(gallerySourceProjectId)
+        val source=checkNotNull(sourceProjectId)
         if(source!=openProjectId) {
             finish(generation)
             return GalleryHandoff.DifferentProject
         }
         return GalleryHandoff.Publish(generation,source,name,format,takeBytes())
     }
-    fun launchPicker(): StillFilesRequest? {
-        if(stage != Stage.READY || destination != StillDestination.DOCUMENT) return null
+    fun launchPicker(openProjectId:String?,projectLoading:Boolean): StillFilesRequest? {
+        if(stage != Stage.READY || destination != StillDestination.DOCUMENT ||
+            sourceAccess(openProjectId,projectLoading)!=SourceAccess.MATCHED) return null
         stage = Stage.PICKER
         return StillFilesRequest(generation,format,name).also { filesRequest=it }
     }
     fun ownsDocument(request: StillFilesRequest): Boolean =
         stage==Stage.PICKER && filesRequest===request && request.generation==generation && request.format==format
 
-    fun documentBytes(request: StillFilesRequest): ByteArray? {
-        if (!ownsDocument(request)) return null
+    fun documentBytes(request: StillFilesRequest,openProjectId:String?,projectLoading:Boolean): ByteArray? {
+        if (!ownsDocument(request) || sourceAccess(openProjectId,projectLoading)!=SourceAccess.MATCHED) return null
         filesRequest=null
         return takeBytes()
     }
@@ -144,7 +152,7 @@ internal class StillExportSession {
         name=""
         format=StillFormat.PNG
         destination = StillDestination.DOCUMENT
-        gallerySourceProjectId=null
+        sourceProjectId=null
         cancellationPending = false
         stage=Stage.IDLE
         abandoned?.discard()

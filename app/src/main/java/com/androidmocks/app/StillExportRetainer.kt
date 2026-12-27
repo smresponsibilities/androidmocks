@@ -1,6 +1,7 @@
 package com.androidmocks.app
 
 import android.content.ContentResolver
+import android.net.Uri
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
@@ -18,6 +19,29 @@ internal class StillExportRetainer {
     private var galleryAttempt:PendingGalleryWrite?=null
     private val abortRecovery=GalleryAbortRecovery<GalleryStillIdentity>()
     private var previousUnconfirmed by mutableStateOf<Boolean?>(null)
+    private data class ReturnedDocument(val request:StillFilesRequest,val uri:Uri)
+    private var returnedDocument:ReturnedDocument?=null
+
+    // A registered Activity Result can arrive before the retained Studio's
+    // project reload finishes. Keep only this scoped URI in live memory.
+    fun holdDocument(request:StillFilesRequest,uri:Uri):Boolean {
+        if(uri.scheme!="content" || !session.ownsDocument(request) || returnedDocument!=null) return false
+        returnedDocument=ReturnedDocument(request,uri)
+        changed()
+        return true
+    }
+
+    fun takeDocument(project:String?,loading:Boolean):Triple<StillFilesRequest,Uri,ByteArray>? {
+        val pick=returnedDocument ?: return null
+        val bytes=session.documentBytes(pick.request,project,loading) ?: return null
+        returnedDocument=null
+        return Triple(pick.request,pick.uri,bytes)
+    }
+
+    fun retireAlternate() {
+        if(session.destination==StillDestination.GALLERY) return
+        finish(session.generation,R.string.still_original_project)
+    }
 
     val canCancelExport:Boolean get() {
         revision
@@ -63,7 +87,7 @@ internal class StillExportRetainer {
         require(destination!=StillDestination.GALLERY)
         val previous=galleryCheckFor(id)
         val requiresConfirmation=confirmAnotherGallerySave
-        val token=session.begin(name,format,destination)
+        val token=session.begin(name,format,destination,id)
         clearGalleryReview()
         // Files and direct Share cannot replace a Gallery publication. Keep
         // only its same-project identity, hidden until this request finishes.
@@ -165,6 +189,7 @@ internal class StillExportRetainer {
     fun finish(token: Long, message: Int) {
         val cancelled = session.cancellationPending
         if(session.finish(token)) {
+            returnedDocument=null
             finishAbortRecovery(token,cancelled)
             this.message=if(cancelled) R.string.still_cancelled else message
             changed()
@@ -206,6 +231,7 @@ internal class StillExportRetainer {
         galleryAttempt?.cancel()
         galleryAttempt=null
         clearGalleryReview()
+        returnedDocument=null
         session.finish(session.generation)
         worker.shutdown()
         galleryReview.dispose()

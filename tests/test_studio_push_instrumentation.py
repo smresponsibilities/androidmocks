@@ -52,10 +52,13 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         self.assertNotIn("7 tests", product_block)
         all_cases = SUITES["studio"]
         studio = all_cases["StudioIntegrationTest"]
-        previous = tuple(case for case in studio if case != "switchingMockupKeepsTheSelectedMotionAngleThroughUndoAndRedo")
-        self.assertEqual(11, len(previous))
-        self.assertEqual(12, len(verify_instrumentation(record(all_cases), all_cases)))
-        for old in (studio[:7], previous):
+        previous = tuple(case for case in studio if case != "duplicateSameAngleUndoKeepsTimingOnTheOriginalPose")
+        prior_device_gate = tuple(case for case in previous
+                                  if case != "switchingMockupKeepsTheSelectedMotionAngleThroughUndoAndRedo")
+        self.assertEqual(11, len(prior_device_gate))
+        self.assertEqual(12, len(previous))
+        self.assertEqual(13, len(verify_instrumentation(record(all_cases), all_cases)))
+        for old in (studio[:7], prior_device_gate, previous):
             with self.assertRaises(ValueError):
                 verify_instrumentation(record({"StudioIntegrationTest": old}), all_cases)
 

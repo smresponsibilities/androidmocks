@@ -128,24 +128,21 @@ class MotionStoryboardTest {
         val original=Scene(motion=authored).withStudioRig(c)
         val deleted=checkNotNull(MotionStoryboard.removePose(original,2))
         assertEquals(1,deleted.selectedIndex)
-        val editor=EditorState.create(original).reduce(EditorAction.Edit(deleted.scene))
+        val editor=EditorState.create(original).reduce(EditorAction.Edit(deleted.scene,MotionSelectionChange(2,deleted.selectedIndex)))
         val undo=editor.reduce(EditorAction.Undo)
         assertEquals(original,undo.scene)
-        assertEquals(2,MotionStoryboard.restoredPoseIndex(undo.scene,deleted.selectedIndex))
+        assertEquals(2,undo.restoredMotionIndex)
         val redo=undo.reduce(EditorAction.Redo)
         assertEquals(deleted.scene,redo.scene)
-        assertEquals(1,MotionStoryboard.restoredPoseIndex(redo.scene,2))
+        assertEquals(1,redo.restoredMotionIndex)
     }
 
-    @Test fun removingTheOnlyPoseCannotAlterTheStandaloneCameraAndAmbiguityPrefersTheCurrentSlot() {
+    @Test fun removingTheOnlyPoseCannotAlterTheStandaloneCamera() {
         val single=Scene(motion=MotionTimeline(listOf(first))).withStudioRig(c)
         assertEquals(MotionStoryboard.Removal(single.copy(motion=null),0),MotionStoryboard.removePose(single,0))
         assertNull(MotionStoryboard.removePose(single,-1))
         assertNull(MotionStoryboard.removePose(single,1))
         assertNull(MotionStoryboard.removePose(single.copy(motion=null),0))
-        val duplicate=Scene(motion=MotionTimeline(listOf(first,second,first))).withStudioRig(a)
-        assertEquals(2,MotionStoryboard.restoredPoseIndex(duplicate,2))
-        assertEquals(1,MotionStoryboard.restoredPoseIndex(duplicate.withStudioRig(c),1))
     }
 
     @Test fun draggingAnotherPoseBindsItsViewWithoutChangingAnyAuthoredViewOrDwell() {
@@ -166,22 +163,23 @@ class MotionStoryboardTest {
             assertNull(MotionStoryboard.movePoseStart(authored,index,oldStarts[1]))
         }
         assertNull(MotionStoryboard.movePoseStart(authored,1,oldStarts[1]))
-        val state=EditorState.create(original).reduce(EditorAction.Edit(next))
+        val state=EditorState.create(original).reduce(EditorAction.Edit(next,MotionSelectionChange(0,drag.selectedIndex)))
         val undo=state.reduce(EditorAction.Undo)
-        assertEquals(0,MotionStoryboard.restoreHistorySelection(state.scene,undo.scene,1))
-        assertEquals(1,MotionStoryboard.restoreHistorySelection(undo.scene,undo.reduce(EditorAction.Redo).scene,0))
+        assertEquals(0,undo.restoredMotionIndex)
+        assertEquals(1,undo.reduce(EditorAction.Redo).restoredMotionIndex)
     }
 
     @Test fun undoAndRedoRebindTheUnmovedCameraAfterReorderingPoses() {
         val original=Scene(motion=authored).withStudioRig(a)
         for(command in listOf(MotionStoryboard.Command.REVERSE,MotionStoryboard.Command.MOVE_LATER)) {
             val change=checkNotNull(MotionStoryboard.edit(authored,0,command))
-            val state=EditorState.create(original).reduce(EditorAction.Edit(change.applyTo(original)))
+            val state=EditorState.create(original).reduce(EditorAction.Edit(change.applyTo(original),
+                MotionSelectionChange(0,change.selectedIndex)))
             assertEquals(original.studioRig,state.scene.studioRig)
             val undo=state.reduce(EditorAction.Undo)
-            assertEquals(0,MotionStoryboard.restoreHistorySelection(state.scene,undo.scene,change.selectedIndex))
+            assertEquals(0,undo.restoredMotionIndex)
             val redo=undo.reduce(EditorAction.Redo)
-            assertEquals(change.selectedIndex,MotionStoryboard.restoreHistorySelection(undo.scene,redo.scene,0))
+            assertEquals(change.selectedIndex,redo.restoredMotionIndex)
             assertEquals(authored,undo.scene.motion)
         }
     }
@@ -190,7 +188,9 @@ class MotionStoryboardTest {
         val original=Scene(motion=authored).withStudioRig(b)
         val reordered=checkNotNull(MotionStoryboard.edit(authored,0,MotionStoryboard.Command.REVERSE)).timeline
         val changed=original.copy(motion=reordered)
-        assertEquals(0,MotionStoryboard.restoreHistorySelection(changed,original,0))
+        val state=EditorState.create(original).reduce(EditorAction.Edit(changed,MotionSelectionChange(0,0)))
+        assertEquals(0,state.reduce(EditorAction.Undo).restoredMotionIndex)
+        assertEquals(original.studioRig,state.reduce(EditorAction.Undo).scene.studioRig)
     }
 
     private fun sameRig(expected: CameraRig, actual: CameraRig) {

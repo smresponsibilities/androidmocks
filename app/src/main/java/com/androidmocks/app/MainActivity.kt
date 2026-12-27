@@ -1011,18 +1011,21 @@ class MainActivity : ComponentActivity() {
         return MotionPreviewCamera.sample(scene,timeline,time) ?: scene
     }
 
-    private fun dispatch(action: EditorAction) {
+    private fun dispatch(action: EditorAction,targetMotionIndex:Int=motionIndex) {
         pauseMotion()
         val previous = editor.scene
-        editor = editor.reduce(action)
+        val scoped=if(action is EditorAction.Edit && previous.motion!=action.scene.motion) {
+            action.copy(motionSelection=MotionSelectionChange(motionIndex,targetMotionIndex))
+        } else action
+        editor = editor.reduce(scoped)
         val edited=editor.scene
         val framingOnly=previous!=edited &&
             previous.copy(screenFit=edited.screenFit,stillExport=edited.stillExport)==edited
         if(!framingOnly) motionPreviewUs=null
-        if (previous.motion != edited.motion) {
-            val restoring=action===EditorAction.Undo || action===EditorAction.Redo
-            motionIndex=if(restoring) MotionStoryboard.restoreHistorySelection(previous,edited,motionIndex)
-                else motionIndex.coerceIn(0,edited.motion?.keyframes?.lastIndex ?: 0)
+        val retargeting=action is EditorAction.Edit && targetMotionIndex!=motionIndex && editor.activeGestureId==null
+        if (previous.motion!=edited.motion || retargeting) {
+            val restored=editor.restoredMotionIndex.takeIf { action===EditorAction.Undo || action===EditorAction.Redo }
+            motionIndex=restored ?: targetMotionIndex.coerceIn(0,edited.motion?.keyframes?.lastIndex ?: 0)
         }
         if (motionReviewRange!=null && motionReviewRange?.forTimeline(editor.scene.motion)==null) {
             motionReviewRange=null
@@ -1033,11 +1036,9 @@ class MainActivity : ComponentActivity() {
         if (editor.activeGestureId == null) saveEditor()
     }
 
-    internal fun addMotionPose() = editMotion {
+    internal fun addMotionPose() = editMotion(selectLast=true) {
         val pose = MotionKeyframe(currentRig(),holdUs=500_000)
-        val next = it?.append(listOf(pose)) ?: MotionTimeline(listOf(pose))
-        motionIndex = next.keyframes.lastIndex
-        next
+        it?.append(listOf(pose)) ?: MotionTimeline(listOf(pose))
     }
 
     internal fun selectMotionPose(index: Int) {
@@ -1053,16 +1054,14 @@ class MainActivity : ComponentActivity() {
     internal fun removeMotionPose() {
         if(!canChangeMotionReview() || exportingOrImporting() || motionPreviewUs!=null) return
         val removal=MotionStoryboard.removePose(editor.scene,motionIndex) ?: return
-        motionIndex=removal.selectedIndex
-        dispatch(EditorAction.Edit(removal.scene))
+        dispatch(EditorAction.Edit(removal.scene),removal.selectedIndex)
         motionError=false
     }
     internal fun moveMotionPose(index:Int,timeUs:Long) {
         if(!canChangeMotionReview() || exportingOrImporting() || motionPreviewUs!=null) return
         val timeline=editor.scene.motion ?: return
         val edit=MotionStoryboard.movePoseStart(timeline,index,timeUs) ?: return
-        motionIndex=edit.selectedIndex
-        dispatch(EditorAction.Edit(edit.applyTo(editor.scene)))
+        dispatch(EditorAction.Edit(edit.applyTo(editor.scene)),edit.selectedIndex)
         motionError=false
     }
 
@@ -1071,9 +1070,8 @@ class MainActivity : ComponentActivity() {
         val time = motionPreviewUs ?: return
         val timeline = editor.scene.motion ?: return
         val added = TimelineLayout.insertPose(timeline,time) ?: return
-        motionIndex = added.index
         // The displayed pose becomes editable in the same history entry as the insertion.
-        dispatch(EditorAction.Edit(editor.scene.withStudioRig(added.rig).copy(motion=added.timeline)))
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(added.rig).copy(motion=added.timeline)),added.index)
         motionError = false
     }
 
@@ -1081,8 +1079,7 @@ class MainActivity : ComponentActivity() {
         if (exportBusy || motionPlaying || motionPreviewUs != null || editor.activeGestureId != null) return
         val timeline = editor.scene.motion ?: return
         val edit = MotionStoryboard.edit(timeline,motionIndex,command) ?: return
-        motionIndex = edit.selectedIndex
-        dispatch(EditorAction.Edit(edit.applyTo(editor.scene)))
+        dispatch(EditorAction.Edit(edit.applyTo(editor.scene)),edit.selectedIndex)
         motionError = false
     }
 
@@ -1102,23 +1099,21 @@ class MainActivity : ComponentActivity() {
         if(!canChangeMotionReview() || exportingOrImporting() || motionPreviewUs!=null) return
         val edit=preset.appendTo(editor.scene)
         if(edit==null) { motionError=true; return }
-        motionIndex=edit.selectedIndex
-        dispatch(EditorAction.Edit(edit.applyTo(editor.scene)))
+        dispatch(EditorAction.Edit(edit.applyTo(editor.scene)),edit.selectedIndex)
         motionError=false
     }
 
-    private fun editMotion(change: (MotionTimeline?) -> MotionTimeline?) {
+    private fun editMotion(selectLast:Boolean=false,change: (MotionTimeline?) -> MotionTimeline?) {
         if (exportBusy || editor.activeGestureId != null) return
-        val oldIndex = motionIndex
-        try {
-            val next = change(editor.scene.motion)
-            dispatch(EditorAction.Edit(editor.scene.copy(motion=next)))
-            motionIndex = motionIndex.coerceIn(0,next?.keyframes?.lastIndex ?: 0)
-            motionError = false
-        } catch (_: IllegalArgumentException) {
-            motionIndex = oldIndex
-            motionError = true
+        val next=try {
+            change(editor.scene.motion)
+        } catch (_:IllegalArgumentException) {
+            motionError=true
+            return
         }
+        val selected=if(selectLast) next?.keyframes?.lastIndex ?: 0 else motionIndex
+        dispatch(EditorAction.Edit(editor.scene.copy(motion=next)),selected)
+        motionError=false
     }
 
     private fun showMotionTime(timeUs: Long) {
@@ -1225,8 +1220,7 @@ class MainActivity : ComponentActivity() {
         }
         motionReuse=null
         if (next==editor.scene) return
-        motionIndex=0
-        dispatch(EditorAction.Edit(next))
+        dispatch(EditorAction.Edit(next),0)
         motionError=false
     }
 
@@ -1240,8 +1234,7 @@ class MainActivity : ComponentActivity() {
         if (!canChangeMotionReview() || exportingOrImporting() || motionReviewScope!=MotionReviewScope.CUSTOM ||
             motionReviewRange!==expected) return
         val next=MotionTrim.edit(editor.scene,expected) ?: return
-        motionIndex=0
-        dispatch(EditorAction.Edit(next))
+        dispatch(EditorAction.Edit(next),0)
         motionError=false
         showMotionTime(0L)
     }

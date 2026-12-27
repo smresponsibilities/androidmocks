@@ -14,6 +14,7 @@ SUITES = {
             "contactShadowsKeepScreenAndTransparentExportAcrossDeviceReplacement",
             "timelineScrubUsesDisplayedPoseAndDoesNotPolluteUndo",
             "draggingAndReversingMotionNeverArmAPoseDifferentFromTheRenderedCamera",
+            "duplicateSameAngleUndoKeepsTimingOnTheOriginalPose",
             "switchingMockupKeepsTheSelectedMotionAngleThroughUndoAndRedo",
             "exactPausedMotionReviewSurvivesRecreationAndCannotFollowAnotherProject",
             "freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt",

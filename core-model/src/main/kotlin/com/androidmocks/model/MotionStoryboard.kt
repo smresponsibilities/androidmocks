@@ -29,26 +29,6 @@ object MotionStoryboard {
         return Removal(scene.withStudioRig(remaining.keyframes[selected].rig).copy(motion=remaining),selected)
     }
 
-    /** A scene snapshot restores its own camera after Undo/Redo. Prefer its
-     * matching pose to a numeric slot that may now refer to a different view. */
-    fun restoredPoseIndex(scene:Scene,preferred:Int):Int {
-        val poses=scene.motion?.keyframes ?: return 0
-        val fallback=preferred.coerceIn(poses.indices)
-        val rig=scene.studioRig ?: return fallback
-        return poses.indices.filter { poses[it].rig==rig }
-            .minByOrNull { kotlin.math.abs(it-fallback) } ?: fallback
-    }
-
-    /** A reorder can move the visible view between slots without moving the camera.
-     * Restore it when it was bound to the selection (or history itself moved the camera).
-     * An independently edited camera keeps its separate selected motion slot. */
-    fun restoreHistorySelection(previous:Scene,restored:Scene,preferred:Int):Int {
-        val rig=previous.studioRig
-        val wasBound=rig!=null && previous.motion?.keyframes?.getOrNull(preferred)?.rig==rig
-        return if(wasBound || rig!=restored.studioRig) restoredPoseIndex(restored,preferred)
-            else preferred.coerceIn(0,restored.motion?.keyframes?.lastIndex ?: 0)
-    }
-
     /** A command that is unavailable, out of bounds or makes no change produces no history entry. */
     fun edit(timeline: MotionTimeline,index: Int,command: Command): Edit? {
         val keys = timeline.keyframes

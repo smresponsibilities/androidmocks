@@ -7,12 +7,15 @@ package com.androidmocks.model
  */
 class EditorState private constructor(
     val scene: Scene,
-    private val past: List<Scene>,
-    private val future: List<Scene>,
+    private val past: List<Snapshot>,
+    private val future: List<Snapshot>,
     private val gesture: Gesture?,
     private val lastGestureId: Long,
     val historyLimit: Int,
+    /** Set only when Undo/Redo crosses a timeline edit with recorded selection. */
+    val restoredMotionIndex: Int?,
 ) {
+    private data class Snapshot(val scene:Scene,val selection:MotionSelectionChange?)
     private data class Gesture(val id: Long, val original: Scene)
     val undoCount: Int get() = past.size
     val redoCount: Int get() = future.size
@@ -23,27 +26,33 @@ class EditorState private constructor(
     companion object {
         fun create(scene: Scene = Scene(), historyLimit: Int = 64): EditorState {
             require(historyLimit in 1..128)
-            return EditorState(scene, emptyList(), emptyList(), null, 0, historyLimit)
+            return EditorState(scene, emptyList(), emptyList(), null, 0, historyLimit, null)
         }
     }
 
     private fun next(
         scene: Scene = this.scene,
-        past: List<Scene> = this.past,
-        future: List<Scene> = this.future,
+        past: List<Snapshot> = this.past,
+        future: List<Snapshot> = this.future,
         gesture: Gesture? = this.gesture,
         lastGestureId: Long = this.lastGestureId,
-    ) = EditorState(scene, past, future, gesture, lastGestureId, historyLimit)
+        restoredMotionIndex: Int? = null,
+    ) = EditorState(scene, past, future, gesture, lastGestureId, historyLimit, restoredMotionIndex)
 
-    private fun committed(original: Scene, edited: Scene): EditorState =
-        if (original == edited) next(scene = original, gesture = null)
-        else next(scene = edited, past = (past + original).takeLast(historyLimit),
-            future = emptyList(), gesture = null)
+    private fun committed(original: Scene, edited: Scene, selection:MotionSelectionChange?=null): EditorState {
+        if(original==edited) return next(scene=original,gesture=null)
+        val scoped=selection?.takeIf { original.motion!=edited.motion }?.let {
+            MotionSelectionChange(it.before.coerceIn(0,original.motion?.keyframes?.lastIndex ?: 0),
+                it.after.coerceIn(0,edited.motion?.keyframes?.lastIndex ?: 0))
+        }
+        return next(scene=edited,past=(past+Snapshot(original,scoped)).takeLast(historyLimit),
+            future=emptyList(),gesture=null)
+    }
 
     fun reduce(action: EditorAction): EditorState = when (action) {
         is EditorAction.Edit -> {
             if (gesture != null || scene == action.scene) this
-            else committed(scene, action.scene)
+            else committed(scene,action.scene,action.motionSelection)
         }
         is EditorAction.BeginGesture -> {
             if (gesture != null || action.id <= lastGestureId) this
@@ -63,19 +72,29 @@ class EditorState private constructor(
         }
         EditorAction.Undo -> {
             if (!canUndo) this
-            else next(scene = past.last(), past = past.dropLast(1), future = future + scene)
+            else {
+                val target=past.last()
+                next(scene=target.scene,past=past.dropLast(1),future=future+Snapshot(scene,target.selection),
+                    restoredMotionIndex=target.selection?.before)
+            }
         }
         EditorAction.Redo -> {
             if (!canRedo) this
-            else next(scene = future.last(), past = (past + scene).takeLast(historyLimit),
-                future = future.dropLast(1))
+            else {
+                val target=future.last()
+                next(scene=target.scene,past=(past+Snapshot(scene,target.selection)).takeLast(historyLimit),
+                    future=future.dropLast(1),restoredMotionIndex=target.selection?.after)
+            }
         }
     }
 }
 
+/** Timeline slots scoped to the two exact Scene snapshots of an edit. */
+data class MotionSelectionChange(val before:Int,val after:Int)
+
 /** Gesture IDs are session-local, never native resource IDs. */
 sealed interface EditorAction {
-    data class Edit(val scene: Scene) : EditorAction
+    data class Edit(val scene: Scene,val motionSelection:MotionSelectionChange?=null) : EditorAction
     data class BeginGesture(val id: Long) : EditorAction
     data class PreviewCamera(val id: Long, val camera: Camera, val rig: CameraRig? = null) : EditorAction
     data class CommitGesture(val id: Long) : EditorAction

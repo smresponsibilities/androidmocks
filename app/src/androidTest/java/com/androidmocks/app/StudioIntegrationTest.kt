@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.androidmocks.model.MotionEase
 import com.androidmocks.model.MotionStoryboard
 import com.androidmocks.model.StudioComposition
 import com.androidmocks.model.StudioDevice
@@ -650,6 +651,44 @@ class StudioIntegrationTest {
                 assertEditablePose(activity,0,hero)
             }
             frame(scenario,draggedFrame)
+        }
+    }
+
+    @Test fun duplicateSameAngleUndoKeepsTimingOnTheOriginalPose() {
+        launchProject().use { scenario ->
+            frame(scenario,0)
+            scenario.onActivity { activity ->
+                activity.addMotionPose()
+                activity.updateMotionSegment(700_000L,200_000L,MotionEase.EASE_IN)
+                activity.addMotionPose()
+                activity.updateMotionSegment(1_800_000L,300_000L,MotionEase.EASE_OUT)
+                activity.selectMotionPose(0)
+                val original=checkNotNull(activity.activeDocument)
+                val keys=checkNotNull(original.scene.motion).keyframes
+                assertEquals(2,keys.size)
+                assertEquals(keys[0].rig,keys[1].rig)
+                assertEquals(0,original.motionIndex)
+
+                activity.editMotionStoryboard(MotionStoryboard.Command.DUPLICATE)
+                val duplicated=checkNotNull(activity.activeDocument)
+                assertEquals(1,duplicated.motionIndex)
+                assertEquals(listOf(700_000L,250_000L,1_800_000L),
+                    duplicated.scene.motion?.keyframes?.map { it.holdUs })
+                activity.undo()
+                assertEquals(original.scene,activity.activeDocument?.scene)
+                assertEquals(0,activity.activeDocument?.motionIndex)
+                activity.redo()
+                assertEquals(duplicated.scene,activity.activeDocument?.scene)
+                assertEquals(1,activity.activeDocument?.motionIndex)
+                activity.undo()
+                activity.updateMotionSegment(990_000L,200_000L,MotionEase.EASE_IN)
+                val edited=checkNotNull(activity.activeDocument)
+                assertEquals(0,edited.motionIndex)
+                assertEquals(listOf(keys[0].copy(holdUs=990_000L),keys[1]),edited.scene.motion?.keyframes)
+                assertEquals(keys[0].rig,checkNotNull(activity.studioViewport).displayedStudioRig)
+                activity.redo() // subsequent timing edit retired the old duplicate branch
+                assertEquals(edited,activity.activeDocument)
+            }
         }
     }
 

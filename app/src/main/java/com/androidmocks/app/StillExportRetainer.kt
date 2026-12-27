@@ -16,6 +16,8 @@ internal class StillExportRetainer {
     private var galleryWrite by mutableStateOf<GalleryStillWrite?>(null)
     private var galleryProject by mutableStateOf<String?>(null)
     private var galleryAttempt:PendingGalleryWrite?=null
+    private val abortRecovery=GalleryAbortRecovery<GalleryStillIdentity>()
+    private var previousUnconfirmed by mutableStateOf<Boolean?>(null)
 
     val canCancelExport:Boolean get() {
         revision
@@ -47,8 +49,21 @@ internal class StillExportRetainer {
         }
     }
 
-    fun beginGallery(id:String,name:String,format:StillFormat):Long =
-        session.begin(name,format,StillDestination.GALLERY,id).also { galleryProject=id }
+    fun beginGallery(id:String,name:String,format:StillFormat):Long {
+        val previous=galleryCheckFor(id)
+        val requiresConfirmation=confirmAnotherGallerySave
+        val token=session.begin(name,format,StillDestination.GALLERY,id)
+        clearGalleryReview() // Revoke its preview/share ticket even though its identity can survive cancellation.
+        galleryProject=id
+        if(previous!=null) abortRecovery.arm(id,token,previous,requiresConfirmation)
+        return token
+    }
+
+    private fun finishAbortRecovery(token:Long,cancelledBeforeVisibility:Boolean) {
+        val previous=abortRecovery.finish(galleryProject,token,cancelledBeforeVisibility) ?: return
+        galleryWrite=GalleryStillWrite(StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED,previous.identity)
+        previousUnconfirmed=previous.previousUnconfirmed
+    }
 
     fun takeGallery(id:String?,projectLoading:Boolean):StillExportSession.GalleryHandoff.Publish? =
         when(val next=session.takeGallery(id,projectLoading)) {
@@ -72,15 +87,21 @@ internal class StillExportRetainer {
     val needsGalleryVerification:Boolean get() =
         galleryWrite?.result==StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED
 
-    fun galleryCheckFor(id:String?):GalleryStillIdentity? =
-        galleryWrite?.identity.takeIf {
-            id!=null && galleryProject==id &&
-                (message==R.string.still_saved || message==R.string.still_gallery_publish_unconfirmed ||
-                    message==R.string.still_gallery_recovery_available)
-        }
+    val checkGalleryLabel:Int get() = when {
+        previousUnconfirmed!=null -> R.string.still_gallery_check_previous
+        needsGalleryVerification -> R.string.still_gallery_check
+        else -> R.string.still_gallery_review
+    }
+    val confirmAnotherGallerySave:Boolean get() = needsGalleryVerification && (previousUnconfirmed ?: true)
+
+    fun galleryCheckFor(id:String?):GalleryStillIdentity? {
+        revision
+        return galleryWrite?.identity.takeIf { id!=null && galleryProject==id && session.stage==StillExportSession.Stage.IDLE }
+    }
 
     fun galleryShareFor(id:String?):GalleryStillIdentity? =
-        galleryWrite?.image.takeIf { id!=null && galleryProject==id && message==R.string.still_saved }
+        galleryWrite?.image.takeIf { galleryCheckFor(id)!=null &&
+            (message==R.string.still_saved || message==R.string.still_gallery_previous_verified) }
 
     @RequiresApi(Build.VERSION_CODES.Q)
     fun checkGallery(resolver:ContentResolver,id:String) {
@@ -92,7 +113,8 @@ internal class StillExportRetainer {
             if(galleryProject==id && galleryWrite===receipt &&
                 receipt.result==StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED) {
                 galleryWrite=GalleryStillWrite(StillPublication.Result.VERIFIED,identity)
-                message=R.string.still_saved
+                message=if(previousUnconfirmed!=null) R.string.still_gallery_previous_verified else R.string.still_saved
+                previousUnconfirmed=null
             }
         }
     }
@@ -108,10 +130,13 @@ internal class StillExportRetainer {
     fun clearGalleryReview() {
         galleryReview.dismiss()
         if(galleryWrite!=null &&
-            (message==R.string.still_saved || message==R.string.still_gallery_publish_unconfirmed ||
+            (message==R.string.still_saved || message==R.string.still_gallery_previous_verified ||
+                message==R.string.still_gallery_publish_unconfirmed ||
                 message==R.string.still_gallery_recovery_available)) message=0
         galleryWrite=null
         galleryProject=null
+        previousUnconfirmed=null
+        abortRecovery.clear()
     }
     val worker = Executors.newSingleThreadExecutor()
     var revision by mutableIntStateOf(0)
@@ -121,6 +146,7 @@ internal class StillExportRetainer {
     fun finish(token: Long, message: Int) {
         val cancelled = session.cancellationPending
         if(session.finish(token)) {
+            finishAbortRecovery(token,cancelled)
             this.message=if(cancelled) R.string.still_cancelled else message
             changed()
         }
@@ -128,23 +154,31 @@ internal class StillExportRetainer {
     fun finishGallery(token:Long,receipt:GalleryStillWrite,message:Int) {
         if(session.stage!=StillExportSession.Stage.PUBLISHING || session.destination!=StillDestination.GALLERY) return
         if(session.finish(token)) {
+            val cancelledBeforeVisibility=galleryAttempt?.publicationClaimed==false &&
+                receipt.result==StillPublication.Result.CANCELLED
             galleryAttempt=null
             galleryWrite=receipt.takeIf { galleryProject!=null && receipt.identity!=null }
+            finishAbortRecovery(token,cancelledBeforeVisibility)
             this.message=if(galleryProject!=null) message else 0
             changed()
         }
     }
     fun cancelPreparation() {
+        val token=session.generation
         message = when (session.cancelPreparation()) {
             StillExportSession.Cancel.REFUSED -> return
             StillExportSession.Cancel.DRAINING -> R.string.still_cancelling
-            StillExportSession.Cancel.DISCARDED -> R.string.still_cancelled
+            StillExportSession.Cancel.DISCARDED -> {
+                finishAbortRecovery(token,true)
+                R.string.still_cancelled
+            }
         }
         changed()
     }
     fun viewportDestroyed() {
         val cancelled = session.cancellationPending
         if (session.cancelCapture()) {
+            finishAbortRecovery(session.generation,cancelled)
             message=if(cancelled) R.string.still_cancelled else R.string.still_error
             changed()
         }

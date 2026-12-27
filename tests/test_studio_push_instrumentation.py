@@ -239,6 +239,7 @@ class CompactStillJourneyTest(unittest.TestCase):
         "compactInput=foreground-tagged-touch\ncompactMinimumTargetDp=48\ncompactUiState=foreground-tagged-fresh\n"
         "exactGalleryShareUserActions=1\nexactGalleryShare=read-only-private-copy\n"
         "galleryShareRecipientStarted=false\ngalleryReviewKeepsExportWindow=true\n"
+        "cancelledCopyKeepsPreviousCheckInSameStudio=true\ncancelledCopyAddedNoGalleryImage=true\n"
         "motionTabToOrbitMs=299\nendToPlayheadMs=51\nexportToGalleryActionMs=311\nsaveToConfirmedGalleryMs=767\n"
         "reviewToVerifiedPreviewMs=93\nshareToChooserRequestMs=82\n"
     )
@@ -257,6 +258,8 @@ class CompactStillJourneyTest(unittest.TestCase):
         self.assertEqual(1, result["galleryShareActions"])
         self.assertFalse(result["shareRecipientStarted"])
         self.assertTrue(result["galleryReviewKeptExportWindow"])
+        self.assertTrue(result["cancelledCopyKeptPreviousCheckInSameStudio"])
+        self.assertTrue(result["cancelledCopyAddedNoGalleryImage"])
         self.assertEqual(82, result["observedMs"]["shareToChooserRequestMs"])
 
     def test_canonical_milestone_order_is_the_android_order(self):
@@ -283,6 +286,8 @@ class CompactStillJourneyTest(unittest.TestCase):
             self.GOOD.replace("galleryShareRecipientStarted=false", "galleryShareRecipientStarted=true"),
             self.GOOD.replace("galleryReviewKeepsExportWindow=true\n", ""),
             self.GOOD.replace("galleryReviewKeepsExportWindow=true", "galleryReviewKeepsExportWindow=false"),
+            self.GOOD.replace("cancelledCopyKeepsPreviousCheckInSameStudio=true", "cancelledCopyKeepsPreviousCheckInSameStudio=false"),
+            self.GOOD.replace("cancelledCopyAddedNoGalleryImage=true\n", ""),
             self.GOOD.replace("shareToChooserRequestMs=82\n", ""),
             self.GOOD.replace("foreground-tagged-touch", "unverified-coordinates"),
             self.GOOD.replace("compactMinimumTargetDp=48", "compactMinimumTargetDp=47"),

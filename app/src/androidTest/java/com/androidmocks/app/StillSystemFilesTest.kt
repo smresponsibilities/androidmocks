@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class StillSystemFilesTest {
     private data class PickResult(val status:Int,val uri:Uri?)
-    private data class CancelSurface(val pickerWindow:Int,val inputWindows:Set<Int>)
+    private data class CancelSurface(val pickerWindow:Int,val inputMethodVisible:Boolean)
 
     @Test fun systemFilesCancelAndScopedCreateNeverOverwriteTheReturnedDocument() {
         check(Build.VERSION.SDK_INT==26 || Build.VERSION.SDK_INT==36) {
@@ -86,15 +86,20 @@ class StillSystemFilesTest {
         fun cancelSurface(name:String):CancelSurface? {
             val active=automation.rootInActiveWindow ?: return null
             val windows=automation.windows
-            val ime=windows.filter { it.type==AccessibilityWindowInfo.TYPE_INPUT_METHOD }.map { it.id }.toSet()
+            val ime=windows.filter { it.type==AccessibilityWindowInfo.TYPE_INPUT_METHOD }
             val picker=if(active.packageName?.toString() in allowed) active else {
-                if(active.windowId !in ime) return null
+                if(ime.none { it.id==active.windowId }) return null
                 windows.singleOrNull { it.type==AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root ?: return null
             }
-            if(windows.any { it.type==AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused && it.id!=picker.windowId })
-                return null
-            if(saveButton(name,picker)==null) return null
-            return CancelSurface(picker.windowId,ime)
+            val owner=picker.packageName?.toString()
+            if(owner !in allowed) return null
+            // The active picker with our unique title is sufficient for Back.
+            // Save may be temporarily disabled while a directory loads, and
+            // Oreo's separately reported focused-window/IME IDs can change.
+            val titles=picker.findAccessibilityNodeInfosByViewId("android:id/title")
+            if(titles.count { it.windowId==picker.windowId && it.packageName?.toString()==owner &&
+                it.isVisibleToUser && it.isEditable && it.text?.toString()==name }!=1) return null
+            return CancelSurface(picker.windowId,ime.isNotEmpty())
         }
 
         fun pressNativeBack() {
@@ -114,20 +119,22 @@ class StillSystemFilesTest {
             var lastBack=0L
             var keyboardBacks=0
             var pickerBacks=0
+            var verifiedSamples=0
+            var rejectedSamples=0
             val deadline=SystemClock.elapsedRealtime()+12_000L
             while(!receipt.isDone && SystemClock.elapsedRealtime()<deadline) {
                 val current=cancelSurface(name)
                 val now=SystemClock.elapsedRealtime()
-                if(current!=observed) {
-                    observed=current
-                    stableSince=now
-                }
+                if(current==null) rejectedSamples++ else verifiedSamples++
+                if(current?.inputMethodVisible!=observed?.inputMethodVisible) stableSince=now
+                observed=current
                 if(current!=null && now-stableSince>=750L && now-lastBack>=950L) {
-                    val imeActive=current.inputWindows.isNotEmpty()
+                    val imeActive=current.inputMethodVisible
                     val budget=if(imeActive) keyboardBacks<3 else pickerBacks<3
                     // Use a synchronous genuine Back on the newly verified
                     // OS picker (or its own IME), never on the returned app.
-                    if(budget && !receipt.isDone && cancelSurface(name)==current) {
+                    if(budget && !receipt.isDone && cancelSurface(name)?.pickerWindow==current.pickerWindow &&
+                        !receipt.isDone) {
                         pressNativeBack()
                         if(imeActive) keyboardBacks++ else pickerBacks++
                         lastBack=SystemClock.elapsedRealtime()
@@ -137,7 +144,8 @@ class StillSystemFilesTest {
             }
             return try { receipt.get(8,TimeUnit.SECONDS) }
             catch(error:java.util.concurrent.TimeoutException) {
-                throw AssertionError("No real DocumentsUI cancel result; pickerBacks=$pickerBacks IMEBacks=$keyboardBacks foreground=${foreground()}",error)
+                throw AssertionError("No real DocumentsUI cancel result; pickerBacks=$pickerBacks IMEBacks=$keyboardBacks " +
+                    "verifiedSamples=$verifiedSamples rejectedSamples=$rejectedSamples foreground=${foreground()}",error)
             }
         }
 

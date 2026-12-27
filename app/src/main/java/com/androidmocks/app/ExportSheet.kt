@@ -28,15 +28,16 @@ import com.androidmocks.model.StudioFocus
 internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.string.ratio_portrait,
     R.string.ratio_classic,R.string.ratio_story,R.string.ratio_landscape,R.string.ratio_classic_landscape,R.string.ratio_wide_portrait)
 
+internal data class GalleryExportReviewAction(val label:Int,val confirmAnother:Boolean,val open:()->Unit)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ExportSheet(aspect:StillAspect,longEdge:Int,transparent:Boolean,format:StillFormat,busy:Boolean,block:StillExportBlock?,dimensions:StillSize?,
     motionTime:Long?,focus:StudioFocus,message:Int,canCancel:Boolean,cancelPreparation:()->Unit,
-    reviewGallery:(()->Unit)?,galleryPanel:GalleryReviewPanel?,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
+    reviewGallery:GalleryExportReviewAction?,galleryPanel:GalleryReviewPanel?,chooseAspect:(StillAspect)->Unit,chooseEdge:(Int)->Unit,
     chooseTransparent:(Boolean)->Unit,chooseFormat:(StillFormat)->Unit,dismiss:()->Unit,showDevice:()->Unit,save:(StillDestination)->Unit) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var confirmAnotherGalleryImage by remember { mutableStateOf(false) }
-    val uncertainGallery=reviewGallery!=null &&
-        (message==R.string.still_gallery_publish_unconfirmed || message==R.string.still_gallery_recovery_available)
+    val uncertainGallery=reviewGallery?.confirmAnother==true
     val optionsEnabled = !busy && block!=StillExportBlock.PROJECT_UNAVAILABLE &&
         block!=StillExportBlock.MEDIA_ACTIVE && block!=StillExportBlock.CAMERA_ACTIVE
     val activeReview=rememberUpdatedState(galleryPanel)
@@ -61,12 +62,13 @@ internal val AspectLabels=listOf(R.string.still_match,R.string.ratio_square,R.st
             if (message!=0 && (busy || message!=block?.label))
                 Text(stringResource(message),modifier=Modifier.studioActionId(StudioActionId.EXPORT_STATUS)
                     .semantics { liveRegion=LiveRegionMode.Polite })
-            if (canCancel) OutlinedButton(onClick=cancelPreparation,modifier=Modifier.heightIn(min=48.dp)) {
+            if (canCancel) OutlinedButton(onClick=cancelPreparation,
+                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CANCEL_EXPORT)) {
                 Text(stringResource(R.string.still_cancel_preparation))
             }
-            if(reviewGallery!=null) OutlinedButton(onClick=reviewGallery,
+            if(reviewGallery!=null) OutlinedButton(onClick=reviewGallery.open,
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).studioActionId(StudioActionId.REVIEW_GALLERY)) {
-                Text(stringResource(if(uncertainGallery) R.string.still_gallery_check else R.string.still_gallery_review))
+                Text(stringResource(reviewGallery.label))
             }
             val fileType=stringResource(if(format==StillFormat.PNG) R.string.still_format_png else R.string.still_format_jpeg)
             val background=stringResource(if(transparent) R.string.still_transparent else R.string.still_background)

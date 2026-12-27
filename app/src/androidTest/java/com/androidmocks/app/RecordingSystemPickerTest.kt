@@ -288,6 +288,34 @@ class RecordingSystemPickerTest {
             steps["reviewToVerifiedPreviewMs"]=SystemClock.elapsedRealtime()-reviewTap.atMs
             steps["shareToChooserRequestMs"]=shareReviewedGalleryStill(item,pngEvidence.readBytes(),reviewTap.windowId)
             exportControls.tapInWindow(R.string.still_gallery_review_close,StudioActionId.CLOSE_REVIEW,reviewTap.windowId)
+            // An explicit cancellation leaves the earlier receipt reachable
+            // in this same Studio. Keep the encoder worker occupied so Stop
+            // wins deterministically before any provider destination opens.
+            val enteredDrain=CountDownLatch(1)
+            val releaseDrain=CountDownLatch(1)
+            val holderField=MainActivity::class.java.getDeclaredField("exportHolder").apply { isAccessible=true }
+            scenario.onActivity { activity ->
+                (holderField.get(activity) as StillExportRetainer).worker.execute {
+                    enteredDrain.countDown()
+                    releaseDrain.await(45,TimeUnit.SECONDS)
+                }
+            }
+            try {
+                assertTrue("The next Gallery encoder must remain queued",enteredDrain.await(8,TimeUnit.SECONDS))
+                exportControls.tap(R.string.studio_export,StudioActionId.EXPORT)
+                val second=exportControls.tapInWindow(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
+                exportControls.assertActionable(R.string.still_cancel_preparation,StudioActionId.CANCEL_EXPORT)
+                exportControls.assertAbsent(StudioActionId.REVIEW_GALLERY)
+                exportControls.tapInWindow(R.string.still_cancel_preparation,StudioActionId.CANCEL_EXPORT,second.windowId)
+            } finally {
+                releaseDrain.countDown()
+            }
+            exportControls.awaitVisibleLabel(StudioActionId.EXPORT_STATUS,context.getString(R.string.still_cancelled))
+            assertEquals("Cancelling may not create another visible image",setOf(item),ownedGalleryPngs()-before)
+            val previousTap=exportControls.tapInWindow(R.string.still_gallery_check_previous,StudioActionId.REVIEW_GALLERY)
+            exportControls.awaitVisibleLabel(StudioActionId.REVIEW_IMAGE,description,previousTap.windowId)
+            exportControls.awaitVisibleLabel(StudioActionId.REVIEW_DIMENSIONS,exactDimensions,previousTap.windowId)
+            exportControls.tapInWindow(R.string.still_gallery_review_close,StudioActionId.CLOSE_REVIEW,previousTap.windowId)
             assertEquals(setOf(item),ownedGalleryPngs()-before)
             assertArrayEquals(pngEvidence.readBytes(),checkNotNull(context.contentResolver.openInputStream(item)).use { it.readBytes() })
             scenario.onActivity { assertEquals(authored,it.activeDocument) }
@@ -304,6 +332,7 @@ class RecordingSystemPickerTest {
             "compactUiState=foreground-tagged-fresh\n" +
             "exactGalleryShareUserActions=1\nexactGalleryShare=read-only-private-copy\n" +
             "galleryShareRecipientStarted=false\ngalleryReviewKeepsExportWindow=true\n" +
+            "cancelledCopyKeepsPreviousCheckInSameStudio=true\ncancelledCopyAddedNoGalleryImage=true\n" +
             steps.entries.joinToString(separator="\n",postfix="\n") { (key,value) -> "$key=$value" }
     }
 

@@ -38,7 +38,9 @@ row, project and bounded-byte digest before making it visible. Reopening
 that project within 24 hours can offer a fresh read-only check even when the
 app lost the original result. Cancelling a second save before visibility
 preserves the earlier installed recovery hint; a known unpublished retry
-does not retire it. This is not a saved image cache, a promise of visibility,
+does not retire it. A cancelled copy also offers **Check previous Gallery save**
+in the same Studio, with no automatic read or Share. This is not a saved image
+cache, a promise of visibility,
 or an automatic share, retry or delete.
 The fault test reinstantiates the checkpoint reader after a lost visibility
 reply; an actual process-stop/relaunch with the same synthetic project is a

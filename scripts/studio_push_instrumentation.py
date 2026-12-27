@@ -191,11 +191,14 @@ def verify_compact_still_journey(receipt: str) -> dict:
         "exactGalleryShare=read-only-private-copy",
         "galleryShareRecipientStarted=false",
         "galleryReviewKeepsExportWindow=true",
+        "cancelledCopyKeepsPreviousCheckInSameStudio=true",
+        "cancelledCopyAddedNoGalleryImage=true",
     ], ("motionTabToOrbitMs", "endToPlayheadMs", "exportToGalleryActionMs", "saveToConfirmedGalleryMs",
         "reviewToVerifiedPreviewMs", "shareToChooserRequestMs"))
     return {"guestActions": 5, "scrolled": False, "matchesSelectedPlayhead": True,
             "galleryReviewActions": 1, "galleryShareActions": 1, "shareRecipientStarted": False, "input": "foreground-tagged-touch", "minimumTargetDp": 48,
             "visibleUiState": "foreground-tagged-fresh", "galleryReviewKeptExportWindow": True,
+            "cancelledCopyKeptPreviousCheckInSameStudio": True, "cancelledCopyAddedNoGalleryImage": True,
             "observedMs": durations}
 
 

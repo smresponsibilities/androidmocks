@@ -822,10 +822,12 @@ class MainActivity : ComponentActivity() {
         pauseMotion()
         val holder = exportHolder
         val source=document ?: return
-        holder.clearGalleryReview()
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
         val token = if(destination==StillDestination.GALLERY) holder.beginGallery(source.projectId,name,format)
-            else holder.session.begin(name,format,destination)
+            else {
+                holder.clearGalleryReview()
+                holder.session.begin(name,format,destination)
+            }
         holder.message = R.string.still_working
         holder.changed()
         val handler=exportHandler
@@ -980,8 +982,9 @@ class MainActivity : ComponentActivity() {
                     ::pauseMotion,::chooseSavedMotion),
                 OutputTools(exportBusy,exportMessage,stillExport,stillExportBlock(),stillSurface,
                     exportHolder.canCancelExport,exportHolder::cancelExport,exportHolder::cancelPreparation,::changeStillExport,::exportStill,
-                    if(exportHolder.galleryCheckFor(document?.projectId)!=null && !projectLoading) ::reviewSavedGallery else null,
-                    galleryPanel),
+                    exportHolder.galleryCheckFor(document?.projectId)?.takeUnless { projectLoading }?.let {
+                        GalleryExportReviewAction(exportHolder.checkGalleryLabel,exportHolder.confirmAnotherGallerySave,::reviewSavedGallery)
+                    },galleryPanel),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
 
@@ -1507,7 +1510,7 @@ private data class MotionTools(val motionTime:Long?,val motionPlaying:Boolean,va
 private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val recipe:StillExportRecipe,
     val block:StillExportBlock?,val surface:StudioSurfaceSize?,val canCancel:Boolean,val cancelExport:()->Unit,val cancelPreparation:()->Unit,
     val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit,
-    val reviewGallery:(()->Unit)?,val galleryPanel:GalleryReviewPanel?)
+    val reviewGallery:GalleryExportReviewAction?,val galleryPanel:GalleryReviewPanel?)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
     val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 

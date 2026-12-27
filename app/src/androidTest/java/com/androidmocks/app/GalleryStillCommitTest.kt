@@ -189,6 +189,9 @@ class GalleryStillCommitTest {
                     touch.tap(R.string.studio_export,StudioActionId.EXPORT)
                     val files=touch.tapInWindow(R.string.still_save_to_files,StudioActionId.SAVE_FILES)
                     assertTrue("Studio must launch the real CreateDocument contract",requestArrived.await(15,TimeUnit.SECONDS))
+                    // Android increments ActivityMonitor.hits only after
+                    // onStartActivity returns, after its latch was signalled.
+                    instrumentation.waitForIdleSync()
                     val request=checkNotNull(androidRequest.get())
                     assertEquals("image/png",request.type)
                     assertTrue(checkNotNull(request.getStringExtra(Intent.EXTRA_TITLE)).endsWith(".png"))

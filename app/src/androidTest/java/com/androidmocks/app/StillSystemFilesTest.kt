@@ -36,7 +36,8 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class StillSystemFilesTest {
     private data class PickResult(val status:Int,val uri:Uri?)
-    private data class CancelSurface(val pickerWindow:Int,val inputMethodVisible:Boolean)
+    private data class PickerControls(val owner:String,val window:Int,val save:AccessibilityNodeInfo?)
+    private data class CancelSurface(val pickerOwner:String,val pickerWindow:Int,val activeWindow:Int,val inputMethodVisible:Boolean)
 
     @Test fun systemFilesCancelAndScopedCreateNeverOverwriteTheReturnedDocument() {
         check(Build.VERSION.SDK_INT==26 || Build.VERSION.SDK_INT==36) {
@@ -54,17 +55,16 @@ class StillSystemFilesTest {
         val destination=DocumentsContract.buildDocumentUri("com.android.externalstorage.documents","primary:Download")
         val original=filesFixturePng(Color.CYAN)
         fun foreground()=automation.rootInActiveWindow?.packageName?.toString()
-        fun saveButton(expected:String,root:AccessibilityNodeInfo?=automation.rootInActiveWindow):AccessibilityNodeInfo? {
+        fun inspectPicker(expected:String,root:AccessibilityNodeInfo?):PickerControls? {
             if(root==null) return null
-            val owner=root.packageName?.toString()
-            if(owner !in allowed) return null
+            val owner=root.packageName?.toString()?.takeIf { it in allowed } ?: return null
             val pending=ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
             var matchingTitles=0
             val buttons=ArrayList<AccessibilityNodeInfo>()
             var visited=0
             while(pending.isNotEmpty() && visited++<500) {
                 val node=pending.removeFirst()
-                if(node.packageName?.toString()==owner && node.isVisibleToUser) {
+                if(node.windowId==root.windowId && node.packageName?.toString()==owner && node.isVisibleToUser) {
                     // Oreo and current AOSP DocumentsUI use the same framework title/Save IDs.
                     if(node.viewIdResourceName=="android:id/title" && node.isEditable && node.text?.toString()==expected)
                         matchingTitles++
@@ -73,8 +73,9 @@ class StillSystemFilesTest {
                 }
                 repeat(node.childCount) { node.getChild(it)?.let(pending::add) }
             }
-            return if(matchingTitles==1 && pending.isEmpty()) buttons.singleOrNull() else null
+            return if(matchingTitles==1 && pending.isEmpty()) PickerControls(owner,root.windowId,buttons.singleOrNull()) else null
         }
+        fun saveButton(expected:String):AccessibilityNodeInfo? = inspectPicker(expected,automation.rootInActiveWindow)?.save
         fun awaitSave(name:String):AccessibilityNodeInfo {
             val until=SystemClock.elapsedRealtime()+20_000L
             do {
@@ -91,15 +92,13 @@ class StillSystemFilesTest {
                 if(ime.none { it.id==active.windowId }) return null
                 windows.singleOrNull { it.type==AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root ?: return null
             }
-            val owner=picker.packageName?.toString()
-            if(owner !in allowed) return null
-            // The active picker with our unique title is sufficient for Back.
-            // Save may be temporarily disabled while a directory loads, and
-            // Oreo's separately reported focused-window/IME IDs can change.
-            val titles=picker.findAccessibilityNodeInfosByViewId("android:id/title")
-            if(titles.count { it.windowId==picker.windowId && it.packageName?.toString()==owner &&
-                it.isVisibleToUser && it.isEditable && it.text?.toString()==name }!=1) return null
-            return CancelSurface(picker.windowId,ime.isNotEmpty())
+            // Walk the same authorized window for its exact visible/editable
+            // filename. Oreo intermittently misses its indexed view-ID lookup.
+            // Save can be disabled while the directory loads but is still
+            // mandatory for the separate positive CreateDocument check.
+            val controls=inspectPicker(name,picker) ?: return null
+            return CancelSurface(controls.owner,controls.window,active.windowId,
+                ime.any { it.id==active.windowId || it.isActive || it.isFocused })
         }
 
         fun pressNativeBack() {
@@ -114,30 +113,31 @@ class StillSystemFilesTest {
 
         fun cancelFromPicker(name:String,receipt:CompletableFuture<PickResult>):PickResult {
             awaitSave(name)
-            var observed:CancelSurface?=null
-            var stableSince=0L
-            var lastBack=0L
+            var lastBack:Long?=null
             var keyboardBacks=0
             var pickerBacks=0
             var verifiedSamples=0
             var rejectedSamples=0
+            var changedTargets=0
             val deadline=SystemClock.elapsedRealtime()+12_000L
             while(!receipt.isDone && SystemClock.elapsedRealtime()<deadline) {
                 val current=cancelSurface(name)
                 val now=SystemClock.elapsedRealtime()
                 if(current==null) rejectedSamples++ else verifiedSamples++
-                if(current?.inputMethodVisible!=observed?.inputMethodVisible) stableSince=now
-                observed=current
-                if(current!=null && now-stableSince>=750L && now-lastBack>=950L) {
+                if(current!=null && (lastBack?.let { now-it>=950L } ?: true)) {
                     val imeActive=current.inputMethodVisible
                     val budget=if(imeActive) keyboardBacks<3 else pickerBacks<3
-                    // Use a synchronous genuine Back on the newly verified
-                    // OS picker (or its own IME), never on the returned app.
-                    if(budget && !receipt.isDone && cancelSurface(name)?.pickerWindow==current.pickerWindow &&
-                        !receipt.isDone) {
-                        pressNativeBack()
-                        if(imeActive) keyboardBacks++ else pickerBacks++
-                        lastBack=SystemClock.elapsedRealtime()
+                    // Two fresh samples must agree on the picker identity,
+                    // title and active input window immediately before Back.
+                    // A blind debounce between sparse AX samples was vetoing
+                    // every real Oreo Back. No input on an ambiguous target.
+                    if(budget && !receipt.isDone) {
+                        if(cancelSurface(name)!=current) changedTargets++
+                        else if(!receipt.isDone) {
+                            pressNativeBack()
+                            if(imeActive) keyboardBacks++ else pickerBacks++
+                            lastBack=SystemClock.elapsedRealtime()
+                        }
                     }
                 }
                 SystemClock.sleep(80L)
@@ -145,7 +145,7 @@ class StillSystemFilesTest {
             return try { receipt.get(8,TimeUnit.SECONDS) }
             catch(error:java.util.concurrent.TimeoutException) {
                 throw AssertionError("No real DocumentsUI cancel result; pickerBacks=$pickerBacks IMEBacks=$keyboardBacks " +
-                    "verifiedSamples=$verifiedSamples rejectedSamples=$rejectedSamples foreground=${foreground()}",error)
+                    "verifiedSamples=$verifiedSamples rejectedSamples=$rejectedSamples changedTargets=$changedTargets foreground=${foreground()}",error)
             }
         }
 

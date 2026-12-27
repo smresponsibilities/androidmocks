@@ -81,6 +81,21 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_instrumentation(record(SUITES["persistence"]), expected)
 
+    def test_native_files_fences_back_and_checks_the_completed_monitor(self):
+        root = Path("app/src/androidTest/java/com/androidmocks/app")
+        files = (root / "StillSystemFilesTest.kt").read_text()
+        cancellation = files.split("fun cancelFromPicker", 1)[1].split("fun openPicker", 1)[0]
+        self.assertIn("awaitSave(name)", cancellation)
+        self.assertIn("cancelSurface(name)!=current", cancellation)
+        self.assertIn("else if(!receipt.isDone)", cancellation)
+        self.assertIn("keyboardBacks<3 else pickerBacks<3", cancellation)
+        self.assertNotIn("stableSince", cancellation)
+        self.assertIn("Activity.RESULT_CANCELED", files)
+        gallery = (root / "GalleryStillCommitTest.kt").read_text()
+        method = gallery.split("fun cancelledStudioFilesAttemptKeepsGalleryReviewWithoutRegrantingShare", 1)[1].split("@Test", 1)[0]
+        self.assertLess(method.index("requestArrived.await"), method.index("instrumentation.waitForIdleSync()"))
+        self.assertLess(method.index("instrumentation.waitForIdleSync()"), method.index("assertEquals(1,monitor.hits)"))
+
     def test_false_green_and_wrong_method_do_not_count(self):
         expected = SUITES["codec-probe"]
         good = record(expected)

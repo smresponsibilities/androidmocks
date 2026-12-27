@@ -759,15 +759,9 @@ class MainActivity : ComponentActivity() {
                 val failed=GalleryStillWrite(StillPublication.Result.FAILED)
                 val receipt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val checkpoint=(context as StudioApplication).galleryStillCheckpoint
-                    var saved:GalleryStillCheckpoint.Entry?=null
-                    val result=runCatching { StillPng.writeGallery(context,name,bytes,format,attempt) { still ->
-                        val entry=GalleryStillCheckpoint.Entry(id,still.uri.toString(),still.name,still.format,still.proof)
-                        checkpoint.remember(entry)
-                        saved=entry
-                    } }.getOrDefault(failed)
-                    if(result.identity==null && !attempt.publicationClaimed)
-                        saved?.let { runCatching { checkpoint.forgetIfCurrent(it) } }
-                    result
+                    runCatching { StillPng.writeGallery(context,name,bytes,format,attempt,prepareCheckpoint={ still ->
+                        checkpoint.stage(GalleryStillCheckpoint.Entry(id,still.uri.toString(),still.name,still.format,still.proof))
+                    }) }.getOrDefault(failed)
                 } else failed
                 handler.post { holder.finishGallery(token,receipt,receipt.result.message()) }
             }

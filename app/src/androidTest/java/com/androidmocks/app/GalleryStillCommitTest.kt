@@ -152,9 +152,9 @@ class GalleryStillCommitTest {
                     throw IOException("Lost reply after visibility changed")
                 },
                 discard={error("Never discard a possibly visible image")},
-                beforeVisibility={
+                prepareCheckpoint={
                     assertFalse(StillPng.canConfirmGalleryVisibility(resolver,item))
-                    GalleryStillCheckpoint(folder).remember(entry)
+                    GalleryStillCheckpoint(folder).stage(entry)
                 },
             )) { false } // The initial attempt has no acknowledged visible readback.
             assertEquals(StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED,result)
@@ -320,6 +320,55 @@ class GalleryStillCommitTest {
                 retry?.let { assertEquals(1,resolver.delete(it,null,null)) }
                 assertEquals(1,resolver.delete(sibling,null,null))
             }
+        }
+    }
+
+    @Test fun cancellingAfterGalleryRecoveryDraftKeepsEarlierStillAndRetryVerifiable() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver=context.contentResolver
+        val folder=java.nio.file.Files.createTempDirectory(context.noBackupFilesDir.toPath(),"gallery-cancel-draft-").toFile()
+        val checkpoint=GalleryStillCheckpoint(folder)
+        val project="GalleryCancelDraftFixture"
+        val original=png(0xff307084.toInt())
+        val next=png(0xff589c39.toInt())
+        val syntheticRows=linkedSetOf<Uri>()
+        fun stage(row:GalleryStillIdentity):GalleryStillCheckpoint.Prepared {
+            syntheticRows.add(row.uri)
+            return checkpoint.stage(GalleryStillCheckpoint.Entry(project,row.uri.toString(),row.name,row.format,row.proof))
+        }
+        fun recovered():GalleryStillIdentity {
+            val saved=checkNotNull(GalleryStillCheckpoint(folder).forProject(project))
+            return GalleryStillIdentity(saved.uri.toUri(),saved.name,saved.format,saved.proof)
+        }
+        fun name()="AndroidMocks-${UUID.randomUUID()}.png"
+        try {
+            val first=checkNotNull(StillPng.writeGallery(context,name(),original,prepareCheckpoint=::stage).image)
+            assertEquals(first.uri,recovered().uri)
+            val cancelled=PendingGalleryWrite()
+            var retired:Uri?=null
+            val result=StillPng.writeGallery(context,name(),next,attempt=cancelled,prepareCheckpoint={ row ->
+                retired=row.uri
+                val draft=stage(row)
+                assertFalse(StillPng.canConfirmGalleryVisibility(resolver,row.uri))
+                assertEquals(first.uri,recovered().uri)
+                assertTrue(cancelled.cancel())
+                draft
+            })
+            assertEquals(StillPublication.Result.CANCELLED,result.result)
+            assertNull(result.identity)
+            assertFalse(hasImageIncludingPending(resolver,checkNotNull(retired)))
+            val previous=recovered()
+            assertEquals(first.uri,previous.uri)
+            assertArrayEquals(original,StillPng.readPublishedGallery(resolver,previous))
+
+            val retry=checkNotNull(StillPng.writeGallery(context,name(),next,prepareCheckpoint=::stage).image)
+            assertNotEquals(first.uri,retry.uri)
+            assertEquals(retry.uri,recovered().uri)
+            assertArrayEquals(next,StillPng.readPublishedGallery(resolver,recovered()))
+            assertArrayEquals(original,StillPng.readPublishedGallery(resolver,first))
+        } finally {
+            syntheticRows.forEach { resolver.delete(it,null,null) }
+            folder.deleteRecursively()
         }
     }
 

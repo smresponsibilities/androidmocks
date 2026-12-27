@@ -36,8 +36,10 @@ project to reopen. A different or missing restored project cannot publish it.
 The app privately checkpoints the last byte-verified pending image's exact
 row, project and bounded-byte digest before making it visible. Reopening
 that project within 24 hours can offer a fresh read-only check even when the
-app lost the original result. This is not a saved image cache, a promise
-of visibility, or an automatic share, retry or delete.
+app lost the original result. Cancelling a second save before visibility
+preserves the earlier installed recovery hint; a known unpublished retry
+does not retire it. This is not a saved image cache, a promise of visibility,
+or an automatic share, retry or delete.
 The fault test reinstantiates the checkpoint reader after a lost visibility
 reply; an actual process-stop/relaunch with the same synthetic project is a
 separate runtime gate.

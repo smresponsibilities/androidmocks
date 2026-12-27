@@ -2,6 +2,7 @@ package com.androidmocks.app
 
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
@@ -13,17 +14,44 @@ internal class GalleryStillCheckpoint(private val directory:File, private val cl
     private val receipt=File(directory,"last-gallery-still-v1")
     private val staging=File(directory,"last-gallery-still-v1-staging")
 
-    @Synchronized fun remember(entry:Entry) {
+    private var staged:Prepared?=null
+
+    /** A bounded draft is fsynced before the UI loses its cancellation window.
+     * Until install succeeds a fresh reader can still recover the prior still. */
+    internal inner class Prepared internal constructor():AutoCloseable {
+        fun install() = installStaged(this)
+        override fun close() = discardStaged(this)
+    }
+
+    @Synchronized fun remember(entry:Entry) = stage(entry).use { it.install() }
+
+    @Synchronized fun stage(entry:Entry):Prepared {
         require(valid(entry.projectId,entry.uri,entry.name,entry.format))
         val now=clock()
         require(now>0)
         val data=listOf("1",now.toString(),entry.projectId,entry.uri,entry.name,entry.format.name,
             entry.proof.size.toString(),entry.proof.checkpointDigest()).joinToString("\n",postfix="\n").toByteArray(Charsets.US_ASCII)
         require(data.size<=MAX_BYTES)
+        staged=null // Supersede the private draft, never the installed receipt.
         try {
             FileOutputStream(staging).use { output -> output.write(data); output.fd.sync() }
-            Files.move(staging.toPath(),receipt.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
-        } finally { staging.delete() }
+        } catch (error:Exception) {
+            staging.delete()
+            throw error
+        }
+        return Prepared().also { staged=it }
+    }
+
+    @Synchronized private fun installStaged(expected:Prepared) {
+        if(staged!==expected) throw IOException("Gallery recovery draft was superseded")
+        Files.move(staging.toPath(),receipt.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
+        staged=null
+    }
+
+    @Synchronized private fun discardStaged(expected:Prepared) {
+        if(staged!==expected) return
+        staged=null
+        staging.delete()
     }
 
     @Synchronized fun forProject(projectId:String):Entry? = read()?.takeIf { it.projectId==projectId }

@@ -137,9 +137,9 @@ internal object GalleryProcessFixture {
         try {
             val result=StillPublication.saveGallery(bytes,StillOutputTarget(
                 write={resolver.openOutputStream(uri,"wt")},read={resolver.openInputStream(uri)},
-                beforeVisibility={
+                prepareCheckpoint={
                     assertFalse(StillPng.canConfirmGalleryVisibility(resolver,uri))
-                    checkpoint.remember(entry)
+                    checkpoint.stage(entry)
                 },
                 publish={
                     val values=ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING,0) }

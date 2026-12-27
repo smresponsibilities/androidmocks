@@ -7,7 +7,8 @@ import java.io.OutputStream
 
 /** A fresh pending MediaStore row owned by this app. */
 internal class StillOutputTarget(val write: ()->OutputStream?,val read: ()->InputStream?,
-    val publish: ()->Boolean,val discard: ()->Boolean,val beforeVisibility:()->Unit={})
+    val publish: ()->Boolean,val discard: ()->Boolean,val beforeVisibility:()->Unit={},
+    val prepareCheckpoint:()->GalleryStillCheckpoint.Prepared?={null})
 
 /** Files has no owned pending row. Never truncate or delete the URI returned by its picker. */
 internal sealed interface StillDocumentOpen {
@@ -67,23 +68,30 @@ internal object StillPublication {
         } catch (_:Exception) { false }
         if(!verified) return rollback(target,attempt)
 
-        // Checkpoint the exact row and expected digest before making the
-        // first visibility request. A failed checkpoint is still unpublished.
-        try {
+        // Fsync the exact new recovery hint without replacing an earlier receipt
+        // while this still can be cancelled. Only a winning claim may install it.
+        val checkpoint=try {
             attempt.checkPending()
             target.beforeVisibility()
+            attempt.checkPending()
+            target.prepareCheckpoint()
         } catch (_:Exception) {
             return rollback(target,attempt)
         }
-        // A concurrent Stop and the single visibility update have one winner.
-        if (!attempt.claimPublication()) return rollback(target,attempt)
-        try { target.publish() } catch (_:Exception) { /* Verify the exact row below. */ }
-        // An acknowledged update is not evidence of the visible bytes. Equally,
-        // a lost reply does not mean the update failed. Always prove both.
-        val visible=if (Thread.currentThread().isInterrupted) false else
-            try { confirmVisible() } catch (_:Exception) { false }
-        return if (visible && verify(bytes,target.read)==Readback.MATCH) Result.VERIFIED
-            else Result.GALLERY_PUBLISH_UNCONFIRMED
+        try {
+            if(Thread.currentThread().isInterrupted || !attempt.claimPublication()) return rollback(target,attempt)
+            try { checkpoint?.install() } catch (_:Exception) { return rollback(target,attempt) }
+            attempt.markVisibilityRequested()
+            try { target.publish() } catch (_:Exception) { /* Verify the exact row below. */ }
+            // An acknowledged update is not evidence of the visible bytes. Equally,
+            // a lost reply does not mean the update failed. Always prove both.
+            val visible=if (Thread.currentThread().isInterrupted) false else
+                try { confirmVisible() } catch (_:Exception) { false }
+            return if (visible && verify(bytes,target.read)==Readback.MATCH) Result.VERIFIED
+                else Result.GALLERY_PUBLISH_UNCONFIRMED
+        } finally {
+            runCatching { checkpoint?.close() }
+        }
     }
 
     private fun copy(bytes:ByteArray,output:OutputStream,boundary:()->Unit={}) = output.use { stream ->

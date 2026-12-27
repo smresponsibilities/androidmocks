@@ -8,11 +8,11 @@ import java.util.concurrent.atomic.AtomicReference
  * an active provider call must return before the exact pending row can be removed.
  */
 internal class PendingGalleryWrite(private val onSealed:()->Unit={}) {
-    private enum class State { WRITING, CANCEL_REQUESTED, PUBLISHING, ROLLING_BACK }
+    private enum class State { WRITING, CANCEL_REQUESTED, SEALED, PUBLISHING, ROLLING_BACK }
     private val state=AtomicReference(State.WRITING)
     val canCancel:Boolean get()=state.get()==State.WRITING
     val cancellationRequested:Boolean get()=state.get()==State.CANCEL_REQUESTED
-    val publicationClaimed:Boolean get()=state.get()==State.PUBLISHING
+    val publicationClaimed:Boolean get()=state.get().let { it==State.SEALED || it==State.PUBLISHING }
 
     fun cancel():Boolean = state.compareAndSet(State.WRITING,State.CANCEL_REQUESTED)
 
@@ -21,20 +21,26 @@ internal class PendingGalleryWrite(private val onSealed:()->Unit={}) {
     }
 
     fun claimPublication():Boolean {
-        if(!state.compareAndSet(State.WRITING,State.PUBLISHING)) return false
+        if(!state.compareAndSet(State.WRITING,State.SEALED)) return false
         runCatching(onSealed)
         return true
+    }
+
+    // The sealing window may fail locally before a provider call. Once the
+    // visibility request starts, the pending row is never eligible for rollback.
+    fun markVisibilityRequested() {
+        check(state.compareAndSet(State.SEALED,State.PUBLISHING))
     }
 
     fun sealUnpublished():Boolean {
         var previous:State
         do {
             previous=state.get()
-            check(previous==State.WRITING || previous==State.CANCEL_REQUESTED) {
-                "A sealed Gallery write cannot roll back twice or after claiming visibility"
+            check(previous==State.WRITING || previous==State.CANCEL_REQUESTED || previous==State.SEALED) {
+                "Gallery cannot roll back twice or after requesting visibility"
             }
         } while(!state.compareAndSet(previous,State.ROLLING_BACK))
-        runCatching(onSealed)
+        if(previous!=State.SEALED) runCatching(onSealed)
         return previous==State.CANCEL_REQUESTED
     }
 }

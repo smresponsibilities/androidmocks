@@ -80,6 +80,69 @@ class GalleryStillCheckpointTest {
         }
     }
 
+    @Test fun cancellationAtCheckpointMustNotEraseThePreviouslyRecoverableStill() = inFolder { directory ->
+        val checkpoint=GalleryStillCheckpoint(directory){timestamp}
+        checkpoint.remember(original)
+        val second=original.copy(uri="content://media/external_primary/images/media/29",name="AndroidMocks-125.png")
+        val payload=File(directory,"second-pending")
+        val attempt=PendingGalleryWrite()
+        var requests=0
+        val result=StillPublication.saveGallery(bytes,StillOutputTarget(
+            write={payload.outputStream()},read={payload.inputStream()},
+            publish={requests++; true},discard={payload.delete()},
+            prepareCheckpoint={
+                checkpoint.stage(second).also {
+                    assertEquals(original.uri,GalleryStillCheckpoint(directory){timestamp+1}.forProject(original.projectId)?.uri)
+                    assertTrue(attempt.cancel())
+                }
+            },
+        ),attempt) { error("A cancelled export must not query visibility") }
+        assertEquals(StillPublication.Result.CANCELLED,result)
+        assertEquals(0,requests)
+        assertFalse(payload.exists())
+        assertFalse(File(directory,"last-gallery-still-v1-staging").exists())
+        val fresh=GalleryStillCheckpoint(directory){timestamp+1}
+        assertEquals("Cancelling a second still lost recovery for the first one",original.uri,
+            fresh.forProject(original.projectId)?.uri)
+    }
+
+    @Test fun checkpointInstallFailureRollsBackOnlyStillPendingBytesAndKeepsPreviousProof() = inFolder { directory ->
+        val checkpoint=GalleryStillCheckpoint(directory){timestamp}
+        checkpoint.remember(original)
+        val second=original.copy(uri="content://media/external_primary/images/media/30",name="AndroidMocks-126.png")
+        val payload=File(directory,"second-pending")
+        var rollbacks=0
+        val result=StillPublication.saveGallery(bytes,StillOutputTarget(
+            write={payload.outputStream()},read={payload.inputStream()},
+            publish={error("An unavailable recovery draft may not publish")},
+            discard={rollbacks++; payload.delete()},
+            prepareCheckpoint={ checkpoint.stage(second).also {
+                assertTrue(File(directory,"last-gallery-still-v1-staging").delete())
+            } },
+        )) { error("No visibility verification before a provider call") }
+        assertEquals(StillPublication.Result.FAILED,result)
+        assertEquals(1,rollbacks)
+        assertFalse(payload.exists())
+        assertEquals(original.uri,checkpoint.forProject(original.projectId)?.uri)
+    }
+
+    @Test fun supersededDraftCannotInstallOrDeleteTheNewerDraft() = inFolder { directory ->
+        val checkpoint=GalleryStillCheckpoint(directory){timestamp}
+        checkpoint.remember(original)
+        val older=original.copy(uri="content://media/external_primary/images/media/29",name="AndroidMocks-125.png")
+        val newest=original.copy(uri="content://media/external_primary/images/media/30",name="AndroidMocks-126.png")
+        checkpoint.stage(older).use { stale ->
+            checkpoint.stage(newest).use { current ->
+                assertThrows(IOException::class.java) { stale.install() }
+                stale.close()
+                assertEquals(original.uri,checkpoint.forProject(original.projectId)?.uri)
+                current.install()
+            }
+        }
+        assertEquals(newest.uri,checkpoint.forProject(original.projectId)?.uri)
+        assertFalse(File(directory,"last-gallery-still-v1-staging").exists())
+    }
+
     private fun inFolder(run:(File)->Unit) {
         val tmp=Files.createTempDirectory("gallery-checkpoint-test").toFile()
         try { run(tmp) } finally { tmp.deleteRecursively() }

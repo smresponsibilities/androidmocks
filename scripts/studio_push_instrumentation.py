@@ -51,6 +51,7 @@ SUITES = {
             "productionGalleryWriterConfirmsItsExactVisibleImage",
             "acknowledgedVisibleRowWithChangedBytesIsNotReportedSavedOrDeleted",
             "pendingGalleryCancellationRollsBackItsRowAndAFreshRetryCommitsExactBytes",
+            "cancellingAfterGalleryRecoveryDraftKeepsEarlierStillAndRetryVerifiable",
             "uncertainGallerySaveRechecksOnlyItsExactVisibleImageWithoutWritingAgain",
             "reviewedGalleryImageCannotShareAfterPauseOrIfItsBytesChange",
             "rollbackRemovesOnlyItsStillPendingRow",

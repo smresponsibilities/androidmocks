@@ -1009,7 +1009,7 @@ class MainActivity : ComponentActivity() {
                     originalPhotoRequest!=null || restoringOriginal,originalRestoreMessage,recordingPickerWaiting,recordingNotice),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,
-                    ::selectGlare,canEditScenePreset(),::selectLookPreset),
+                    ::selectGlare,canEditStudioLook(),::selectLookPreset),
                 MotionTools(motionPreviewUs,motionPlaying,motionIndex,motionError,poseScope,
                     {applyMotionPoseAction(poseScope,MotionPoseUiAction.Add)},
                     {applyMotionPoseAction(poseScope,MotionPoseUiAction.Select(it))},
@@ -1052,7 +1052,7 @@ class MainActivity : ComponentActivity() {
         return MotionPreviewCamera.sample(scene,timeline,time) ?: scene
     }
 
-    private fun dispatch(action: EditorAction,targetMotionIndex:Int=motionIndex) {
+    private fun dispatch(action: EditorAction,targetMotionIndex:Int=motionIndex,exitPreview:Boolean=false) {
         pauseMotion()
         val previous = editor.scene
         val retargeting=(action is EditorAction.Edit || action is EditorAction.SelectMotionPose) &&
@@ -1063,9 +1063,8 @@ class MainActivity : ComponentActivity() {
         val previousEditor=editor
         editor=previousEditor.reduce(scoped)
         val edited=editor.scene
-        val framingOnly=previous!=edited &&
-            previous.copy(screenFit=edited.screenFit,stillExport=edited.stillExport)==edited
-        if(!framingOnly) motionPreviewUs=null
+        motionPreviewUs=if (exitPreview || action is EditorAction.SelectMotionPose) null
+            else MotionPreviewCamera.afterSceneEdit(previous,edited,motionPreviewUs)
         val restored=editor.restoredMotionIndex.takeIf {
             editor!==previousEditor && (action===EditorAction.Undo || action===EditorAction.Redo)
         }
@@ -1202,8 +1201,8 @@ class MainActivity : ComponentActivity() {
     internal fun takePreviewCamera(expected: MotionTimeline,timeUs: Long) {
         if (!canChangeMotionReview() || exportingOrImporting() || motionPreviewUs!=timeUs) return
         val next=MotionPreviewCamera.sample(editor.scene,expected,timeUs) ?: return
-        // Leave preview using the exact displayed rig, but do not alter any authored pose or timing.
-        dispatch(EditorAction.Edit(next))
+        // Leave preview even if the sampled camera already matches the editable one.
+        dispatch(EditorAction.Edit(next),exitPreview=true)
     }
 
     internal fun toggleMotion() {
@@ -1345,37 +1344,38 @@ class MainActivity : ComponentActivity() {
     internal fun selectFocus(focus: StudioFocus) =
         dispatch(EditorAction.Edit(editor.scene.copy(focus = focus)))
     internal fun selectComposition(preset: StudioComposition) =
-        dispatch(EditorAction.Edit(editor.scene.withStudioRig(preset.rig(editor.scene.device))))
-    private fun canEditScenePreset() = document != null && !projectLoading && !exportingOrImporting() &&
-        editor.activeGestureId == null && motionPreviewUs == null && !motionPlaying
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(preset.rig(editor.scene.device))),exitPreview=true)
+    private fun canEditStudioLook() = document != null && !projectLoading && !exportingOrImporting() &&
+        editor.activeGestureId == null && !motionPlaying
+    private fun canEditNamedPose() = canEditStudioLook() && motionPreviewUs==null
     internal fun selectLookPreset(preset: StudioLookPreset) {
-        if (!canEditScenePreset()) return
+        if (!canEditStudioLook()) return
         val current = editor.scene
         val next = preset.applyTo(current)
         if (next !== current) dispatch(EditorAction.Edit(next))
     }
     internal fun saveNamedPose(name: String) {
         val scene = editor.scene
-        if (!canEditScenePreset() || !scene.poses.canSave(name)) return
+        if (!canEditNamedPose() || !scene.poses.canSave(name)) return
         dispatch(EditorAction.Edit(scene.copy(poses = scene.poses.save(name,currentRig()))))
     }
     internal fun recallNamedPose(name: String) {
-        if (canEditScenePreset()) dispatch(EditorAction.Edit(editor.scene.recallPose(name)))
+        if (canEditNamedPose()) dispatch(EditorAction.Edit(editor.scene.recallPose(name)))
     }
     internal fun removeNamedPose(name: String) {
         val scene = editor.scene
-        if (canEditScenePreset()) dispatch(EditorAction.Edit(scene.copy(poses = scene.poses.remove(name))))
+        if (canEditNamedPose()) dispatch(EditorAction.Edit(scene.copy(poses = scene.poses.remove(name))))
     }
-    internal fun resetCamera() = dispatch(EditorAction.Edit(editor.scene.withStudioRig(editor.scene.device.homeRig())))
+    internal fun resetCamera() = dispatch(EditorAction.Edit(editor.scene.withStudioRig(editor.scene.device.homeRig())),exitPreview=true)
     internal fun undo() = dispatch(EditorAction.Undo)
     internal fun redo() = dispatch(EditorAction.Redo)
     internal fun zoom(factor: Double) {
-        dispatch(EditorAction.Edit(editor.scene.withStudioRig(boundedRig(currentRig().dolly(factor)))))
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(boundedRig(currentRig().dolly(factor)))),exitPreview=true)
     }
     private fun adjustPose(axis: PoseAxis, value: Double) {
         if (exportBusy || !value.isFinite()) return
         val rig = axis.adjust(currentRig(), value,editor.scene.device)
-        dispatch(EditorAction.Edit(editor.scene.withStudioRig(rig)))
+        dispatch(EditorAction.Edit(editor.scene.withStudioRig(rig)),exitPreview=true)
     }
     private fun currentRig() = editor.scene.studioRig ?: editor.scene.device.homeRig()
     private fun boundedRig(rig: CameraRig) = editor.scene.device.bound(rig)

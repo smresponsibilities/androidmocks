@@ -46,6 +46,33 @@ class MotionPreviewCameraTest {
         assertNull(MotionPreviewCamera.sample(authoredScene,timeline,Long.MAX_VALUE))
     }
 
+    @Test fun lookAndFramingEditsKeepTheExactPausedFrameInBothHistoryDirections() {
+        val time=35_127L
+        val newLook=StudioLookPreset.PAPER.applyTo(authoredScene).copy(screenFit=ScreenFit.COVER_END,
+            stillExport=StillExportRecipe(StillAspect.SQUARE,1080,StillFormat.PNG,true))
+        val edited=EditorState.create(authoredScene).reduce(EditorAction.Edit(newLook))
+        val undone=edited.reduce(EditorAction.Undo)
+        val redone=undone.reduce(EditorAction.Redo)
+        assertEquals(time,MotionPreviewCamera.afterSceneEdit(authoredScene,edited.scene,time))
+        assertEquals(time,MotionPreviewCamera.afterSceneEdit(edited.scene,undone.scene,time))
+        assertEquals(time,MotionPreviewCamera.afterSceneEdit(undone.scene,redone.scene,time))
+        assertEquals(time,MotionPreviewCamera.afterSceneEdit(newLook,newLook,time))
+        assertNull(MotionPreviewCamera.afterSceneEdit(authoredScene,newLook,null))
+        assertEquals(timeline.evaluate(time),MotionPreviewCamera.sample(redone.scene,timeline,time)?.studioRig)
+    }
+
+    @Test fun cameraModelAndTimelineChangesCannotInheritEvenAnIdenticalLookingPreview() {
+        val time=35_127L
+        for (different in listOf(
+            authoredScene.withStudioRig(side),
+            authoredScene.copy(device=StudioDevice.TABLET),
+            authoredScene.copy(motion=MotionTimeline(timeline.keyframes)),
+            authoredScene.copy(motion=timeline.replace(0,timeline.keyframes[0].copy(holdUs=99_999))),
+        )) assertNull(MotionPreviewCamera.afterSceneEdit(authoredScene,different,time))
+        assertNull(MotionPreviewCamera.afterSceneEdit(authoredScene,authoredScene,-1))
+        assertNull(MotionPreviewCamera.afterSceneEdit(authoredScene,authoredScene,timeline.durationUs+1))
+    }
+
     @Test fun takingAnAlreadyMatchingPoseDoesNotCreateAnUndoEntryOrChangeReviewBounds() {
         val range=checkNotNull(MotionReviewRange.create(timeline,21_000,80_000))
         val before=checkNotNull(range.forTimeline(authoredScene.motion))

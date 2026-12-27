@@ -1013,6 +1013,88 @@ class StudioIntegrationTest {
         } finally { store.delete(id).get(15,TimeUnit.SECONDS) }
     }
 
+    @Test fun pausedMotionLookEditsAndHistoryKeepTheExactExportedPose() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        var id:String?=null
+        try {
+            launchProject().use { scenario ->
+                frame(scenario,0)
+                lateinit var original:ProjectDocument
+                val reviewUs=300_003L
+                scenario.onActivity { studio ->
+                    id=checkNotNull(studio.activeDocument).projectId
+                    studio.addMotionPose()
+                    studio.selectComposition(StudioComposition.SIDE)
+                    studio.addMotionPose()
+                    studio.selectMotionPose(0)
+                    studio.updateMotionSegment(100_000L,1_000_000L,MotionEase.LINEAR)
+                    studio.selectMotionPose(1)
+                    studio.updateMotionSegment(1_500_000L,0L,MotionEase.LINEAR)
+                    original=checkNotNull(studio.activeDocument)
+                }
+                val timeline=checkNotNull(original.scene.motion)
+                val sampled=timeline.evaluate(reviewUs)
+                assertNotEquals(original.scene.studioRig,sampled)
+                fun mask():BooleanArray {
+                    val result=java.util.concurrent.atomic.AtomicReference<BooleanArray>()
+                    val captured=CountDownLatch(1)
+                    scenario.onActivity {
+                        val view=checkNotNull(it.studioViewport)
+                        assertTrue(view.captureStill(true,256) { size,rgba ->
+                            result.set(BooleanArray(size.width*size.height) { pixel -> (rgba.get(pixel*4+3).toInt() and 255)>128 })
+                            captured.countDown()
+                        })
+                    }
+                    assertTrue("Real Filament still readback",captured.await(15,TimeUnit.SECONDS))
+                    return checkNotNull(result.get()).also { pixels ->
+                        val opaque=pixels.count { it }
+                        assertTrue("Geometry and transparent margin must both be present",opaque>30 && pixels.size-opaque>30)
+                    }
+                }
+                fun delta(left:BooleanArray,right:BooleanArray):Int {
+                    assertEquals(left.size,right.size)
+                    return left.indices.count { left[it]!=right[it] }
+                }
+                val editMask=mask()
+                scenario.onActivity { it.scrubMotion(reviewUs) }
+                val reviewedMask=mask()
+                val separation=delta(editMask,reviewedMask)
+                assertTrue("Pick a review with visibly different silhouette from the editable camera",separation>80)
+
+                clickStudioText(R.string.studio_lighting,fresh=true)
+                clickStudioText(R.string.studio_look_paper,scrollInspector=true,fresh=true)
+                lateinit var saved:ProjectDocument
+                scenario.onActivity { studio ->
+                    val paper=checkNotNull(studio.activeDocument)
+                    assertEquals(StudioLookPreset.PAPER,StudioLookPreset.forScene(paper.scene))
+                    assertSame(timeline,paper.scene.motion)
+                    assertEquals(original.scene.studioRig,paper.scene.studioRig)
+                    assertEquals(original.motionIndex,paper.motionIndex)
+                    assertEquals(sampled,studio.studioViewport?.displayedStudioRig)
+                    studio.undo()
+                    assertEquals(original.scene,studio.activeDocument?.scene)
+                    assertEquals(sampled,studio.studioViewport?.displayedStudioRig)
+                    studio.redo()
+                    saved=checkNotNull(studio.activeDocument)
+                    assertEquals(paper.scene,saved.scene)
+                    assertEquals(sampled,studio.studioViewport?.displayedStudioRig)
+                }
+                val finalMask=mask()
+                assertTrue("Still capture must not use the old editable camera after Look + Undo/Redo",
+                    delta(finalMask,reviewedMask)<=separation/8 && delta(finalMask,editMask)>separation*3/4)
+                val reopened=store.load(saved.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found
+                assertEquals(saved,reopened.value)
+                scenario.onActivity { studio ->
+                    // Explicitly selecting a camera must exit review even when it is already the editable camera.
+                    studio.selectComposition(StudioComposition.SIDE)
+                    assertEquals(original.scene.studioRig,studio.studioViewport?.displayedStudioRig)
+                    assertEquals(saved,studio.activeDocument)
+                }
+            }
+        } finally { id?.let { store.delete(it).get(15,TimeUnit.SECONDS) } }
+    }
+
     @Test fun screenCropAndStillFramingUndoTogetherWithoutLosingThePausedPose() {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val store=ProjectStore.get(context)

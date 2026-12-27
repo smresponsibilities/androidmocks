@@ -86,6 +86,10 @@ they displayed. A delayed tap or drag cannot retime, replace, or delete a
 different row after a project change, selection, or Undo. A queued insertion
 also cannot move to a later preview frame. A fresh edit of the restored row
 is saved normally.
+An appearance change made while reviewing Motion keeps the exact paused pose
+in the viewport and the still, including Studio Looks and Undo/Redo. The
+edit camera and authored keys stay unchanged; explicitly choosing a camera
+or changing the timeline exits review instead.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.

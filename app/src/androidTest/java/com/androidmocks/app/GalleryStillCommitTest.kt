@@ -3,6 +3,7 @@ package com.androidmocks.app
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -10,6 +11,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,11 +22,106 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** One disposable app-owned MediaStore row; no reads of the owner's photo library. */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=29)
 class GalleryStillCommitTest {
+    @Test fun recreatedStudioWaitsForOriginalProjectBeforePublishingItsEncodedStill() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        val resolver=context.contentResolver
+        val projectId="test-gallery-rotate-"+UUID.randomUUID()
+        val blockerId="test-gallery-block-"+UUID.randomUUID()
+        val name="AndroidMocks-rotate-"+UUID.randomUUID()+".png"
+        val bytes=png(0xff59398e.toInt())
+        val collection=MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val field=MainActivity::class.java.getDeclaredField("exportHolder").apply { isAccessible=true }
+        fun holder(activity:MainActivity)=field.get(activity) as StillExportRetainer
+        fun exactRows():List<Uri> {
+            val id=MediaStore.Images.Media._ID
+            val title=MediaStore.Images.Media.DISPLAY_NAME
+            val path=MediaStore.Images.Media.RELATIVE_PATH
+            return checkNotNull(resolver.query(collection,arrayOf(id),"$title=? AND $path=?",
+                arrayOf(name,"Pictures/AndroidMocks/"),null)).use { rows ->
+                buildList { while(rows.moveToNext()) add(ContentUris.withAppendedId(collection,rows.getLong(0))) }
+            }
+        }
+
+        val blocker=store.open(ProjectOpenRequest.DebugFixture(blockerId)).get(15,TimeUnit.SECONDS)
+        val changed=checkNotNull(blocker.editorSession.edit(blocker.document) { it.edit(screenFit=ScreenFit.COVER.name) })
+        val entered=CountDownLatch(1)
+        val release=CountDownLatch(1)
+        val saved=AtomicBoolean(false)
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context,MainActivity::class.java)
+                .putExtra("studio_test_project",projectId)).use { scenario ->
+                var opened=false
+                val openDeadline=SystemClock.elapsedRealtime()+15_000
+                do {
+                    scenario.onActivity { opened=it.activeDocument?.projectId==projectId }
+                    if(!opened) SystemClock.sleep(20)
+                } while(!opened && SystemClock.elapsedRealtime()<openDeadline)
+                assertTrue("Initial Studio project must open",opened)
+
+                // Isolate the post-encoding lifecycle handoff, without timing a real encoder.
+                scenario.moveToState(Lifecycle.State.STARTED)
+                lateinit var retained:StillExportRetainer
+                scenario.onActivity {
+                    retained=holder(it)
+                    val token=retained.beginGallery(projectId,name,StillFormat.PNG)
+                    assertTrue(retained.session.captured(token))
+                    assertTrue(retained.session.ready(token,bytes))
+                }
+                store.enqueueSave(blocker.editorSession,changed) { result ->
+                    saved.set(result.isSuccess)
+                    entered.countDown()
+                    release.await(30,TimeUnit.SECONDS)
+                }
+                val flushed=store.flush(blockerId)
+                try {
+                    assertTrue("The real project-open lane must be held",entered.await(10,TimeUnit.SECONDS))
+                    assertTrue(saved.get())
+                    scenario.recreate()
+                    scenario.moveToState(Lifecycle.State.RESUMED)
+                    scenario.onActivity {
+                        assertNull(it.activeDocument)
+                        assertSame(retained,holder(it))
+                        assertEquals(StillExportSession.Stage.READY,retained.session.stage)
+                        assertNull(retained.galleryCheckFor(projectId))
+                    }
+                    assertTrue("No Gallery row before restoring the exact project",exactRows().isEmpty())
+                } finally { release.countDown() }
+                flushed.get(15,TimeUnit.SECONDS).getOrThrow()
+
+                var published:GalleryStillIdentity?=null
+                val limit=SystemClock.elapsedRealtime()+20_000
+                do {
+                    scenario.onActivity {
+                        if(it.activeDocument?.projectId==projectId) published=retained.galleryCheckFor(projectId)
+                    }
+                    if(published==null) SystemClock.sleep(25)
+                } while(published==null && SystemClock.elapsedRealtime()<limit)
+                val image=checkNotNull(published) { "The original project must release the retained exact still" }
+                assertEquals(listOf(ContentUris.parseId(image.uri)),exactRows().map(ContentUris::parseId))
+                assertArrayEquals(bytes,StillPng.readPublishedGallery(resolver,image))
+                scenario.onActivity {
+                    assertEquals(R.string.still_saved,retained.message)
+                    assertEquals(StillExportSession.Stage.IDLE,retained.session.stage)
+                    assertNull(retained.galleryCheckFor(blockerId))
+                }
+            }
+        } finally {
+            release.countDown()
+            for(item in exactRows()) resolver.delete(item,null,null)
+            store.delete(projectId).get(15,TimeUnit.SECONDS)
+            store.delete(blockerId).get(15,TimeUnit.SECONDS)
+        }
+    }
+
     @Test fun freshCheckpointRechecksTheExactVisibleRowAfterALostResult() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val resolver=context.contentResolver
@@ -260,11 +358,10 @@ class GalleryStillCommitTest {
             assertSame(identity,receipt.identity)
             assertTrue(StillPng.canConfirmGalleryVisibility(resolver,created))
             instrumentation.runOnMainSync {
-                val token=holder.session.begin(identity.name,identity.format,StillDestination.GALLERY)
+                val token=holder.beginGallery(project,identity.name,identity.format)
                 assertTrue(holder.session.captured(token))
                 assertTrue(holder.session.ready(token,bytes))
-                assertSame(bytes,holder.session.galleryBytes())
-                holder.markGalleryProject(project)
+                assertSame(bytes,checkNotNull(holder.takeGallery(project,false)).bytes)
                 holder.stageGallery(token,attempt)
                 holder.finishGallery(token,receipt,R.string.still_gallery_publish_unconfirmed)
                 assertNull(holder.galleryCheckFor("other-project"))

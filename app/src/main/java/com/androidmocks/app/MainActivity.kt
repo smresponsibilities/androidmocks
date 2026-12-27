@@ -749,11 +749,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (holder.session.destination == StillDestination.GALLERY) {
-            val bytes = holder.session.galleryBytes() ?: return
-            val token = holder.session.generation
-            val id=document?.projectId ?: run { holder.finish(token,R.string.still_error); return }
-            val name = holder.session.name
-            val format = holder.session.format
+            val ready=holder.takeGallery(document?.projectId,projectLoading) ?: return
+            val (token,id,name,format,bytes)=ready
             val context = applicationContext
             val handler = exportHandler
             val attempt=PendingGalleryWrite { handler.post { holder.gallerySealed(token) } }
@@ -830,10 +827,11 @@ class MainActivity : ComponentActivity() {
         }
         pauseMotion()
         val holder = exportHolder
+        val source=document ?: return
         holder.clearGalleryReview()
-        if(destination==StillDestination.GALLERY) holder.markGalleryProject(checkNotNull(document).projectId)
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
-        val token = holder.session.begin(name,format,destination)
+        val token = if(destination==StillDestination.GALLERY) holder.beginGallery(source.projectId,name,format)
+            else holder.session.begin(name,format,destination)
         holder.message = R.string.still_working
         holder.changed()
         val handler=exportHandler
@@ -944,7 +942,8 @@ class MainActivity : ComponentActivity() {
         startupRequest = restored?.let { ProjectOpenRequest.DebugFixture(it) } ?: ProjectOpenRequest.Restore
         openProject(startupRequest,resumeStartupReview=true)
         setContent { StudioTheme {
-            LaunchedEffect(exportHolder.revision) { launchReadyExport() }
+            // Encoding and restoring the original project can finish in either order.
+            LaunchedEffect(exportHolder.revision,projectLoading,document?.projectId) { launchReadyExport() }
             ProjectDialogs()
             motionReuse?.let { ui ->
                 MotionReuseDialog(ui,{motionReuse=null},{readSavedMotion(ui,it)},

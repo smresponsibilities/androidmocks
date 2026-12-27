@@ -44,6 +44,7 @@ SUITES = {
             "cancelledBlockedRelinkCannotClaimTheNextExactImage",
         ),
         "GalleryStillCommitTest": (
+            "recreatedStudioWaitsForOriginalProjectBeforePublishingItsEncodedStill",
             "freshCheckpointRechecksTheExactVisibleRowAfterALostResult",
             "recoversAConfirmedVisibleImageWhenTheVisibilityReplyIsLost",
             "productionGalleryWriterConfirmsItsExactVisibleImage",

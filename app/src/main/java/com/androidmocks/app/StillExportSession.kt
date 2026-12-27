@@ -21,6 +21,14 @@ internal class StillFilesRequest(val generation: Long,val format: StillFormat,va
 internal class StillExportSession {
     enum class Stage { IDLE, CAPTURING, ENCODING, READY, PICKER, PUBLISHING }
     enum class Cancel { REFUSED, DRAINING, DISCARDED }
+
+    sealed interface GalleryHandoff {
+        data object NotReady : GalleryHandoff
+        data object WaitingForProject : GalleryHandoff
+        data object DifferentProject : GalleryHandoff
+        data class Publish(val generation:Long,val projectId:String,val name:String,val format:StillFormat,
+            val bytes:ByteArray) : GalleryHandoff
+    }
     var stage = Stage.IDLE
         private set
     var generation = 0L
@@ -31,6 +39,7 @@ internal class StillExportSession {
         (stage == Stage.CAPTURING || stage == Stage.ENCODING || stage == Stage.READY)
     private var payload: ByteArray? = null
     private var share: PreparedStillShare? = null
+    private var gallerySourceProjectId:String?=null
     var filesRequest: StillFilesRequest? = null
         private set
     var name: String = ""
@@ -43,9 +52,12 @@ internal class StillExportSession {
         filename: String,
         outputFormat: StillFormat = StillFormat.PNG,
         output: StillDestination = StillDestination.DOCUMENT,
+        sourceProjectId: String? = null,
     ): Long {
         check(stage == Stage.IDLE)
         require(filename.endsWith(".${outputFormat.extension}",ignoreCase=true))
+        require(if(output==StillDestination.GALLERY) !sourceProjectId.isNullOrBlank() else sourceProjectId==null)
+        gallerySourceProjectId=sourceProjectId
         generation = Math.addExact(generation,1L)
         name = filename
         format = outputFormat
@@ -91,10 +103,18 @@ internal class StillExportSession {
         stage = Stage.PUBLISHING
         return prepared
     }
-    /** Only the UI owner may cross the Gallery publication boundary. */
-    fun galleryBytes(): ByteArray? {
-        if (stage != Stage.READY || destination != StillDestination.GALLERY) return null
-        return takeBytes()
+    /** Rotation can resume the Activity before the project read completes. Keep
+     * the encoded still private until the original project is actually open.
+     * A completed different or missing project permanently retires these bytes. */
+    fun takeGallery(openProjectId:String?,projectLoading:Boolean):GalleryHandoff {
+        if(stage!=Stage.READY || destination!=StillDestination.GALLERY) return GalleryHandoff.NotReady
+        if(projectLoading) return GalleryHandoff.WaitingForProject
+        val source=checkNotNull(gallerySourceProjectId)
+        if(source!=openProjectId) {
+            finish(generation)
+            return GalleryHandoff.DifferentProject
+        }
+        return GalleryHandoff.Publish(generation,source,name,format,takeBytes())
     }
     fun launchPicker(): StillFilesRequest? {
         if(stage != Stage.READY || destination != StillDestination.DOCUMENT) return null
@@ -124,6 +144,7 @@ internal class StillExportSession {
         name=""
         format=StillFormat.PNG
         destination = StillDestination.DOCUMENT
+        gallerySourceProjectId=null
         cancellationPending = false
         stage=Stage.IDLE
         abandoned?.discard()

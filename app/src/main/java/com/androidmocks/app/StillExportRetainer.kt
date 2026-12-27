@@ -47,7 +47,20 @@ internal class StillExportRetainer {
         }
     }
 
-    fun markGalleryProject(id:String) { galleryProject=id }
+    fun beginGallery(id:String,name:String,format:StillFormat):Long =
+        session.begin(name,format,StillDestination.GALLERY,id).also { galleryProject=id }
+
+    fun takeGallery(id:String?,projectLoading:Boolean):StillExportSession.GalleryHandoff.Publish? =
+        when(val next=session.takeGallery(id,projectLoading)) {
+            is StillExportSession.GalleryHandoff.Publish -> next
+            StillExportSession.GalleryHandoff.DifferentProject -> {
+                clearGalleryReview()
+                message=R.string.still_gallery_original_project
+                changed()
+                null
+            }
+            StillExportSession.GalleryHandoff.NotReady, StillExportSession.GalleryHandoff.WaitingForProject -> null
+        }
 
     fun restoreGalleryCheck(projectId:String,still:GalleryStillIdentity) {
         if(session.stage!=StillExportSession.Stage.IDLE || galleryWrite!=null) return

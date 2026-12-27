@@ -179,6 +179,7 @@
     <string name="still_screen_failed">The screen image could not be prepared for export.</string>
     <string name="still_wait_preview">Wait for a 3D preview before exporting.</string>
     <string name="still_gallery_unavailable">This Android version saves to Files instead of Gallery.</string>
+    <string name="still_gallery_original_project">Image not saved. Open the original project and try again.</string>
     <string name="still_unknown_preview_size">Match Preview measures the current surface when it is ready.</string>
     <string name="still_go_to_device">Go to Device</string>
     <string name="still_error">Could not export image. Try again when the preview is ready.</string>

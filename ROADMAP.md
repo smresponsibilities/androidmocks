@@ -31,6 +31,8 @@ If Gallery cannot confirm an image save after the visibility request, Studio
 can recheck that same row and the attempted byte digest, without writing or
 deleting anything. Saving another copy requires a separate confirmation.
 The check is scoped to the current project; it is not a scan of the album.
+An encoded still retained across Activity recreation waits for its original
+project to reopen. A different or missing restored project cannot publish it.
 The app privately checkpoints the last byte-verified pending image's exact
 row, project and bounded-byte digest before making it visible. Reopening
 that project within 24 hours can offer a fresh read-only check even when the

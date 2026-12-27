@@ -332,6 +332,7 @@ class GalleryStillCommitTest {
         val original=png(0xff307084.toInt())
         val next=png(0xff589c39.toInt())
         val syntheticRows=linkedSetOf<Uri>()
+        var assertionFailure:Throwable?=null
         fun stage(row:GalleryStillIdentity):GalleryStillCheckpoint.Prepared {
             syntheticRows.add(row.uri)
             return checkpoint.stage(GalleryStillCheckpoint.Entry(project,row.uri.toString(),row.name,row.format,row.proof))
@@ -356,7 +357,11 @@ class GalleryStillCommitTest {
             })
             assertEquals(StillPublication.Result.CANCELLED,result.result)
             assertNull(result.identity)
-            assertFalse(hasImageIncludingPending(resolver,checkNotNull(retired)))
+            val removed=checkNotNull(retired)
+            assertFalse(hasImageIncludingPending(resolver,removed))
+            // A rolled-back row no longer carries an item grant. Do not
+            // issue a second delete against a URI just proved absent.
+            assertTrue(syntheticRows.remove(removed))
             val previous=recovered()
             assertEquals(first.uri,previous.uri)
             assertArrayEquals(original,StillPng.readPublishedGallery(resolver,previous))
@@ -366,9 +371,26 @@ class GalleryStillCommitTest {
             assertEquals(retry.uri,recovered().uri)
             assertArrayEquals(next,StillPng.readPublishedGallery(resolver,recovered()))
             assertArrayEquals(original,StillPng.readPublishedGallery(resolver,first))
+        } catch (failure:Throwable) {
+            assertionFailure=failure
+            throw failure
         } finally {
-            syntheticRows.forEach { resolver.delete(it,null,null) }
-            folder.deleteRecursively()
+            var cleanupFailure:Throwable?=null
+            fun clean(action:()->Unit) {
+                runCatching(action).exceptionOrNull()?.let { failure ->
+                    cleanupFailure?.addSuppressed(failure) ?: run { cleanupFailure=failure }
+                }
+            }
+            for(row in syntheticRows) clean {
+                if(hasImageIncludingPending(resolver,row)) {
+                    assertEquals("Only this synthetic image must be deleted",1,resolver.delete(row,null,null))
+                    assertFalse(hasImageIncludingPending(resolver,row))
+                }
+            }
+            clean { assertTrue("Private Gallery fixture must be deleted",folder.deleteRecursively()) }
+            cleanupFailure?.let { failure ->
+                assertionFailure?.addSuppressed(failure) ?: throw failure
+            }
         }
     }
 

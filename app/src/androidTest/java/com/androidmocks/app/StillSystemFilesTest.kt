@@ -1,6 +1,6 @@
 package com.androidmocks.app
 
-import android.accessibilityservice.AccessibilityService
+import android.app.Activity
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
@@ -12,8 +12,13 @@ import android.os.Process
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,6 +35,9 @@ import java.util.concurrent.TimeUnit
 /** Tests the OS picker, activity result and scoped grant, not Studio's Compose save button. */
 @RunWith(AndroidJUnit4::class)
 class StillSystemFilesTest {
+    private data class PickResult(val status:Int,val uri:Uri?)
+    private data class CancelSurface(val pickerWindow:Int,val inputWindows:Set<Int>)
+
     @Test fun systemFilesCancelAndScopedCreateNeverOverwriteTheReturnedDocument() {
         check(Build.VERSION.SDK_INT==26 || Build.VERSION.SDK_INT==36) {
             "Native DocumentsUI gate uses an isolated API 26 or 36 guest"
@@ -46,8 +54,8 @@ class StillSystemFilesTest {
         val destination=DocumentsContract.buildDocumentUri("com.android.externalstorage.documents","primary:Download")
         val original=filesFixturePng(Color.CYAN)
         fun foreground()=automation.rootInActiveWindow?.packageName?.toString()
-        fun saveButton(expected:String):AccessibilityNodeInfo? {
-            val root=automation.rootInActiveWindow ?: return null
+        fun saveButton(expected:String,root:AccessibilityNodeInfo?=automation.rootInActiveWindow):AccessibilityNodeInfo? {
+            if(root==null) return null
             val owner=root.packageName?.toString()
             if(owner !in allowed) return null
             val pending=ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
@@ -75,13 +83,74 @@ class StillSystemFilesTest {
             } while(SystemClock.elapsedRealtime()<until)
             error("No unique current DocumentsUI filename and Save control; foreground=${foreground()}")
         }
-        fun openPicker(scenario:ActivityScenario<MainActivity>,name:String):Pair<ActivityResultLauncher<String>,CompletableFuture<Uri?>> {
-            val receipt=CompletableFuture<Uri?>()
+        fun cancelSurface(name:String):CancelSurface? {
+            val active=automation.rootInActiveWindow ?: return null
+            val windows=automation.windows
+            val ime=windows.filter { it.type==AccessibilityWindowInfo.TYPE_INPUT_METHOD }.map { it.id }.toSet()
+            val picker=if(active.packageName?.toString() in allowed) active else {
+                if(active.windowId !in ime) return null
+                windows.singleOrNull { it.type==AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root ?: return null
+            }
+            if(windows.any { it.type==AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused && it.id!=picker.windowId })
+                return null
+            if(saveButton(name,picker)==null) return null
+            return CancelSurface(picker.windowId,ime)
+        }
+
+        fun pressNativeBack() {
+            val downAt=SystemClock.uptimeMillis()
+            fun event(action:Int)=KeyEvent(downAt,SystemClock.uptimeMillis(),action,KeyEvent.KEYCODE_BACK,
+                0,0,KeyCharacterMap.VIRTUAL_KEYBOARD,0,0,InputDevice.SOURCE_KEYBOARD)
+            // UiAutomation supplies cross-application test input. Do not
+            // request a production injection permission from our activity.
+            assertTrue("The guest refused native Back down",automation.injectInputEvent(event(KeyEvent.ACTION_DOWN),true))
+            assertTrue("The guest refused native Back up",automation.injectInputEvent(event(KeyEvent.ACTION_UP),true))
+        }
+
+        fun cancelFromPicker(name:String,receipt:CompletableFuture<PickResult>):PickResult {
+            awaitSave(name)
+            var observed:CancelSurface?=null
+            var stableSince=0L
+            var lastBack=0L
+            var keyboardBacks=0
+            var pickerBacks=0
+            val deadline=SystemClock.elapsedRealtime()+12_000L
+            while(!receipt.isDone && SystemClock.elapsedRealtime()<deadline) {
+                val current=cancelSurface(name)
+                val now=SystemClock.elapsedRealtime()
+                if(current!=observed) {
+                    observed=current
+                    stableSince=now
+                }
+                if(current!=null && now-stableSince>=750L && now-lastBack>=950L) {
+                    val imeActive=current.inputWindows.isNotEmpty()
+                    val budget=if(imeActive) keyboardBacks<3 else pickerBacks<3
+                    // Use a synchronous genuine Back on the newly verified
+                    // OS picker (or its own IME), never on the returned app.
+                    if(budget && !receipt.isDone && cancelSurface(name)==current) {
+                        pressNativeBack()
+                        if(imeActive) keyboardBacks++ else pickerBacks++
+                        lastBack=SystemClock.elapsedRealtime()
+                    }
+                }
+                SystemClock.sleep(80L)
+            }
+            return try { receipt.get(8,TimeUnit.SECONDS) }
+            catch(error:java.util.concurrent.TimeoutException) {
+                throw AssertionError("No real DocumentsUI cancel result; pickerBacks=$pickerBacks IMEBacks=$keyboardBacks foreground=${foreground()}",error)
+            }
+        }
+
+        fun openPicker(scenario:ActivityScenario<MainActivity>,name:String):Pair<ActivityResultLauncher<String>,CompletableFuture<PickResult>> {
+            val receipt=CompletableFuture<PickResult>()
             lateinit var picker:ActivityResultLauncher<String>
             scenario.onActivity { activity ->
-                val contract=object:ActivityResultContracts.CreateDocument("image/png") {
+                val create=ActivityResultContracts.CreateDocument("image/png")
+                val contract=object:ActivityResultContract<String,PickResult>() {
                     override fun createIntent(context:Context,input:String):Intent =
-                        super.createIntent(context,input).putExtra(DocumentsContract.EXTRA_INITIAL_URI,destination)
+                        create.createIntent(context,input).putExtra(DocumentsContract.EXTRA_INITIAL_URI,destination)
+                    override fun parseResult(resultCode:Int,intent:Intent?):PickResult =
+                        PickResult(resultCode,intent?.data)
                 }
                 picker=activity.activityResultRegistry.register("files-test-${UUID.randomUUID()}",contract) {
                     receipt.complete(it)
@@ -97,21 +166,15 @@ class StillSystemFilesTest {
         try {
             ActivityScenario.launch<MainActivity>(launch).use { scenario ->
                 val (retired,cancelled)=openPicker(scenario,cancelName)
-                awaitSave(cancelName)
-                val cancelDeadline=SystemClock.elapsedRealtime()+10_000L
-                var backs=0
-                while(!cancelled.isDone && backs<3 && SystemClock.elapsedRealtime()<cancelDeadline) {
-                    if(foreground() in allowed) {
-                        assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-                        backs++
-                        SystemClock.sleep(500L)
-                    } else SystemClock.sleep(100L)
-                }
-                assertNull("Android did not cancel its DocumentsUI result",cancelled.get(10,TimeUnit.SECONDS))
+                val cancelledResult=cancelFromPicker(cancelName,cancelled)
+                assertEquals("Android must return RESULT_CANCELED",Activity.RESULT_CANCELED,cancelledResult.status)
+                assertNull("A cancelled document must not return any URI",cancelledResult.uri)
                 scenario.onActivity { retired.unregister() }
                 val (active,confirmed)=openPicker(scenario,proofName)
                 assertTrue(awaitSave(proofName).performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                val item=checkNotNull(confirmed.get(15,TimeUnit.SECONDS))
+                val saved=confirmed.get(15,TimeUnit.SECONDS)
+                assertEquals(Activity.RESULT_OK,saved.status)
+                val item=checkNotNull(saved.uri)
                 scenario.onActivity { active.unregister() }
                 assertTrue(DocumentsContract.isDocumentUri(context,item))
                 val flags=Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION

@@ -551,6 +551,47 @@ class StudioIntegrationTest {
                 assertEquals(hero,requireNotNull(it.studioViewport).displayedStudioRig)
                 assertEquals(1,requireNotNull(it.studioViewport).engineOpenCount)
             }
+            count=frame(scenario,count)
+            val side=com.androidmocks.model.StudioComposition.SIDE.rig(StudioDevice.PHONE)
+            lateinit var beforeDelete:ProjectDocument
+            lateinit var afterDelete:ProjectDocument
+            scenario.onActivity {
+                repeat(it.activeDocument?.scene?.motion?.keyframes?.size ?: 0) { _ -> it.removeMotionPose() }
+                it.selectComposition(com.androidmocks.model.StudioComposition.SIDE)
+                it.addMotionPose()
+                it.selectComposition(com.androidmocks.model.StudioComposition.HERO)
+                it.addMotionPose()
+                beforeDelete=checkNotNull(it.activeDocument)
+                assertEquals(1,beforeDelete.motionIndex)
+                it.scrubMotion(0L)
+                it.removeMotionPose()
+                assertEquals("Delete while reviewing must not change the timeline",beforeDelete,it.activeDocument)
+                assertEquals(side,checkNotNull(it.studioViewport).displayedStudioRig)
+                it.exitMotionPreview()
+                assertEquals(hero,checkNotNull(it.studioViewport).displayedStudioRig)
+                it.removeMotionPose()
+                afterDelete=checkNotNull(it.activeDocument)
+                assertEquals(0,afterDelete.motionIndex)
+                assertEquals(side,afterDelete.scene.motion?.keyframes?.single()?.rig)
+                assertEquals(side,checkNotNull(it.studioViewport).displayedStudioRig)
+                it.replaceMotionPose()
+                assertEquals("Replacing with what is visible cannot overwrite a survivor with the deleted view",
+                    afterDelete,it.activeDocument)
+            }
+            count=frame(scenario,count)
+            scenario.onActivity {
+                it.undo()
+                assertEquals(beforeDelete.scene,it.activeDocument?.scene)
+                assertEquals(1,it.activeDocument?.motionIndex)
+                assertEquals(hero,checkNotNull(it.studioViewport).displayedStudioRig)
+            }
+            count=frame(scenario,count)
+            scenario.onActivity {
+                it.redo()
+                assertEquals(afterDelete.scene,it.activeDocument?.scene)
+                assertEquals(0,it.activeDocument?.motionIndex)
+                assertEquals(side,checkNotNull(it.studioViewport).displayedStudioRig)
+            }
             frame(scenario,count)
         }
     }

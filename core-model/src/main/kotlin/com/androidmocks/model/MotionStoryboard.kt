@@ -9,6 +9,29 @@ object MotionStoryboard {
             .copy(motion=timeline)
     }
 
+    data class Removal(val scene:Scene,val selectedIndex:Int)
+
+    /** Delete and rebind the visible editable camera as one undoable edit.
+     * Preserve the next slot, or step back when the terminal pose was deleted.
+     * The only remaining pose may be removed without changing the still view. */
+    fun removePose(scene:Scene,index:Int):Removal? {
+        val timeline=scene.motion ?: return null
+        if(index !in timeline.keyframes.indices) return null
+        val remaining=timeline.remove(index) ?: return Removal(scene.copy(motion=null),0)
+        val selected=index.coerceAtMost(remaining.keyframes.lastIndex)
+        return Removal(scene.withStudioRig(remaining.keyframes[selected].rig).copy(motion=remaining),selected)
+    }
+
+    /** A scene snapshot restores its own camera after Undo/Redo. Prefer its
+     * matching pose to a numeric slot that may now refer to a different view. */
+    fun restoredPoseIndex(scene:Scene,preferred:Int):Int {
+        val poses=scene.motion?.keyframes ?: return 0
+        val fallback=preferred.coerceIn(poses.indices)
+        val rig=scene.studioRig ?: return fallback
+        return poses.indices.filter { poses[it].rig==rig }
+            .minByOrNull { kotlin.math.abs(it-fallback) } ?: fallback
+    }
+
     /** A command that is unavailable, out of bounds or makes no change produces no history entry. */
     fun edit(timeline: MotionTimeline,index: Int,command: Command): Edit? {
         val keys = timeline.keyframes

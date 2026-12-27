@@ -109,6 +109,45 @@ class MotionStoryboardTest {
         }
     }
 
+    @Test fun deletingAnySlotBindsItsSurvivingNeighborToTheActualEditableView() {
+        val original=Scene(motion=authored,lighting=StudioLighting.EDGE,customBackgroundRgb=0x53391E,
+            poses=PoseShelf.Empty.save("Keep this named pose",b))
+        for (index in authored.keyframes.indices) {
+            val scene=original.withStudioRig(authored.keyframes[index].rig)
+            val removed=checkNotNull(MotionStoryboard.removePose(scene,index))
+            val kept=authored.keyframes.filterIndexed { position,_ -> position!=index }
+            val selected=minOf(index,kept.lastIndex)
+            assertEquals(selected,removed.selectedIndex)
+            assertEquals(kept,removed.scene.motion?.keyframes)
+            assertEquals(kept[selected].rig,removed.scene.studioRig)
+            assertEquals(scene.withStudioRig(kept[selected].rig).copy(motion=MotionTimeline(kept)),removed.scene)
+        }
+    }
+
+    @Test fun undoAndRedoRestoreTheSameVisibleAndSelectedTerminalPose() {
+        val original=Scene(motion=authored).withStudioRig(c)
+        val deleted=checkNotNull(MotionStoryboard.removePose(original,2))
+        assertEquals(1,deleted.selectedIndex)
+        val editor=EditorState.create(original).reduce(EditorAction.Edit(deleted.scene))
+        val undo=editor.reduce(EditorAction.Undo)
+        assertEquals(original,undo.scene)
+        assertEquals(2,MotionStoryboard.restoredPoseIndex(undo.scene,deleted.selectedIndex))
+        val redo=undo.reduce(EditorAction.Redo)
+        assertEquals(deleted.scene,redo.scene)
+        assertEquals(1,MotionStoryboard.restoredPoseIndex(redo.scene,2))
+    }
+
+    @Test fun removingTheOnlyPoseCannotAlterTheStandaloneCameraAndAmbiguityPrefersTheCurrentSlot() {
+        val single=Scene(motion=MotionTimeline(listOf(first))).withStudioRig(c)
+        assertEquals(MotionStoryboard.Removal(single.copy(motion=null),0),MotionStoryboard.removePose(single,0))
+        assertNull(MotionStoryboard.removePose(single,-1))
+        assertNull(MotionStoryboard.removePose(single,1))
+        assertNull(MotionStoryboard.removePose(single.copy(motion=null),0))
+        val duplicate=Scene(motion=MotionTimeline(listOf(first,second,first))).withStudioRig(a)
+        assertEquals(2,MotionStoryboard.restoredPoseIndex(duplicate,2))
+        assertEquals(1,MotionStoryboard.restoredPoseIndex(duplicate.withStudioRig(c),1))
+    }
+
     private fun sameRig(expected: CameraRig, actual: CameraRig) {
         assertEquals(expected.target.x,actual.target.x,1e-12)
         assertEquals(expected.target.y,actual.target.y,1e-12)

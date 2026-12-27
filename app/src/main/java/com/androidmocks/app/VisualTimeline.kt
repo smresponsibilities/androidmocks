@@ -159,10 +159,15 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         }
     }
     if (selected!=null && timeline!=null) {
-        PoseStoryboard(timeline,index,enabled && organizeReady && !playing && time==null,organize)
+        val editingPose=enabled && organizeReady && !playing && time==null
+        PoseStoryboard(timeline,index,editingPose,organize)
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            TextButton(onClick=replace,enabled=enabled && time==null) { Text(stringResource(R.string.motion_replace)) }
-            TextButton(onClick=remove,enabled=enabled) { Text(stringResource(R.string.motion_delete)) }
+            TextButton(onClick=replace,enabled=editingPose,modifier=Modifier.heightIn(min=48.dp)) {
+                Text(stringResource(R.string.motion_replace))
+            }
+            TextButton(onClick=remove,enabled=editingPose,modifier=Modifier.heightIn(min=48.dp)) {
+                Text(stringResource(R.string.motion_delete))
+            }
         }
         Text(stringResource(R.string.motion_hold),style=MaterialTheme.typography.labelMedium)
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {

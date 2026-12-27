@@ -124,7 +124,9 @@ internal data class GalleryExportReviewAction(val label:Int,val confirmAnother:B
                     Text(stringResource(if(uncertainGallery) R.string.still_gallery_another_action else R.string.still_gallery))
                 }
                 OutlinedButton(onClick={save(StillDestination.DOCUMENT)},enabled=block==null,
-                    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_save_to_files)) }
+                    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).studioActionId(StudioActionId.SAVE_FILES)) {
+                    Text(stringResource(R.string.still_save_to_files))
+                }
                 OutlinedButton(onClick={save(StillDestination.SHARE)},enabled=block==null,
                     modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(stringResource(R.string.still_share)) }
             }

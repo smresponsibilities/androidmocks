@@ -48,6 +48,7 @@ SUITES = {
         ),
         "GalleryStillCommitTest": (
             "recreatedStudioWaitsForOriginalProjectBeforePublishingItsEncodedStill",
+            "cancelledStudioFilesAttemptKeepsGalleryReviewWithoutRegrantingShare",
             "freshCheckpointRechecksTheExactVisibleRowAfterALostResult",
             "recoversAConfirmedVisibleImageWhenTheVisibilityReplyIsLost",
             "productionGalleryWriterConfirmsItsExactVisibleImage",

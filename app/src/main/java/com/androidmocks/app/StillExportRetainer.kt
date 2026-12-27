@@ -59,10 +59,29 @@ internal class StillExportRetainer {
         return token
     }
 
+    fun beginAlternate(id:String,name:String,format:StillFormat,destination:StillDestination):Long {
+        require(destination!=StillDestination.GALLERY)
+        val previous=galleryCheckFor(id)
+        val requiresConfirmation=confirmAnotherGallerySave
+        val token=session.begin(name,format,destination)
+        clearGalleryReview()
+        // Files and direct Share cannot replace a Gallery publication. Keep
+        // only its same-project identity, hidden until this request finishes.
+        if(previous!=null) {
+            galleryProject=id
+            requireGalleryRecheck(previous,requiresConfirmation)
+        }
+        return token
+    }
+
+    private fun requireGalleryRecheck(identity:GalleryStillIdentity,requiresConfirmation:Boolean) {
+        galleryWrite=GalleryStillWrite(StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED,identity)
+        previousUnconfirmed=requiresConfirmation
+    }
+
     private fun finishAbortRecovery(token:Long,cancelledBeforeVisibility:Boolean) {
         val previous=abortRecovery.finish(galleryProject,token,cancelledBeforeVisibility) ?: return
-        galleryWrite=GalleryStillWrite(StillPublication.Result.GALLERY_PUBLISH_UNCONFIRMED,previous.identity)
-        previousUnconfirmed=previous.previousUnconfirmed
+        requireGalleryRecheck(previous.identity,previous.previousUnconfirmed)
     }
 
     fun takeGallery(id:String?,projectLoading:Boolean):StillExportSession.GalleryHandoff.Publish? =

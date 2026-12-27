@@ -1,5 +1,7 @@
 package com.androidmocks.app
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
@@ -26,6 +28,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** One disposable app-owned MediaStore row; no reads of the owner's photo library. */
 @RunWith(AndroidJUnit4::class)
@@ -130,6 +133,96 @@ class GalleryStillCommitTest {
             checkpoint.forProject(projectId)?.let(checkpoint::forgetIfCurrent)
             store.delete(projectId).get(15,TimeUnit.SECONDS)
             store.delete(blockerId).get(15,TimeUnit.SECONDS)
+        }
+    }
+
+    @Test fun cancelledStudioFilesAttemptKeepsGalleryReviewWithoutRegrantingShare() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val resolver=context.contentResolver
+        val store=ProjectStore.get(context)
+        val id="test-alternate-"+UUID.randomUUID()
+        val name="AndroidMocks-alternate-"+UUID.randomUUID()+".png"
+        val folder=kotlin.io.path.createTempDirectory(context.cacheDir.toPath(),"alternate-still").toFile()
+        val expected=png(0xff203a60.toInt())
+        var cleanupRow:Uri?=null
+        var failure:Throwable?=null
+        try {
+            val written=StillPng.writeGallery(context,name,expected)
+            cleanupRow=written.identity?.uri
+            val saved=checkNotNull(written.image)
+            val field=MainActivity::class.java.getDeclaredField("exportHolder").apply { isAccessible=true }
+            fun holder(activity:MainActivity)=field.get(activity) as StillExportRetainer
+            val launch=Intent(context,MainActivity::class.java).putExtra("studio_test_project",id)
+            ActivityScenario.launch<MainActivity>(launch).use { scenario ->
+                val touch=VerifiedStudioTouch(instrumentation.uiAutomation,context)
+                touch.tap(R.string.studio_export,StudioActionId.EXPORT)
+                scenario.onActivity {
+                    assertEquals(id,it.activeDocument?.projectId)
+                    holder(it).restoreGalleryCheck(id,saved)
+                }
+                val check=touch.tapInWindow(R.string.still_gallery_check,StudioActionId.REVIEW_GALLERY)
+                touch.awaitVisibleLabel(StudioActionId.REVIEW_IMAGE,context.getString(R.string.still_gallery_review_preview),check.windowId)
+                touch.assertActionable(R.string.still_gallery_share,StudioActionId.SHARE_REVIEW)
+                touch.tapInWindow(R.string.still_gallery_review_close,StudioActionId.CLOSE_REVIEW,check.windowId)
+
+                val androidRequest=AtomicReference<Intent>()
+                val requestArrived=CountDownLatch(1)
+                val unexpectedChooser=AtomicBoolean(false)
+                // The user's actual Studio control launches Android's CreateDocument
+                // contract. Inject the cancelled OS result; don't grant any URI,
+                // write any document, choose a recipient or touch their files.
+                val monitor=object:Instrumentation.ActivityMonitor() {
+                    override fun onStartActivity(intent:Intent):Instrumentation.ActivityResult? {
+                        if(intent.action==Intent.ACTION_CHOOSER) {
+                            unexpectedChooser.set(true)
+                            return Instrumentation.ActivityResult(Activity.RESULT_CANCELED,null)
+                        }
+                        if(intent.action!=Intent.ACTION_CREATE_DOCUMENT) return null
+                        androidRequest.set(Intent(intent))
+                        requestArrived.countDown()
+                        return Instrumentation.ActivityResult(Activity.RESULT_CANCELED,null)
+                    }
+                }
+                instrumentation.addMonitor(monitor)
+                try {
+                    touch.tap(R.string.studio_export,StudioActionId.EXPORT)
+                    val files=touch.tapInWindow(R.string.still_save_to_files,StudioActionId.SAVE_FILES)
+                    assertTrue("Studio must launch the real CreateDocument contract",requestArrived.await(15,TimeUnit.SECONDS))
+                    val request=checkNotNull(androidRequest.get())
+                    assertEquals("image/png",request.type)
+                    assertTrue(checkNotNull(request.getStringExtra(Intent.EXTRA_TITLE)).endsWith(".png"))
+                    assertNull(request.data)
+                    assertEquals(1,monitor.hits)
+                    touch.awaitVisibleLabel(StudioActionId.EXPORT_STATUS,context.getString(R.string.still_files_cancelled),files.windowId)
+                    scenario.onActivity {
+                        assertSame(saved,holder(it).galleryCheckFor(id))
+                        assertNull("The earlier chooser authority is not reusable",holder(it).galleryShareFor(id))
+                        assertNull("No Gallery read until explicit review",holder(it).galleryReview.state)
+                    }
+                    val recheck=touch.tapInWindow(R.string.still_gallery_check_previous,StudioActionId.REVIEW_GALLERY,files.windowId)
+                    touch.awaitVisibleLabel(StudioActionId.REVIEW_DIMENSIONS,context.getString(R.string.still_gallery_review_size,2,2),recheck.windowId)
+                    touch.assertActionable(R.string.still_gallery_share,StudioActionId.SHARE_REVIEW)
+                    scenario.onActivity {
+                        assertSame(saved,holder(it).galleryShareFor(id))
+                        assertEquals(id,it.activeDocument?.projectId)
+                    }
+                    assertFalse("Checking the exact prior image does not start sharing",unexpectedChooser.get())
+                    assertArrayEquals(expected,StillPng.readPublishedGallery(resolver,saved))
+                } finally { instrumentation.removeMonitor(monitor) }
+            }
+        } catch(error:Throwable) {
+            failure=error
+            throw error
+        } finally {
+            try { store.delete(id).get(15,TimeUnit.SECONDS) }
+            catch(cleanup:Throwable) {
+                if(failure==null) {
+                    failure=cleanup
+                    throw cleanup
+                }
+                failure.addSuppressed(cleanup)
+            } finally { cleanupGalleryFixture(resolver,listOfNotNull(cleanupRow),folder,failure) }
         }
     }
 

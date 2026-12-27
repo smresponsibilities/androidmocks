@@ -720,7 +720,7 @@ class MainActivity : ComponentActivity() {
         val holder=exportHolder
         if (isDestroyed || !holder.session.ownsDocument(request)) { retiredDocumentReturned(uri); return }
         if (uri==null || uri.scheme!="content") {
-            holder.finish(request.generation,if(uri==null) 0 else R.string.still_error)
+            holder.finish(request.generation,if(uri==null) R.string.still_files_cancelled else R.string.still_error)
             return
         }
         val bytes=holder.session.documentBytes(request) ?: return
@@ -824,10 +824,7 @@ class MainActivity : ComponentActivity() {
         val source=document ?: return
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
         val token = if(destination==StillDestination.GALLERY) holder.beginGallery(source.projectId,name,format)
-            else {
-                holder.clearGalleryReview()
-                holder.session.begin(name,format,destination)
-            }
+            else holder.beginAlternate(source.projectId,name,format,destination)
         holder.message = R.string.still_working
         holder.changed()
         val handler=exportHandler

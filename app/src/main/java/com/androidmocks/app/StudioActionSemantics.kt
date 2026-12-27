@@ -19,6 +19,7 @@ internal object StudioActionId {
     const val PLAYBACK="studio_action_playback"
     const val EXPORT="studio_action_export"
     const val SAVE_GALLERY="studio_action_save_gallery"
+    const val SAVE_FILES="studio_action_save_files"
     const val CANCEL_EXPORT="studio_action_cancel_export"
     const val REVIEW_GALLERY="studio_action_review_gallery"
     const val SHARE_REVIEW="studio_action_share_gallery_review"

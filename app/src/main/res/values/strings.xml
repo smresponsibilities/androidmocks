@@ -141,6 +141,7 @@
     <string name="still_jpeg_background_note">JPEG uses the selected scene background. Choose PNG for transparency.</string>
     <string name="still_gallery">Save to Gallery</string>
     <string name="still_save_to_files">Save to Files</string>
+    <string name="still_files_cancelled">Save to Files cancelled.</string>
     <string name="still_export_title">Export image</string>
     <string name="still_summary">%1$s · %2$d × %3$d · %4$s</string>
     <string name="still_settings_show">Image settings</string>

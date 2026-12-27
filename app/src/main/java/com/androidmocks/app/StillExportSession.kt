@@ -82,6 +82,9 @@ internal class StillExportSession {
         cancellationPending = true
         return Cancel.DRAINING
     }
+    fun revokeDirectShare(): Cancel =
+        if (destination == StillDestination.SHARE) cancelPreparation() else Cancel.REFUSED
+
     fun captured(token: Long): Boolean {
         if (token != generation || stage != Stage.CAPTURING || cancellationPending) return false
         stage = Stage.ENCODING
@@ -102,8 +105,8 @@ internal class StillExportSession {
         stage = Stage.READY
         return true
     }
-    fun takeShare(openProjectId:String?,projectLoading:Boolean): PreparedStillShare? {
-        if (stage != Stage.READY || destination != StillDestination.SHARE ||
+    fun takeShare(openProjectId:String?,projectLoading:Boolean,canPresentChooser:Boolean): PreparedStillShare? {
+        if (!canPresentChooser || stage != Stage.READY || destination != StillDestination.SHARE ||
             sourceAccess(openProjectId,projectLoading)!=SourceAccess.MATCHED) return null
         val prepared = requireNotNull(share)
         share = null

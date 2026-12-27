@@ -21,6 +21,7 @@ internal class StillExportRetainer {
     private var previousUnconfirmed by mutableStateOf<Boolean?>(null)
     private data class ReturnedDocument(val request:StillFilesRequest,val uri:Uri)
     private var returnedDocument:ReturnedDocument?=null
+    private var cancellationMessage=R.string.still_cancelled
 
     // A registered Activity Result can arrive before the retained Studio's
     // project reload finishes. Keep only this scoped URI in live memory.
@@ -191,7 +192,8 @@ internal class StillExportRetainer {
         if(session.finish(token)) {
             returnedDocument=null
             finishAbortRecovery(token,cancelled)
-            this.message=if(cancelled) R.string.still_cancelled else message
+            this.message=if(cancelled) cancellationMessage else message
+            cancellationMessage=R.string.still_cancelled
             changed()
         }
     }
@@ -207,14 +209,22 @@ internal class StillExportRetainer {
             changed()
         }
     }
-    fun cancelPreparation() {
-        val token=session.generation
-        message = when (session.cancelPreparation()) {
+    fun cancelPreparation() =
+        applyPreparationCancellation(session.cancelPreparation(),R.string.still_cancelled)
+
+    fun revokeDirectShareFocus() =
+        applyPreparationCancellation(session.revokeDirectShare(),R.string.still_share_focus_required)
+
+    private fun applyPreparationCancellation(cancel:StillExportSession.Cancel,resultMessage:Int) {
+        message = when (cancel) {
             StillExportSession.Cancel.REFUSED -> return
-            StillExportSession.Cancel.DRAINING -> R.string.still_cancelling
+            StillExportSession.Cancel.DRAINING -> {
+                cancellationMessage=resultMessage
+                R.string.still_cancelling
+            }
             StillExportSession.Cancel.DISCARDED -> {
-                finishAbortRecovery(token,true)
-                R.string.still_cancelled
+                finishAbortRecovery(session.generation,true)
+                resultMessage
             }
         }
         changed()
@@ -223,7 +233,8 @@ internal class StillExportRetainer {
         val cancelled = session.cancellationPending
         if (session.cancelCapture()) {
             finishAbortRecovery(session.generation,cancelled)
-            message=if(cancelled) R.string.still_cancelled else R.string.still_error
+            message=if(cancelled) cancellationMessage else R.string.still_error
+            cancellationMessage=R.string.still_cancelled
             changed()
         }
     }

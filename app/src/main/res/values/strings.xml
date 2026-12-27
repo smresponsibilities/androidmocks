@@ -352,6 +352,7 @@
     <string name="studio_look_transparent_note">Transparent PNGs omit the backdrop. Select Background in Export to include it.</string>
     <string name="still_share">Share image</string>
     <string name="still_share_open">Choose an app to share this image.</string>
+    <string name="still_share_focus_required">Bring this Studio window to the foreground, then tap Share image again.</string>
     <string name="still_share_error">Could not prepare a sharing copy. Use Save instead.</string>
     <string name="still_cancel_preparation">Cancel export</string>
     <string name="still_cancelling">Cancelling preparation. No image will be published.</string>

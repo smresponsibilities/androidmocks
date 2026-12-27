@@ -603,9 +603,13 @@ class MainActivity : ComponentActivity() {
     private var exportHolder = StillExportRetainer()
     // Identity of this Activity only, never a retained Context or chooser authorization.
     private val galleryShareOwner=Any()
-    private var galleryShareTopResumed=false
+    private var topResumed=false
     private val exportHandler = Handler(Looper.getMainLooper())
     private var resumed = false
+    // A Studio bottom sheet has its own Window, so window focus alone would
+    // reject a legitimate tap in that sheet. Use Android's Activity authority.
+    private val canPresentStillChooser:Boolean get() =
+        resumed && (Build.VERSION.SDK_INT<Build.VERSION_CODES.Q || topResumed)
     private val exportBusy: Boolean get() { exportHolder.revision; return exportHolder.session.stage != StillExportSession.Stage.IDLE }
     private val exportMessage: Int get() = exportHolder.message
     private val documentPickerHandler=Handler(Looper.getMainLooper())
@@ -750,7 +754,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (holder.session.destination == StillDestination.SHARE) {
-            val share = holder.session.takeShare(projectId,projectLoading) ?: return
+            val share = holder.session.takeShare(projectId,projectLoading,canPresentStillChooser) ?: return
             val token = holder.session.generation
             try {
                 startActivity(StillShares.chooser(applicationContext, share))
@@ -800,7 +804,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestGalleryShare() {
-        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q || !resumed || !galleryShareTopResumed || isFinishing || isDestroyed ||
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q || !resumed || !topResumed || isFinishing || isDestroyed ||
             projectLoading || exportBusy) return
         val exact=exportHolder.galleryShareFor(document?.projectId) ?: return
         val app=applicationContext as StudioApplication
@@ -810,7 +814,7 @@ class MainActivity : ComponentActivity() {
     private fun dispatchGalleryShare() {
         val review=exportHolder.galleryReview
         val exact=exportHolder.galleryShareFor(document?.projectId)
-        if(!resumed || !galleryShareTopResumed || isFinishing || isDestroyed || projectLoading || exportBusy || exact==null) {
+        if(!resumed || !topResumed || isFinishing || isDestroyed || projectLoading || exportBusy || exact==null) {
             review.revokeShare(galleryShareOwner)
             return
         }
@@ -839,6 +843,10 @@ class MainActivity : ComponentActivity() {
         }
         pauseMotion()
         val holder = exportHolder
+        if(destination==StillDestination.SHARE && !canPresentStillChooser) {
+            holder.message=R.string.still_share_focus_required
+            return
+        }
         val source=document ?: return
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
         val token = if(destination==StillDestination.GALLERY) holder.beginGallery(source.projectId,name,format)
@@ -1380,14 +1388,23 @@ class MainActivity : ComponentActivity() {
         // pane's pending motion publication, even if focus callbacks lag.
         motionExportAuthority.onTopResumed(isTopResumedActivity)
         super.onTopResumedActivityChanged(isTopResumedActivity)
-        galleryShareTopResumed=isTopResumedActivity
-        if(!isTopResumedActivity) exportHolder.galleryReview.revokeShare(galleryShareOwner)
+        val lostTopResumed=topResumed && !isTopResumedActivity
+        topResumed=isTopResumedActivity
+        if(!isTopResumedActivity) {
+            exportHolder.galleryReview.revokeShare(galleryShareOwner)
+            // No chooser should spring from the old tap when this visible pane
+            // regains focus. Normal single-window configuration retention is
+            // not revocation: it must still reopen the exact source project.
+            if(lostTopResumed && resumed && isInMultiWindowMode) exportHolder.revokeDirectShareFocus()
+        } else if(exportHolder.session.destination==StillDestination.SHARE) {
+            launchReadyExport()
+        }
     }
 
     override fun onPause() {
         motionExportAuthority.leaveForeground()
         resumed=false
-        galleryShareTopResumed=false
+        topResumed=false
         exportHolder.galleryReview.revokeShare(galleryShareOwner)
         pauseMotion()
         super.onPause()

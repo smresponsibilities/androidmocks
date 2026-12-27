@@ -2,11 +2,16 @@ package com.androidmocks.app
 
 import android.app.Activity
 import android.app.Application
+import android.app.Dialog
 import android.app.Instrumentation
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.widget.TextView
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +24,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -206,6 +212,112 @@ class StillFilesRegistryTest {
                 copy?.discard()
                 for(id in listOf(origin,other,blockerId)) store.delete(id).get(15,TimeUnit.SECONDS)
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun directShareWaitsForTopResumedAndRevokedCopyCannotLaunch() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val app=context.applicationContext as StudioApplication
+        val id="test-share-focus-"+UUID.randomUUID()
+        val holderField=MainActivity::class.java.getDeclaredField("exportHolder").apply { isAccessible=true }
+        val launch=MainActivity::class.java.getDeclaredMethod("launchReadyExport").apply { isAccessible=true }
+        val calls=CopyOnWriteArrayList<Intent>()
+        val monitor=object:Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent:Intent):Instrumentation.ActivityResult? {
+                if(intent.action!=Intent.ACTION_CHOOSER) return null
+                calls.add(intent)
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED,null)
+            }
+        }
+        fun png(color:Int):ByteArray {
+            val bitmap=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888)
+            return try {
+                bitmap.eraseColor(color)
+                ByteArrayOutputStream().use {
+                    assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
+                    it.toByteArray()
+                }
+            } finally { bitmap.recycle() }
+        }
+        val old=app.stillShares.prepare(StillFormat.PNG,png(Color.RED))
+        val expected=png(Color.BLUE)
+        val fresh=app.stillShares.prepare(StillFormat.PNG,expected)
+        instrumentation.addMonitor(monitor)
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context,MainActivity::class.java)
+                .putExtra("studio_test_project",id)).use { scenario ->
+                fun await(message:String,condition:(MainActivity)->Boolean) {
+                    val deadline=SystemClock.elapsedRealtime()+20_000L
+                    do {
+                        var accepted=false
+                        scenario.onActivity { accepted=condition(it) }
+                        if(accepted) return
+                        SystemClock.sleep(40L)
+                    } while(SystemClock.elapsedRealtime()<deadline)
+                    fail(message)
+                }
+                await("Studio source project did not open") {
+                    it.activeDocument?.projectId==id && it.hasWindowFocus()
+                }
+                var modal:Dialog?=null
+                fun stage(holder:StillExportRetainer,share:PreparedStillShare) {
+                    val token=holder.beginAlternate(id,"mockup.png",StillFormat.PNG,StillDestination.SHARE)
+                    assertTrue(holder.session.captured(token))
+                    assertTrue(holder.session.readyShare(token,share))
+                }
+                try {
+                    scenario.onActivity {
+                        modal=Dialog(it).apply { setContentView(TextView(it).apply { text="Studio modal probe" }); show() }
+                    }
+                    await("Real Studio-owned modal never received window focus") {
+                        !it.hasWindowFocus() && modal?.window?.decorView?.hasWindowFocus()==true
+                    }
+                    scenario.onActivity { activity ->
+                        val holder=holderField.get(activity) as StillExportRetainer
+                        assertEquals(Lifecycle.State.RESUMED,activity.lifecycle.currentState)
+                        if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) {
+                            // Inject only the platform lifecycle edge; this test does not
+                            // drive SystemUI to place a second task in split-screen.
+                            activity.onTopResumedActivityChanged(false)
+                            stage(holder,old)
+                            launch.invoke(activity)
+                            assertTrue("A resumed pane that is not top must not open a chooser",calls.isEmpty())
+                            assertEquals(StillExportSession.Stage.READY,holder.session.stage)
+                            // Exercise the exact transaction revocation used on a real
+                            // split-screen focus loss, then regain Activity authority.
+                            holder.revokeDirectShareFocus()
+                            assertEquals(R.string.still_share_focus_required,holder.message)
+                            activity.onTopResumedActivityChanged(true)
+                            assertTrue("Refocus must not replay the revoked user action",calls.isEmpty())
+                            assertEquals(StillExportSession.Stage.IDLE,holder.session.stage)
+                        }
+                        assertFalse("An app-owned modal must not be mistaken for another Activity",activity.hasWindowFocus())
+                        stage(holder,fresh)
+                        launch.invoke(activity)
+                        assertEquals(1,calls.size)
+                        assertEquals(StillExportSession.Stage.IDLE,holder.session.stage)
+                        launch.invoke(activity)
+                        assertEquals(1,calls.size)
+                    }
+                    val chooser=calls.single()
+                    val send=checkNotNull(chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
+                    val uri=checkNotNull(send.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+                    assertEquals(Intent.ACTION_SEND,send.action)
+                    assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,send.flags)
+                    assertEquals("${context.packageName}.still-shares",uri.authority)
+                    assertEquals(fresh.file.name,uri.lastPathSegment)
+                    assertArrayEquals(expected,checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() })
+                    if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q)
+                        await("Revoked private sharing copy still exists") { !old.file.exists() }
+                } finally { scenario.onActivity { modal?.dismiss() } }
+            }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            old.discard()
+            fresh.discard()
+            app.projectStore.delete(id).get(15,TimeUnit.SECONDS)
         }
     }
 

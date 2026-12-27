@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -67,14 +68,21 @@ class GalleryStillCommitTest {
                 } while(!opened && SystemClock.elapsedRealtime()<openDeadline)
                 assertTrue("Initial Studio project must open",opened)
 
-                // Isolate the post-encoding lifecycle handoff, without timing a real encoder.
-                scenario.moveToState(Lifecycle.State.STARTED)
+                // ActivityScenario.recreate() resumes the old Activity first.
+                // Have the encoder finish at the old Activity's actual pause
+                // instead of letting that synthetic resume publish test bytes.
+                val staged=AtomicBoolean(false)
                 lateinit var retained:StillExportRetainer
-                scenario.onActivity {
-                    retained=holder(it)
-                    val token=retained.beginGallery(projectId,name,StillFormat.PNG)
-                    assertTrue(retained.session.captured(token))
-                    assertTrue(retained.session.ready(token,bytes))
+                scenario.onActivity { original ->
+                    retained=holder(original)
+                    original.lifecycle.addObserver(LifecycleEventObserver { _,event ->
+                        if(event==Lifecycle.Event.ON_PAUSE && !staged.get()) {
+                            val token=retained.beginGallery(projectId,name,StillFormat.PNG)
+                            assertTrue(retained.session.captured(token))
+                            assertTrue(retained.session.ready(token,bytes))
+                            staged.set(true)
+                        }
+                    })
                 }
                 store.enqueueSave(blocker.editorSession,changed) { result ->
                     saved.set(result.isSuccess)
@@ -85,9 +93,10 @@ class GalleryStillCommitTest {
                 try {
                     assertTrue("The real project-open lane must be held",entered.await(10,TimeUnit.SECONDS))
                     assertTrue(saved.get())
+                    assertEquals(Lifecycle.State.RESUMED,scenario.state)
                     scenario.recreate()
-                    scenario.moveToState(Lifecycle.State.RESUMED)
                     scenario.onActivity {
+                        assertTrue("The fixture must finish encoding during the original Activity's pause",staged.get())
                         assertNull(it.activeDocument)
                         assertSame(retained,holder(it))
                         assertEquals(StillExportSession.Stage.READY,retained.session.stage)
@@ -117,6 +126,8 @@ class GalleryStillCommitTest {
         } finally {
             release.countDown()
             for(item in exactRows()) resolver.delete(item,null,null)
+            val checkpoint=(context.applicationContext as StudioApplication).galleryStillCheckpoint
+            checkpoint.forProject(projectId)?.let(checkpoint::forgetIfCurrent)
             store.delete(projectId).get(15,TimeUnit.SECONDS)
             store.delete(blockerId).get(15,TimeUnit.SECONDS)
         }

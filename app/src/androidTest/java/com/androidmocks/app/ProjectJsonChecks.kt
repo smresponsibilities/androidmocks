@@ -7,6 +7,7 @@ import java.io.File
 
 /** Invoke inside existing native Studio integration suite, not a new workflow. */
 internal fun checkProjectJson(root: File) {
+    checkDualStagePersistence(root)
     val storage=ProjectStorage(root,ProjectJson)
     val imported=storage.ingest("synthetic-test-content".byteInputStream(),100){}
     imported.use {

@@ -25,6 +25,10 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         fun retainsSameMedia(previous: T, next: T, hash: String): Boolean = false
         /** A new failed edit can only journal an exact, bounded app-owned payload. */
         fun recoveryMediaLength(value:T,hash:String):Long? = null
+        /** Archive both old generations before an explicit, durable schema transition. */
+        fun archivesPreviousGeneration(previous:T,next:T):Boolean = false
+        /** A renderer/editor with only the older shape must not erase new data. */
+        fun allowsReplacement(previous:T,next:T):Boolean = true
     }
     class FutureSchema(val version: Int): IOException("Unsupported project schema: $version")
     class OriginalMediaMismatch: IOException("Image does not match the stored original")
@@ -77,13 +81,42 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         }
         return digest(md.digest())
     }
-    private fun read(file: File,id: String): T {
+    private fun manifestBytes(file: File): ByteArray {
         if (!regular(file) || file.length() !in 1..maxManifestBytes.toLong()) throw IOException("Invalid manifest file")
-        val bytes=file.readBytes()
-        if(bytes.size !in 1..maxManifestBytes) throw IOException("Invalid manifest size")
+        return file.readBytes().also { if(it.size !in 1..maxManifestBytes) throw IOException("Invalid manifest size") }
+    }
+    private fun decodeManifest(bytes: ByteArray,id: String): T {
         val value=codec.decode(bytes)
         validate(value,id)
         return value
+    }
+    private fun read(file: File,id: String): T = decodeManifest(manifestBytes(file),id)
+    private fun generationArchive(dir:File) = File(dir,"before-stage-v1")
+    private fun readArchivedGeneration(file:File,id:String):List<T> {
+        require(regular(file) && file.length() in 9L..(8L+2L*maxManifestBytes))
+        return java.io.DataInputStream(file.inputStream()).use { input ->
+            fun payload(required:Boolean):T? {
+                val size=input.readInt()
+                if(!required && size==0) return null
+                require(size in 1..maxManifestBytes)
+                return decodeManifest(ByteArray(size).also { input.readFully(it) },id)
+            }
+            val primary=requireNotNull(payload(true))
+            val backup=payload(false)
+            require(input.read()==-1)
+            listOfNotNull(primary,backup)
+        }
+    }
+    private fun archiveGeneration(file:File,id:String,primary:ByteArray,backup:File) {
+        if(present(file)) {
+            readArchivedGeneration(file,id)
+            return // Keep the first pre-migration bytes; deliberately never rotate this archive.
+        }
+        val previousBackup=if(present(backup)) manifestBytes(backup) else byteArrayOf()
+        if(previousBackup.isNotEmpty()) decodeManifest(previousBackup,id)
+        val bytes=java.nio.ByteBuffer.allocate(8+primary.size+previousBackup.size)
+            .putInt(primary.size).put(primary).putInt(previousBackup.size).put(previousBackup).array()
+        atomicWrite(file,bytes)
     }
     private fun validate(value: T,id: String) {
         require(codec.id(value)==id && idPattern.matches(id))
@@ -270,9 +303,11 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         require(encoded.size in 1..maxManifestBytes)
         val roundtrip=codec.decode(encoded)
         validate(roundtrip,id)
+        require(codec.encode(roundtrip).contentEquals(encoded))
         require(codec.revision(roundtrip)==codec.revision(value) && codec.media(roundtrip)==codec.media(value))
         when(existing) {
             is Loaded.Found -> {
+                if(!codec.allowsReplacement(existing.value,value)) throw IOException("Refusing project format downgrade")
                 if(codec.revision(value)<codec.revision(existing.value)) throw IOException("Stale project revision")
                 if(codec.revision(value)==codec.revision(existing.value)) {
                     if(!encoded.contentEquals(codec.encode(existing.value))) throw IOException("Conflicting project revision")
@@ -284,13 +319,20 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         }
         // An unsupported backup must not be overwritten even if primary is readable.
         if(present(backup)) try { read(backup,id) } catch(e: FutureSchema) { throw e } catch(_: Exception) { }
+        val archivesGeneration=existing is Loaded.Found && codec.archivesPreviousGeneration(existing.value,value)
+        if(archivesGeneration && existing.recovered)
+            throw IOException("Restore the committed project before changing its format")
         for (h in codec.media(value)) {
             val file = blob(h)
             val regularFile = regular(file)
-            if (regularFile && hash(file)==h) continue
+            if (regularFile && hash(file)==h) {
+                val bytes=codec.recoveryMediaLength(value,h)
+                if(bytes!=null && bytes!=file.length()) throw IOException("Media size does not match manifest")
+                continue
+            }
             // Existing layout edits may carry forward the same unavailable original. A new
             // project/reference, changed media metadata, or an unexpected path still fails closed.
-            val retainsOriginal = existingOnly && existing is Loaded.Found &&
+            val retainsOriginal = existingOnly && !archivesGeneration && existing is Loaded.Found &&
                 codec.retainsSameMedia(existing.value,value,h)
             if (!retainsOriginal || !regularFile && !Files.notExists(file.toPath(),NOFOLLOW_LINKS))
                 throw IOException("Missing or corrupt media")
@@ -312,7 +354,15 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         }
         if(existing is Loaded.Found && !existing.recovered && codec.revision(value)==codec.revision(existing.value)) return
         directory(dir)
-        if(existing is Loaded.Found && !existing.recovered) atomicWrite(backup,codec.encode(existing.value))
+        if(existing is Loaded.Found && !existing.recovered) {
+            // Migration must retain raw prior-generation bytes, not re-encode them into a new format.
+            val prior=manifestBytes(primary)
+            if(!codec.encode(decodeManifest(prior,id)).contentEquals(codec.encode(existing.value)))
+                throw IOException("Project changed before backup")
+            if(archivesGeneration)
+                archiveGeneration(generationArchive(dir),id,prior,backup)
+            atomicWrite(backup,prior)
+        }
         atomicWrite(primary,encoded)
     }
     /** Validates the staged bytes before promotion. Returned pin protects uncommitted media from GC. */
@@ -432,9 +482,13 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
                 val committed=read(primary,dir.name)
                 live.addAll(codec.media(committed))
                 if(present(backup)) live.addAll(codec.media(read(backup,dir.name)))
+                val archive=generationArchive(dir)
+                if(present(archive)) readArchivedGeneration(archive,dir.name).forEach { live.addAll(codec.media(it)) }
                 // A valid failed edit is a private reference even in a new
                 // process. A stale/damaged draft never pins arbitrary media.
-                readFailedEdit(committed)?.let { live.addAll(codec.media(it)) }
+                // A damaged/missing blob cannot authorize a full copy, but don't throw away
+                // other exact references from that same structurally valid recovery draft.
+                readRecoveryDraft(committed)?.let { live.addAll(codec.media(it.value)) }
             }
             val files=media.listFiles() ?: return null
             val cutoff=now-graceMs.coerceAtMost(now)

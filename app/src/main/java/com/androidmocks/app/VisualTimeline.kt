@@ -150,6 +150,9 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                 Text(stringResource(R.string.motion_edit))
             } else TextButton(onClick=add,enabled=enabled && keys.size<MotionTimeline.MAX_KEYFRAMES,
                 modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.motion_add)) }
+            if (time==null && poseScope!=null && selected!=null) key(poseScope) {
+                PreciseTiming(timeline,index,selected,enabled && organizeReady && !playing,update)
+            }
         }
         if (duration>0 && time!=null) {
             OutlinedButton(onClick={takePreviewCamera(timeline,time)},enabled=seek && organizeReady,
@@ -227,9 +230,6 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                         onClick={update(selected.holdUs,selected.transitionUs,ease)},label={Text(stringResource(label))})
                 }
             }
-        }
-        if (time==null && poseScope!=null) key(poseScope) {
-            PreciseTiming(timeline,index,selected,editingPose,update)
         }
     }
     if(timeline!=null) MotionStarters(preset,enabled && organizeReady && !playing && time==null)
@@ -448,10 +448,11 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
 @Composable private fun PreciseTiming(timeline: MotionTimeline,index: Int,key: MotionKeyframe,enabled: Boolean,
     update: (Long,Long,MotionEase)->Unit) {
     var open by remember(index) { mutableStateOf(false) }
-    TextButton(onClick={open=!open},enabled=enabled) {
-        Text(stringResource(if(open) R.string.motion_hide_precision else R.string.motion_show_precision))
+    TextButton(onClick={open=true},enabled=enabled,
+        modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.MOTION_TIMING_OPEN)) {
+        Text(stringResource(R.string.motion_show_precision))
     }
-    if (!open) return
+    if (!open || !enabled) return
     var holdText by remember(index,key) { mutableStateOf(MotionSeconds.format(key.holdUs)) }
     var moveText by remember(index,key) { mutableStateOf(MotionSeconds.format(key.transitionUs)) }
     var curveText by remember(index,key) { mutableStateOf(SegmentTimingDraft.format(key.ease)) }
@@ -460,30 +461,39 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     val move = if (terminal) key.transitionUs else MotionSeconds.parse(moveText)
     val validTotal = hold != null && move != null &&
         timeline.durationUs-key.holdUs+hold+(if(terminal) 0L else move-key.transitionUs) <= MotionTimeline.MAX_DURATION_US
-    OutlinedTextField(value=holdText,onValueChange={if(it.length<=12) holdText=it},enabled=enabled,
-        modifier=Modifier.fillMaxWidth(),singleLine=true,isError=hold==null,
-        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
-        label={Text(stringResource(R.string.motion_exact_hold))})
-    if (!terminal) {
-        OutlinedTextField(value=moveText,onValueChange={if(it.length<=12) moveText=it},enabled=enabled,
-            modifier=Modifier.fillMaxWidth(),singleLine=true,isError=move==null,
-            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
-            label={Text(stringResource(R.string.motion_exact_transition))})
-    }
-    if(!terminal && move!=null && move>0L) {
-        OutlinedTextField(value=curveText,onValueChange={ if(it.length<=SegmentTimingDraft.MAX_CURVE_CHARS) curveText=it },
-            modifier=Modifier.fillMaxWidth().studioActionId(StudioActionId.MOTION_CURVE),enabled=enabled,singleLine=true,
-            isError=SegmentTimingDraft.curve(curveText)==null,
-            label={Text(stringResource(R.string.motion_curve_handles))},
-            supportingText={Text(stringResource(R.string.motion_curve_handles_help))})
-    }
-    if (!validTotal) Text(stringResource(R.string.motion_exact_limit),color=MaterialTheme.colorScheme.error)
     val draft=SegmentTimingDraft.resolve(timeline,index,holdText,moveText,curveText)
     val changed=draft!=null && (draft.holdUs!=key.holdUs || draft.transitionUs!=key.transitionUs || draft.ease!=key.ease)
-    Button(onClick={if(changed && draft!=null) update(draft.holdUs,draft.transitionUs,draft.ease)},
-        enabled=enabled && changed) {
-        Text(stringResource(R.string.motion_apply_timing))
-    }
+    AlertDialog(onDismissRequest={open=false},title={Text(stringResource(R.string.motion_show_precision))},
+        text={Column(Modifier.heightIn(max=320.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value=holdText,onValueChange={if(it.length<=12) holdText=it},
+                modifier=Modifier.fillMaxWidth(),singleLine=true,isError=hold==null,
+                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+                label={Text(stringResource(R.string.motion_exact_hold))})
+            if (!terminal) {
+                OutlinedTextField(value=moveText,onValueChange={if(it.length<=12) moveText=it},
+                    modifier=Modifier.fillMaxWidth(),singleLine=true,isError=move==null,
+                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+                    label={Text(stringResource(R.string.motion_exact_transition))})
+            }
+            if(!terminal && move!=null && move>0L) {
+                OutlinedTextField(value=curveText,onValueChange={if(it.length<=SegmentTimingDraft.MAX_CURVE_CHARS) curveText=it},
+                    modifier=Modifier.fillMaxWidth().studioActionId(StudioActionId.MOTION_CURVE),singleLine=true,
+                    isError=SegmentTimingDraft.curve(curveText)==null,
+                    label={Text(stringResource(R.string.motion_curve_handles))},
+                    supportingText={Text(stringResource(R.string.motion_curve_handles_help))})
+            }
+            if (!validTotal) Text(stringResource(R.string.motion_exact_limit),color=MaterialTheme.colorScheme.error)
+        }},
+        confirmButton={TextButton(onClick={
+            if(changed && draft!=null) { open=false; update(draft.holdUs,draft.transitionUs,draft.ease) }
+        },enabled=changed,modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.MOTION_TIMING_APPLY)) {
+            Text(stringResource(R.string.motion_apply_timing))
+        }},
+        dismissButton={TextButton(onClick={open=false},
+            modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.MOTION_TIMING_CANCEL)) {
+            Text(stringResource(android.R.string.cancel))
+        }})
 }
 
 /** Proportional track, separate accessible pose buttons remain below for overlapping keys. */

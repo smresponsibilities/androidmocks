@@ -26,6 +26,32 @@ Public official [App Store listing and version history](https://apps.apple.com/i
 - Slice 8: process-death-safe local project, share sheet, saved poses, usability and signed physical matrix. Defer multi-device, sensor recording, batch and high-end codecs until baseline reliable.
 - Proposed benchmark (not measured): synthetic screenshot, open picker to first preview and first PNG; target <=5 deliberate taps after launch, median task <=20s excluding picker/provider waits on a named device; report p50/p95 and cold/warm separately. Test 10 repeated panel transitions, stable viewport bounds and one engine; measure frame timing with Macrobenchmark/Perfetto where supported. Use physical Adreno/Mali, record device/OS/thermal state and input/scene. Record actual metrics rather than invented comparison to PoseKit.
 - Visual corpus: same original chart and scene for solid/gradient, orbit presets, landscape and portrait, HDR, shadows, DOF and transparent export. Verify unlit color, alpha on black/white, silhouette and orientation; compare preview and decoded output. Capture actual screenshots; no AI mockup as evidence.
+
+### B14 dual-device and B11 encoder release boundary
+
+The [private two-device manifest and rollback contract](PROJECT_FILE_FORMAT.md) is
+separate from the renderable stage. Next, load two glTF instances under separate
+transforms with a distinct screen texture per instance; bracket decode/upload
+memory and reject a second slot cleanly if the budget is exceeded. Compare
+different screen markers in preview and decoded stills across replacement and
+restart before exposing the controls. Multi-device motion, continuous lighting
+and custom photo backdrops are not certified by storage tests.
+
+The existing test-only AVC exporter uses an isolated Filament session bound
+directly to the MediaCodec input surface, sets integer frame presentation times,
+then drains to a private MP4 and verifies it before Gallery publication. It is
+not the still readback path or a second EGL blit. [Filament #10698](https://github.com/google/filament/issues/10698)
+describes a vendor OMX crash when a swap chain requests display timestamps from
+an encoder surface. [Fix #10832](https://github.com/google/filament/pull/10832)
+landed upstream; pinned v1.81.1 contains the SurfaceFlinger guard in its
+[OpenGL](https://github.com/google/filament/blob/v1.81.1/filament/backend/src/opengl/platforms/PlatformEGLAndroid.cpp)
+and [Vulkan](https://github.com/google/filament/blob/v1.81.1/filament/backend/src/vulkan/platform/VulkanPlatformSwapChainImpl.cpp)
+paths. This is source evidence, not proof on the app's physical codecs. Keep
+public MP4 disabled until physical runs bind the exact app/codec, decode
+expected pixels and timestamps, confirm cancellation leaves no file or pending
+Gallery row, and prove retry cannot overwrite the earlier export. Use the
+existing APK ELF/ZIP alignment check and distinguish real 16 KiB device
+execution from package alignment alone.
 ## Evidence at intake
 - Geometry https://github.com/smresponsibilities/androidmocks/actions/runs/47550219837, HDR https://github.com/smresponsibilities/androidmocks/actions/runs/47558428874: API26/36 each 19 tests passed. First capture retry is not first-frame certification.
 - Combined gradients and device shadow build https://github.com/smresponsibilities/androidmocks/actions/runs/47563306228: strict lint/build/asset/alignment gates green; native https://github.com/smresponsibilities/androidmocks/actions/runs/47563719766: in progress at audit; no success claim.

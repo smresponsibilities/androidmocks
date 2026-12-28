@@ -30,7 +30,10 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         var last="no foreground Studio window"
         fun tagged(node:AccessibilityNodeInfo):Boolean=node.viewIdResourceName?.substringAfterLast('/')==tag
         fun inspect():CompactTapTarget? {
-            val owner=foregroundStudioRoots().singleOrNull() ?: run { last="no unique foreground Studio window"; return null }
+            val owner=foregroundStudioRoots(allowImeFocus=imeRequired).singleOrNull() ?: run {
+                last="no unique foreground Studio window"
+                return null
+            }
             val rootBounds=Rect().also(owner::getBoundsInScreen)
             val nodes=nodesIn(listOf(owner))
             val matches=nodes.filter(::tagged)
@@ -104,7 +107,11 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
      * The foreground canvas can visibly change before Android's cached virtual
      * descendants update. An internal renderer getter is not a display assertion.
      */
-    fun awaitVisibleLabel(tag:String,label:String,windowId:Int?=null,selectedTab:Boolean=false) {
+    fun awaitRecoveryLabel(label:String) =
+        awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,label,ownedVisibleChild=true)
+
+    fun awaitVisibleLabel(tag:String,label:String,windowId:Int?=null,selectedTab:Boolean=false,
+        ownedVisibleChild:Boolean=false,allowImeFocus:Boolean=false) {
         var last="no foreground Studio window"
         var lastClear=Long.MIN_VALUE
         val deadline=SystemClock.elapsedRealtime()+22_000L
@@ -114,7 +121,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
                 ui.clearCache()
                 lastClear=now
             }
-            val owner=foregroundStudioRoots().singleOrNull()
+            val owner=foregroundStudioRoots(allowImeFocus).singleOrNull()
             if(owner!=null && (windowId==null || owner.windowId==windowId)) {
                 val nodes=nodesIn(listOf(owner)).filter { it.viewIdResourceName?.substringAfterLast('/')==tag }
                 val current=nodes.singleOrNull()
@@ -128,9 +135,9 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
                 // an action or text from another control/window.
                 val selected=!selectedTab || current?.isSelected==true
                 val exact=fresh && current?.let { node ->
-                    labelMatches(node,label) || selectedTab && nodesIn(listOf(node)).take(12).any {
+                    labelMatches(node,label) || (selectedTab || ownedVisibleChild) && nodesIn(listOf(node)).drop(1).take(11).any {
                         it.windowId==owner.windowId && it.packageName?.toString()==studioPackage &&
-                            it.isVisibleToUser && labelMatches(it,label)
+                            it.refresh() && it.isVisibleToUser && labelMatches(it,label)
                     }
                 }==true
                 last="tagged=${nodes.size} refreshed=$fresh owner=$sameOwner visible=$visible exactLabel=$exact selected=$selected"
@@ -145,7 +152,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         val action=AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT.id
         val deadline=SystemClock.elapsedRealtime()+8_000L
         do {
-            val owner=foregroundStudioRoots().singleOrNull()
+            val owner=foregroundStudioRoots(allowImeFocus=true).singleOrNull()
             val field=owner?.let { root -> nodesIn(listOf(root)).singleOrNull {
                 it.viewIdResourceName?.substringAfterLast('/')==id
             } }
@@ -169,7 +176,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
         }
         assertTrue("Field '$id' did not accept the real accessibility input",field.performAction(action,arguments))
-        awaitVisibleLabel(id,value,windowId=owner.windowId)
+        awaitVisibleLabel(id,value,windowId=owner.windowId,allowImeFocus=true)
     }
 
     private fun keyboardBounds():Rect? {
@@ -189,11 +196,15 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             root.contains(bounds) && bounds.width()>=minimum && bounds.height()>=minimum)
         injectTouch(StudioActionId.PROJECT_NAME,CompactTapTarget(owner.windowId,bounds))
         val deadline=SystemClock.elapsedRealtime()+10_000L
+        var foundKeyboard=false
         do {
-            if(keyboardBounds()!=null && foregroundStudioRoots().singleOrNull()?.windowId==owner.windowId) return owner.windowId
+            val keyboard=keyboardBounds()
+            foundKeyboard=foundKeyboard || keyboard!=null
+            if(keyboard!=null && foregroundStudioRoots(allowImeFocus=true).singleOrNull()?.windowId==owner.windowId)
+                return owner.windowId
             SystemClock.sleep(100L)
         } while(SystemClock.elapsedRealtime()<deadline)
-        throw AssertionError("The real Android keyboard did not open for the project dialog")
+        throw AssertionError("The name field did not retain its Studio window with a real keyboard: keyboardSeen=$foundKeyboard")
     }
 
     fun assertDisabledAboveKeyboard(id:Int,tag:String,windowId:Int) {
@@ -217,7 +228,8 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
 
     private fun injectTouch(tag:String,target:CompactTapTarget):TouchReceipt {
         val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()
-        assertTrue("Touch window lost foreground: $tag",foregroundStudioRoots().any { it.windowId==target.windowId })
+        assertTrue("Touch window lost foreground: $tag",
+            foregroundStudioRoots(allowImeFocus=target.imeTop!=null).any { it.windowId==target.windowId })
         if(target.imeTop!=null) {
             val now=checkNotNull(keyboardBounds()) { "The keyboard must still be visible at the actual touch" }
             assertTrue("Input would land in the keyboard: $tag",target.bounds.bottom<=now.top)
@@ -246,9 +258,19 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
     private fun labelMatches(node:AccessibilityNodeInfo,label:String):Boolean =
         node.text?.toString()==label || node.contentDescription?.toString()==label
 
-    private fun foregroundStudioRoots():List<AccessibilityNodeInfo> {
+    private fun foregroundStudioRoots(allowImeFocus:Boolean=false):List<AccessibilityNodeInfo> {
         val active=ui.rootInActiveWindow
-        if(active!=null) return listOf(active).filter { it.packageName?.toString()==studioPackage }
+        if(active!=null) {
+            if(active.packageName?.toString()==studioPackage) return listOf(active)
+            // Some guests give the visible IME its own active accessibility
+            // window although the project dialog keeps input focus under it.
+            // Never accept an arbitrary other app or a background Studio window.
+            if(!allowImeFocus || keyboardBounds()==null || ui.windows.none {
+                    it.type==AccessibilityWindowInfo.TYPE_INPUT_METHOD && it.id==active.windowId }) return emptyList()
+            return ui.windows.filter { it.type==AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
+                .mapNotNull { it.root }.filter { it.packageName?.toString()==studioPackage }
+                .distinctBy { it.windowId }.takeIf { it.size==1 }.orEmpty()
+        }
         return ui.windows.filter { it.isActive || it.isFocused }.mapNotNull { it.root }.filter {
             it.packageName?.toString()==studioPackage
         }.distinctBy { it.windowId }.takeIf { it.size==1 }.orEmpty()

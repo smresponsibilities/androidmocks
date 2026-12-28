@@ -89,7 +89,6 @@
     <string name="motion_take_camera">Use preview as camera</string>
     <string name="motion_take_camera_note">Use the current view to continue editing the scene without changing the motion.</string>
     <string name="motion_show_precision">Set exact timing</string>
-    <string name="motion_hide_precision">Hide exact timing</string>
     <string name="motion_exact_hold">Hold in seconds</string>
     <string name="motion_exact_transition">Transition in seconds</string>
     <string name="motion_exact_limit">Use seconds with up to six decimal places. Total motion can be up to five minutes.</string>

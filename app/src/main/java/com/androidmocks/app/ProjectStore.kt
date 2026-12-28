@@ -92,6 +92,7 @@ internal class ProjectStore(
     /** No image decode, writer lease, selection update or repair of a recovered source. */
     fun savedMotionForReuse(id: String): Future<SavedMotion?> = io.submit(Callable {
         val saved=requireExisting(id).value
+        if(saved.stageCompanion!=null) throw ProjectOpenException(ProjectOpenProblem.NEWER_SCHEMA)
         saved.scene.motion?.let { SavedMotion(saved.projectId,it) }
     })
 
@@ -137,7 +138,7 @@ internal class ProjectStore(
         var unsavedBase: ProjectDocument?=null
         fun openExisting(id:String):ProjectStorage.Loaded.Found<ProjectDocument> {
             // A stale row cannot drain an old target write into a replacement directory.
-            requireExisting(id)
+            if(requireExisting(id).value.stageCompanion!=null) throw ProjectOpenException(ProjectOpenProblem.NEWER_SCHEMA)
             val flushed=saves.drain(id)
             if(flushed.isSuccess) return requireExisting(id)
             val durable=requireExisting(id)
@@ -169,6 +170,9 @@ internal class ProjectStore(
             ProjectOpenRequest.Restore -> error("Restore must resolve to a concrete request")
         }
         val document = opened.value
+        // The current editor/renderer only understands the main slot. Never
+        // present a partial scene as complete, take a writer lease or export it.
+        if(document.stageCompanion!=null) throw ProjectOpenException(ProjectOpenProblem.NEWER_SCHEMA)
         // Don't require a redundant disk write to reopen an already-selected
         // durable project, even if storage no longer accepts writes.
         val bitmap = document.screenMedia?.let { media ->
@@ -215,6 +219,7 @@ internal class ProjectStore(
     /** Fork the exact supplied edit snapshot without writing the source or changing selection.
      * Only a full copy accesses the existing image blob; layout recovery works without it. */
     fun fork(source: ProjectDocument,newId: String,includeImage: Boolean,failedBase:ProjectDocument?=null): Future<ProjectDocument> = io.submit(Callable {
+        if(source.stageCompanion!=null) throw ProjectOpenException(ProjectOpenProblem.NEWER_SCHEMA)
         if(failedBase!=null) {
             val draft=storage.readRecoveryDraft(failedBase)
             if(draft==null || draft.value!=source) throw IOException("The recovery draft changed")

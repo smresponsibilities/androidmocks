@@ -1438,8 +1438,7 @@ class StudioIntegrationTest {
                 scenario.onActivity { draft=checkNotNull(it.activeDocument) }
                 assertEquals(1,draft.scene.motion?.keyframes?.size)
                 assertTrue(store.flush(sourceId).get(15,TimeUnit.SECONDS).isFailure)
-                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,
-                    context.getString(R.string.project_recovery_copy)) }
+                verifiedStudioWindow { it.awaitRecoveryLabel(context.getString(R.string.project_recovery_copy)) }
                 verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
                 verifiedStudioWindow { it.enterProjectName(copyId) }
                 verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
@@ -1453,7 +1452,7 @@ class StudioIntegrationTest {
                 verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
                 awaitResumedStudioFocus(scenario)
                 verifiedStudioWindow {
-                    it.awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,context.getString(R.string.project_review_saved_copy))
+                    it.awaitRecoveryLabel(context.getString(R.string.project_review_saved_copy))
                     it.assertAbsent(StudioActionId.OPEN_SAVED_COPY)
                 }
                 scenario.recreate()
@@ -1514,12 +1513,16 @@ class StudioIntegrationTest {
             launchProject(id).use { scenario ->
                 frame(scenario,0,expected=authored)
                 verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
-                clickStudioText(R.string.motion_show_precision,scrollInspector=true,fresh=true)
-                clickStudioText(R.string.motion_curve_handles_help,performClick=false,visibleTextOnly=true,scrollInspector=true,fresh=true)
+                verifiedStudioAction(R.string.motion_show_precision,StudioActionId.MOTION_TIMING_OPEN)
                 verifiedStudioWindow { it.replaceEditableText(StudioActionId.MOTION_CURVE,".16 NaN .30 1") }
+                verifiedStudioWindow { it.assertDisabled(R.string.motion_apply_timing,StudioActionId.MOTION_TIMING_APPLY) }
                 scenario.onActivity { assertEquals(authored,it.activeDocument) }
+                verifiedStudioAction(android.R.string.cancel,StudioActionId.MOTION_TIMING_CANCEL)
+                awaitResumedStudioFocus(scenario)
+                scenario.onActivity { assertEquals(authored,it.activeDocument) }
+                verifiedStudioAction(R.string.motion_show_precision,StudioActionId.MOTION_TIMING_OPEN)
                 verifiedStudioWindow { it.replaceEditableText(StudioActionId.MOTION_CURVE,".16 1 .30 1") }
-                clickStudioText(R.string.motion_apply_timing,scrollInspector=true,fresh=true)
+                verifiedStudioAction(R.string.motion_apply_timing,StudioActionId.MOTION_TIMING_APPLY)
                 val edited=authored.edit(scene=authored.scene.copy(motion=com.androidmocks.model.MotionTimeline(
                     listOf(motion.keyframes.first().copy(ease=curve),motion.keyframes.last()))))
                 scenario.onActivity { assertEquals(edited,it.activeDocument) }
@@ -1559,8 +1562,7 @@ class StudioIntegrationTest {
                 scenario.onActivity { authored=checkNotNull(it.activeDocument) }
                 assertEquals(1,authored.scene.motion?.keyframes?.size)
                 assertTrue(store.flush(sourceId).get(15,TimeUnit.SECONDS).isFailure)
-                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,
-                    context.getString(R.string.project_recovery_copy)) }
+                verifiedStudioWindow { it.awaitRecoveryLabel(context.getString(R.string.project_recovery_copy)) }
                 verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
                 verifiedStudioWindow { it.enterProjectName(copyId) }
                 verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,tap=false)
@@ -1580,7 +1582,7 @@ class StudioIntegrationTest {
                 assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
                 assertArrayEquals(originalBytes,primary.readBytes())
                 verifiedStudioWindow {
-                    it.awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,context.getString(R.string.project_review_saved_copy))
+                    it.awaitRecoveryLabel(context.getString(R.string.project_review_saved_copy))
                     it.assertAbsent(StudioActionId.OPEN_SAVED_COPY)
                 }
                 verifiedStudioAction(R.string.project_review_saved_copy,StudioActionId.PROJECT_RECOVERY_COPY)

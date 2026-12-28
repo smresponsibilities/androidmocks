@@ -148,29 +148,38 @@ class StudioIntegrationTest {
                 lateinit var expected:ProjectDocument
                 lateinit var viewport:FixtureViewport
                 lateinit var paused:com.androidmocks.model.CameraRig
-                val at=380_019L
+                var at=0L
                 scenario.onActivity { activity ->
                     id=checkNotNull(activity.activeDocument).projectId
                     activity.acceptImported(imported)
                     activity.appendMotionPreset(com.androidmocks.model.StudioMotionPreset.ORBIT_REVEAL)
                     expected=checkNotNull(activity.activeDocument)
-                    paused=checkNotNull(expected.scene.motion).evaluate(at)
+                    val motion=checkNotNull(expected.scene.motion)
+                    val first=motion.keyframes.first()
+                    val last=motion.keyframes.last()
+                    // A timestamp inside the opening hold is still the home
+                    // view. Pause well inside the authored easing segment.
+                    assertEquals(2,motion.keyframes.size)
+                    assertTrue(first.transitionUs>3)
+                    at=first.holdUs+first.transitionUs*2/3
+                    assertTrue(at in (first.holdUs+1) until (first.holdUs+first.transitionUs))
+                    paused=motion.evaluate(at)
                     assertNotEquals(expected.scene.studioRig,paused)
-                    activity.scrubMotion(at)
+                    assertNotEquals(last.rig,paused)
                     viewport=checkNotNull(activity.studioViewport)
                 }
-                frame(scenario,baselineFrame)
+                val authorFrame=frame(scenario,baselineFrame)
                 val source=checkNotNull(id)
                 store.flush(source).get(15,TimeUnit.SECONDS).getOrThrow()
                 val manifest=java.io.File(context.filesDir,"studio/projects/$source/project.json")
                 val saved=manifest.readBytes()
 
-                fun stillMask():BooleanArray {
+                fun stillMask(camera:com.androidmocks.model.CameraRig):BooleanArray {
                     val done=CountDownLatch(1)
                     val result=java.util.concurrent.atomic.AtomicReference<BooleanArray>()
                     scenario.onActivity {
                         assertSame(expected,it.activeDocument)
-                        assertEquals(paused,viewport.displayedStudioRig)
+                        assertEquals(camera,viewport.displayedStudioRig)
                         assertTrue(viewport.captureStill(true,exact=com.androidmocks.model.StillSize(256,256),onFailure=done::countDown) { size,rgba ->
                             try { result.set(BooleanArray(size.width*size.height) { (rgba.get(it*4+3).toInt() and 255)>127 }) }
                             finally { done.countDown() }
@@ -182,7 +191,14 @@ class StudioIntegrationTest {
                     }
                 }
 
-                val realBefore=stillMask()
+                val authorMask=stillMask(checkNotNull(expected.scene.studioRig))
+                scenario.onActivity { it.scrubMotion(at) }
+                frame(scenario,authorFrame)
+                val realBefore=stillMask(paused)
+                val separated=authorMask.indices.count { authorMask[it]!=realBefore[it] }
+                assertTrue("The paused native still must be distinguishable from the authoring camera: $separated",
+                    separated>80)
+
                 var lastFrame=0L
                 scenario.onActivity {
                     assertEquals(1,viewport.engineOpenCount)
@@ -213,14 +229,14 @@ class StudioIntegrationTest {
                     assertEquals(paused,viewport.displayedStudioRig)
                     assertEquals("An explicit retry may open exactly one replacement engine",2,viewport.engineOpenCount)
                 }
-                val realAfter=stillMask()
+                val realAfter=stillMask(paused)
                 assertTrue("The retried transparent still must keep the exact paused silhouette",
                     realBefore.indices.count { realBefore[it]!=realAfter[it] }<=8)
                 assertArrayEquals(saved,manifest.readBytes())
                 val owned=java.io.File(context.filesDir,"studio/media/${imported.media.sha256}.bin")
                 assertArrayEquals(bytes,owned.readBytes())
                 android.util.Log.i("AndroidMocksRendererRetry",
-                    "enginesBefore=1 enginesAfter=2 exportBlocked=true exactPausedCamera=true exactScreenBytes=true")
+                    "enginesBefore=1 enginesAfter=2 exportBlocked=true exactPausedCamera=true exactScreenBytes=true separatedPixels=$separated")
             }
         } finally { id?.let { store.delete(it).get(15,TimeUnit.SECONDS) } }
     }

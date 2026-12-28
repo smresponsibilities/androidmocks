@@ -221,19 +221,43 @@ def verify_compact_still_journey(receipt: str) -> dict:
             "observedMs": durations}
 
 
-def verify_gallery_process_death(stopped: str, resumed: str) -> dict:
+def verify_gallery_process_death(stopped: str, resumed: str, directory: Path) -> dict:
     pid = re.fullmatch(r"([1-9][0-9]{0,8})\n", stopped)
     fresh = re.fullmatch(r"stoppedPid=([1-9][0-9]{0,8})\nrestartedPid=([1-9][0-9]{0,8})\n"
                          "wrongProjectNoCheck=true\npreviewOnlyAfterExplicitCheck=true\n"
                          "bothProjectsExactVisibleBytes=true\noneSyntheticRowPerProject=true\nsyntheticRowsRemoved=true\n"
                          "failedStudioEditRecoveredAsSeparateExactCopy=true\nnewFailedScreenKeptExactOwnedBytes=true\n"
-                         "damagedScreenLayoutRenderedWithoutOriginalImage=true\n", resumed)
+                         r"damagedScreenLayoutRenderedWithoutOriginalImage=true\n"
+                         r"fullRecoveryGalleryPng=([1-9][0-9]{0,3})x([1-9][0-9]{0,3}):([0-9a-f]{64})\n"
+                         r"layoutRecoveryGalleryPng=([1-9][0-9]{0,3})x([1-9][0-9]{0,3}):([0-9a-f]{64})\n", resumed)
     if not pid or not fresh or pid[1] != fresh[1] or fresh[1] == fresh[2]:
         raise ValueError("missing exact Gallery recovery across a verified process replacement")
+    exports = {}
+    names = {f"recovered-gallery-{kind}.png" for kind in ("full", "layout")}
+    if {file.name for file in directory.iterdir()} != names:
+        raise ValueError("expected exactly the full and layout recovery Gallery images")
+    for kind, offset in (("full", 3), ("layout", 6)):
+        name = f"recovered-gallery-{kind}.png"
+        path = directory / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"invalid recovered Gallery file: {name}")
+        cap = 6 * 1024 * 1024
+        with path.open("rb") as stream:
+            data = stream.read(cap + 1)
+        size = (int(fresh[offset]), int(fresh[offset + 1]))
+        digest = hashlib.sha256(data).hexdigest()
+        if (not 45 <= len(data) <= cap or max(size) != 1440
+                or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+                or not data.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")
+                or struct.unpack(">II", data[16:24]) != size or digest != fresh[offset + 2]):
+            raise ValueError(f"recovered {kind} Gallery PNG differs from the native row receipt")
+        exports[kind] = {"width": size[0], "height": size[1], "sha256": digest, "bytes": len(data)}
+    if exports["full"]["sha256"] == exports["layout"]["sha256"]:
+        raise ValueError("the recovered image and image-free layout cannot export identical pixels")
     return {"stoppedPid": int(fresh[1]), "restartedPid": int(fresh[2]), "actions": 2,
             "sameProjectOnly": True, "projectsWithExactBytes": 2, "noDuplicate": True, "syntheticCleanup": True,
             "failedStudioEditRecoveredAsSeparateExactCopy": True, "newFailedScreenKeptExactOwnedBytes": True,
-            "damagedScreenLayoutRenderedWithoutOriginalImage": True}
+            "damagedScreenLayoutRenderedWithoutOriginalImage": True, "recoveredGalleryExports": exports}
 
 
 
@@ -320,8 +344,9 @@ def main() -> None:
     receipts = parser.add_mutually_exclusive_group()
     receipts.add_argument("--journey", type=Path, help="verify the test-owned compact recording journey receipt")
     receipts.add_argument("--still-journey", type=Path, help="verify the test-owned compact playhead-to-Gallery receipt")
-    receipts.add_argument("--gallery-process", type=Path, nargs=2,
-                          metavar=("HOST_STOPPED_PID", "GUEST_RECOVERY"), help="verify the separate stop and relaunch receipts")
+    receipts.add_argument("--gallery-process", type=Path, nargs=3,
+                          metavar=("HOST_STOPPED_PID", "GUEST_RECOVERY", "GALLERY_IMAGES"),
+                          help="verify the stop/relaunch receipts and both exact copied Gallery outputs")
     receipts.add_argument("--gallery-retry-proof", type=Path, metavar="DIRECTORY",
                           help="verify exact host digests from the successful native persistence suite")
     receipts.add_argument("--split-share", type=Path, help="verify real adjacent Android panes and the exact Share receipt")
@@ -350,7 +375,8 @@ def main() -> None:
         if args.suite != "gallery-process-death" or args.log:
             parser.error("Gallery process validation requires only the Gallery process death suite")
         try:
-            result = verify_gallery_process_death(*(path.read_text() for path in args.gallery_process))
+            stopped, resumed, directory = args.gallery_process
+            result = verify_gallery_process_death(stopped.read_text(), resumed.read_text(), directory)
         except (OSError, ValueError) as failure:
             parser.exit(1, f"{args.suite}: {failure}\n")
         print(json.dumps(result, indent=2))

@@ -66,6 +66,10 @@ If that exact image is later missing or damaged, an intact recovery record
 can still offer **Make layout copy**. That explicit action salvages the
 authored scene and motion, never substitutes another image, and leaves the
 original untouched. A damaged or obsolete recovery record itself is ignored.
+The isolated API 36 restart gate exercises both copies through the same
+**Export → Save to Gallery → Review** route and checks the stored PNG against
+the recovered camera, expected screen, and exact destination receipt. This
+does not certify Gallery on Oreo or any physical device.
 Project and range-copy dialogs keep Save, Cancel, and Open saved copy out
 of the scrolling form and above the onscreen keyboard. The keyboard’s
 Done action only closes the keyboard; it never creates or opens a project.

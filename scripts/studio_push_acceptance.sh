@@ -65,9 +65,13 @@ run_split_screen_share() {
 run_gallery_process_death() {
   local package=com.androidmocks.app path=cache/gallery-process-stop-ready.txt
   local writer="$out/gallery-process-writer.log" stopped="$out/gallery-process-stopped.txt"
-  local resumed="$out/gallery-process-restarted.txt" pid="" current="" job cutoff
+  local resumed="$out/gallery-process-restarted.txt" pid="" current="" job cutoff name rc=0
+  local images="$out/recovered-gallery"
+  local names=(recovered-gallery-full.png recovered-gallery-layout.png)
   adb_cmd shell am force-stop "$package" || return 1
-  adb_cmd shell run-as "$package" rm -f "$path" cache/gallery-process-restarted.txt || return 1
+  adb_cmd shell run-as "$package" rm -f "$path" cache/gallery-process-restarted.txt \
+    "${names[@]/#/cache/}" || return 1
+  mkdir -p "$images"
   timeout -k 5s 95s adb -s "$serial" shell am instrument -w -r \
     -e gallery_process_death writer -e class com.androidmocks.app.GalleryStillProcessWriter#prepareVisibleButUnacknowledged \
     "$package.test/androidx.test.runner.AndroidJUnitRunner" > "$writer" 2>&1 &
@@ -96,9 +100,16 @@ run_gallery_process_death() {
     return 1
   fi
   printf '%s\n' "$pid" > "$stopped"
-  run_suite gallery-process-death -e gallery_process_death relaunch || return 1
-  adb_cmd exec-out run-as "$package" cat cache/gallery-process-restarted.txt > "$resumed" || return 1
-  python3 -m scripts.studio_push_instrumentation gallery-process-death --gallery-process "$stopped" "$resumed" \
+  run_suite gallery-process-death -e gallery_process_death relaunch || rc=1
+  if (( rc == 0 )); then
+    adb_cmd exec-out run-as "$package" cat cache/gallery-process-restarted.txt > "$resumed" || rc=1
+    for name in "${names[@]}"; do
+      adb_cmd exec-out run-as "$package" cat "cache/$name" | head -c 6291457 > "$images/$name" || rc=1
+    done
+  fi
+  adb_cmd shell run-as "$package" rm -f "${names[@]/#/cache/}" || rc=1
+  (( rc == 0 )) || return "$rc"
+  python3 -m scripts.studio_push_instrumentation gallery-process-death --gallery-process "$stopped" "$resumed" "$images" \
     | tee "$out/gallery-process-death-journey.json"
 }
 

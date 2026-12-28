@@ -181,27 +181,70 @@ class GalleryProcessDeathTest(unittest.TestCase):
             "failedStudioEditRecoveredAsSeparateExactCopy=true\nnewFailedScreenKeptExactOwnedBytes=true\n"
             "damagedScreenLayoutRenderedWithoutOriginalImage=true\n")
 
+    def images(self, directory: Path) -> tuple[str, dict]:
+        exports = {}
+        suffix = ""
+        for kind, color in (("full", b"\x14\xef\x45\xff"), ("layout", b"\x48\x48\x48\xff")):
+            def chunk(tag: bytes, data: bytes) -> bytes:
+                return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+            png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1080, 1440, 8, 6, 0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress((b"\x00" + color * 1080) * 1440)) + chunk(b"IEND", b""))
+            (directory / f"recovered-gallery-{kind}.png").write_bytes(png)
+            digest = hashlib.sha256(png).hexdigest()
+            exports[kind] = {"width": 1080, "height": 1440, "sha256": digest, "bytes": len(png)}
+            suffix += f"{kind}RecoveryGalleryPng=1080x1440:{digest}\n"
+        return self.GOOD + suffix, exports
+
     def test_exact_killed_writer_and_fresh_ui_receipts_agree(self):
-        self.assertEqual({"stoppedPid": 1044, "restartedPid": 2135, "actions": 2,
-                          "sameProjectOnly": True, "projectsWithExactBytes": 2, "noDuplicate": True, "syntheticCleanup": True,
-                          "failedStudioEditRecoveredAsSeparateExactCopy": True, "newFailedScreenKeptExactOwnedBytes": True,
-                          "damagedScreenLayoutRenderedWithoutOriginalImage": True},
-                         verify_gallery_process_death("1044\n", self.GOOD))
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            receipt, exports = self.images(directory)
+            self.assertEqual({"stoppedPid": 1044, "restartedPid": 2135, "actions": 2,
+                              "sameProjectOnly": True, "projectsWithExactBytes": 2, "noDuplicate": True, "syntheticCleanup": True,
+                              "failedStudioEditRecoveredAsSeparateExactCopy": True, "newFailedScreenKeptExactOwnedBytes": True,
+                              "damagedScreenLayoutRenderedWithoutOriginalImage": True, "recoveredGalleryExports": exports},
+                             verify_gallery_process_death("1044\n", receipt, directory))
 
     def test_reject_same_process_wrong_writer_and_missing_user_or_cleanup_evidence(self):
-        for stopped, result in [
-            ("2136\n", self.GOOD), ("1044", self.GOOD), ("0\n", self.GOOD),
-            ("1044\n", self.GOOD.replace("2135", "1044")),
-            ("1044\n", self.GOOD.replace("previewOnlyAfterExplicitCheck=true\n", "")),
-            ("1044\n", self.GOOD.replace("bothProjectsExactVisibleBytes=true", "exactVisibleBytes=true")),
-            ("1044\n", self.GOOD.replace("syntheticRowsRemoved=true", "syntheticRowsRemoved=false")),
-            ("1044\n", self.GOOD + "syntheticRowsRemoved=true\n"),
-            ("1044\n", self.GOOD.replace("failedStudioEditRecoveredAsSeparateExactCopy=true\n", "")),
-            ("1044\n", self.GOOD.replace("newFailedScreenKeptExactOwnedBytes=true\n", "")),
-            ("1044\n", self.GOOD.replace("damagedScreenLayoutRenderedWithoutOriginalImage=true\n", "")),
-        ]:
-            with self.subTest(stopped=stopped, result=result), self.assertRaises(ValueError):
-                verify_gallery_process_death(stopped, result)
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            receipt, _ = self.images(directory)
+            for stopped, result in [
+                ("2136\n", receipt), ("1044", receipt), ("0\n", receipt),
+                ("1044\n", receipt.replace("2135", "1044")),
+                ("1044\n", receipt.replace("previewOnlyAfterExplicitCheck=true\n", "")),
+                ("1044\n", receipt.replace("bothProjectsExactVisibleBytes=true", "exactVisibleBytes=true")),
+                ("1044\n", receipt.replace("syntheticRowsRemoved=true", "syntheticRowsRemoved=false")),
+                ("1044\n", receipt + "syntheticRowsRemoved=true\n"),
+                ("1044\n", receipt.replace("failedStudioEditRecoveredAsSeparateExactCopy=true\n", "")),
+                ("1044\n", receipt.replace("newFailedScreenKeptExactOwnedBytes=true\n", "")),
+                ("1044\n", receipt.replace("damagedScreenLayoutRenderedWithoutOriginalImage=true\n", "")),
+                ("1044\n", self.GOOD),
+                ("1044\n", receipt.replace("1080x1440", "1440x1080")),
+            ]:
+                with self.subTest(stopped=stopped, result=result), self.assertRaises(ValueError):
+                    verify_gallery_process_death(stopped, result, directory)
+
+    def test_rejects_swapped_missing_or_altered_gallery_bytes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            receipt, exports = self.images(directory)
+            full = directory / "recovered-gallery-full.png"
+            layout = directory / "recovered-gallery-layout.png"
+            with self.assertRaisesRegex(ValueError, "exactly the full and layout"):
+                extra = directory / "extra"
+                extra.touch()
+                verify_gallery_process_death("1044\n", receipt, directory)
+            extra.unlink()
+            full.write_bytes(layout.read_bytes())
+            with self.assertRaisesRegex(ValueError, "full Gallery PNG differs"):
+                verify_gallery_process_death("1044\n", receipt, directory)
+            with self.assertRaisesRegex(ValueError, "cannot export identical"):
+                duplicate = receipt.replace(exports["full"]["sha256"], exports["layout"]["sha256"])
+                verify_gallery_process_death("1044\n", duplicate, directory)
+            layout.unlink()
+            with self.assertRaises(ValueError):
+                verify_gallery_process_death("1044\n", receipt, directory)
 
     def test_min_sdk_does_not_execute_api29_media_store(self):
         source = Path("scripts/studio_push_acceptance.sh").read_text()

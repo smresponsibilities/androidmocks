@@ -58,8 +58,9 @@ class GalleryStillProcessDeathTest {
             assertTrue("The correct Studio project must load",opened)
             touch.tap(R.string.studio_export,StudioActionId.EXPORT)
         }
+        val recoveryGallery:String
         try {
-            FailedStudioProcessFixture.verify(context,touch)
+            recoveryGallery=FailedStudioProcessFixture.verify(context,touch)
             studio(GalleryProcessFixture.UNRELATED).use { scenario ->
                 openExport(scenario,GalleryProcessFixture.UNRELATED)
                 touch.assertActionable(R.string.still_gallery,StudioActionId.SAVE_GALLERY)

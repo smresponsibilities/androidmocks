@@ -221,6 +221,10 @@
     <string name="photo_read_cancelled">Image read cancelled. No change was made to the project.</string>
     <string name="photo_picker_waiting">Waiting for photo selection…</string>
     <string name="photo_picker_retry">That selection couldn’t be used here. Choose the screenshot again.</string>
+    <string name="photo_screen_change_busy">Updating screen image…</string>
+    <string name="photo_remove_undo">Undo remove image</string>
+    <string name="photo_remove_failed">Couldn’t keep an undo copy. The screen image was not removed.</string>
+    <string name="photo_remove_undo_failed">Couldn’t restore the screen image. Your other edits are unchanged.</string>
     <string name="photo_error">Could not open this image. Try a JPEG, PNG or WebP under 50 MiB.</string>
     <string name="photo_relink_action">Restore original image</string>
     <string name="photo_relink_help">Choose the same file to keep your artwork and crop. To use a different file, choose Replace photo.</string>

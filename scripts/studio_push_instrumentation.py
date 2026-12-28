@@ -11,6 +11,7 @@ SUITES = {
     "studio": {
         "StudioIntegrationTest": (
             "boundedPhotoDecodeFitAndLiveReplacement",
+            "undoRemoveScreenRestoresExactImageWithoutRevertingTheSceneOrFollowingTheProjectSwitch",
             "transparentStillHasAlphaAndPreservesViewport",
             "gradientExportHasColorVariationAndTransparentModeExcludesIt",
             "contactShadowsKeepScreenAndTransparentExportAcrossDeviceReplacement",

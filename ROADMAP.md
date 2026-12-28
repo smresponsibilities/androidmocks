@@ -102,6 +102,10 @@ has enough room. Short split panes keep all controls scrollable. Trim and copy
 require separate confirmations. A trimmed playhead outside the range enters
 at the in-point; a separate copy always opens statically at its own in-point.
 The source project is not changed. Trim history is session-only.
+Removing an available screen image offers an explicit Undo in the same Studio
+session. A private lease keeps only that exact original recoverable, including
+after other scene edits; an image replacement, project change or session close
+retires it. Recovery reads local bytes without revisiting the photo provider.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.

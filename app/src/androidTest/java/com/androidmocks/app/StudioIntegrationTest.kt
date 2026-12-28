@@ -353,6 +353,105 @@ class StudioIntegrationTest {
         assertEquals("jpg",StillFormat.JPEG.extension)
     }
 
+    @Test fun undoRemoveScreenRestoresExactImageWithoutRevertingTheSceneOrFollowingTheProjectSwitch() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        val otherId="screen-other-"+java.util.UUID.randomUUID()
+        var originalId:String?=null
+        val photo=Bitmap.createBitmap(120,240,Bitmap.Config.ARGB_8888)
+        val bytes=java.io.ByteArrayOutputStream().use { stream ->
+            try { photo.eraseColor(Color.GREEN); assertTrue(photo.compress(Bitmap.CompressFormat.PNG,100,stream)); stream.toByteArray() }
+            finally { photo.recycle() }
+        }
+        try {
+            launchProject().use { scenario ->
+                frame(scenario,0)
+                fun awaitDocument(match:(ProjectDocument)->Boolean):ProjectDocument {
+                    val deadline=SystemClock.elapsedRealtime()+15_000L
+                    do {
+                        var matched:ProjectDocument?=null
+                        scenario.onActivity { activity -> matched=activity.activeDocument?.takeIf(match) }
+                        matched?.let { return it }
+                        SystemClock.sleep(80)
+                    } while(SystemClock.elapsedRealtime()<deadline)
+                    throw AssertionError("Studio did not install the expected project and screen")
+                }
+                fun greenPixels():Int {
+                    val deadline=SystemClock.elapsedRealtime()+15_000L
+                    do {
+                        val received=CountDownLatch(1)
+                        val pixels=java.util.concurrent.atomic.AtomicInteger(-1)
+                        var accepted=false
+                        scenario.onActivity { activity ->
+                            val viewport=activity.studioViewport
+                            if(viewport!=null && !viewport.screenPreparationPending &&
+                                !viewport.screenPreparationFailed && viewport.submittedFrameCount>0) {
+                                accepted=viewport.captureStill(false,256) { size,rgba ->
+                                    pixels.set((0 until size.width*size.height).count { i ->
+                                        (rgba.get(4*i+1).toInt() and 255)>180 &&
+                                            (rgba.get(4*i).toInt() and 255)<60 && (rgba.get(4*i+2).toInt() and 255)<60
+                                    })
+                                    received.countDown()
+                                }
+                            }
+                        }
+                        if(accepted && received.await(3,TimeUnit.SECONDS)) return pixels.get()
+                        SystemClock.sleep(100)
+                    } while(SystemClock.elapsedRealtime()<deadline)
+                    throw AssertionError("No actual Studio still after changing the screen")
+                }
+                val imported=store.importPhotoStream { bytes.inputStream() }.get(10,TimeUnit.SECONDS)
+                scenario.onActivity { studio ->
+                    originalId=checkNotNull(studio.activeDocument).projectId
+                    studio.acceptImported(imported)
+                }
+                val id=checkNotNull(originalId)
+                val original=awaitDocument { it.projectId==id && it.screenMedia==imported.media }
+                val withImage=greenPixels()
+                assertTrue("Synthetic screen must be visible in the actual still",withImage>100)
+                verifiedStudioAction(R.string.photo_clear,StudioActionId.REMOVE_SCREEN_IMAGE)
+                val removed=awaitDocument { it.projectId==id && it.screenMedia==null }
+                assertEquals(original.revision+1,removed.revision)
+                assertEquals(original.scene,removed.scene)
+                val withoutImage=greenPixels()
+                assertTrue("Removal must change the actual rendered screen",withoutImage<withImage/2)
+
+                // An intervening scene edit must survive image recovery; the image button is not a scene rollback.
+                scenario.onActivity { it.selectBackground(com.androidmocks.model.StudioBackground.IVORY) }
+                val styled=awaitDocument { it.screenMedia==null && it.scene.background==com.androidmocks.model.StudioBackground.IVORY }
+                verifiedStudioAction(R.string.photo_remove_undo,StudioActionId.UNDO_REMOVE_SCREEN_IMAGE)
+                val restored=awaitDocument { it.projectId==id && it.screenMedia==imported.media }
+                assertEquals(styled.revision+1,restored.revision)
+                assertEquals(styled.scene,restored.scene)
+                val restoredGreen=greenPixels()
+                assertTrue("Recovered screen must render the original green image",restoredGreen>=withImage*9/10)
+                assertEquals(restored,(store.load(id).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                val decoded=store.decodePhoto(imported.media).get(10,TimeUnit.SECONDS)
+                try { assertEquals(Color.GREEN,decoded.getPixel(60,120)) } finally { decoded.recycle() }
+                verifiedStudioWindow { it.assertAbsent(StudioActionId.UNDO_REMOVE_SCREEN_IMAGE) }
+
+                verifiedStudioAction(R.string.photo_clear,StudioActionId.REMOVE_SCREEN_IMAGE)
+                awaitDocument { it.projectId==id && it.screenMedia==null }
+                store.open(ProjectOpenRequest.Create(otherId)).get(10,TimeUnit.SECONDS)
+                scenario.onActivity { it.openProject(ProjectOpenRequest.Existing(otherId)) }
+                awaitDocument { it.projectId==otherId }
+                verifiedStudioWindow {
+                    it.awaitVisibleLabel(studioInspectorTabTag(R.string.studio_device),context.getString(R.string.studio_device))
+                    it.assertAbsent(StudioActionId.UNDO_REMOVE_SCREEN_IMAGE)
+                }
+                scenario.onActivity { it.openProject(ProjectOpenRequest.Existing(id)) }
+                awaitDocument { it.projectId==id && it.screenMedia==null }
+                verifiedStudioWindow {
+                    it.awaitVisibleLabel(studioInspectorTabTag(R.string.studio_device),context.getString(R.string.studio_device))
+                    it.assertAbsent(StudioActionId.UNDO_REMOVE_SCREEN_IMAGE)
+                }
+            }
+        } finally {
+            store.delete(otherId).get(10,TimeUnit.SECONDS)
+            originalId?.let { store.delete(it).get(10,TimeUnit.SECONDS) }
+        }
+    }
+
     @Test fun transparentStillHasAlphaAndPreservesViewport() {
         verifyOpaqueJpegCodec()
         verifyPngAlphaRamp()

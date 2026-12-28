@@ -119,6 +119,9 @@ class MainActivity : ComponentActivity() {
     private var activePhotoRead:ProviderPhotoRead<ProjectStore.ImportedPhoto>?=null
     private var photoImportCancelled by mutableStateOf(false)
     private var photoError by mutableStateOf(false)
+    private var screenChangeBusy by mutableStateOf(false)
+    private var removedScreen by mutableStateOf<RemovedScreenImage?>(null)
+    private var screenChangeNotice by mutableStateOf<Int?>(null)
     private var photoPickerWaiting by mutableStateOf(false)
     private var photoPickerRetry by mutableStateOf(false)
     private val photoPickTransaction=ScreenshotPickerSession()
@@ -240,7 +243,7 @@ class MainActivity : ComponentActivity() {
 
     private fun onScreenshotPicked(attempt: ScreenshotPickerSession.Attempt,uri: Uri?) {
         forgetPhotoPicker(attempt.key)
-        val blocked=isDestroyed || projectLoading || exportBusy || importing || originalPhotoRequest!=null ||
+        val blocked=isDestroyed || projectLoading || exportBusy || importing || screenChangeBusy || originalPhotoRequest!=null ||
             recordingPickerWaiting || recording.ui!=null
         val scheme=uri?.let { it.scheme ?: "" }
         val outcome=photoPickTransaction.accept(attempt,projectEditorSession,document,scheme,blocked)
@@ -293,6 +296,8 @@ class MainActivity : ComponentActivity() {
         val next = editOpenProject(current) { it.edit(screenMedia=result.media) }
         if (next==null) { projectStore.release(result); return }
         val bitmap = result.takeBitmap()
+        forgetRemovedScreen()
+        screenChangeNotice=null
         photoPalette = result.palette
         document = next
         hasPhoto = true
@@ -413,6 +418,8 @@ class MainActivity : ComponentActivity() {
                 stillSurface=null
                 stillScreenPreparation=StillScreenPreparation.READY
                 pendingPreview?.recycle(); pendingPreview = null
+                forgetRemovedScreen()
+                screenChangeNotice=null
                 projectId = value.projectId
                 projectEditorSession = result.editorSession
                 document = value
@@ -463,7 +470,7 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    private fun exportingOrImporting() = exportBusy || photoPickerWaiting || importing || originalPhotoRequest!=null ||
+    private fun exportingOrImporting() = exportBusy || photoPickerWaiting || importing || screenChangeBusy || originalPhotoRequest!=null ||
         recordingPickerWaiting || recording.ui!=null
     private fun deleteProject(id: String) {
         if (id == document?.projectId || exportingOrImporting() || projectLoading || projectsLoading) return
@@ -839,7 +846,7 @@ class MainActivity : ComponentActivity() {
 
     private fun stillExportBlock(): StillExportBlock? = StillExportPreflight.block(
         projectReady=document!=null && !projectLoading,missingMedia=missingMedia,
-        mediaActive=photoPickerWaiting || importing || originalPhotoRequest!=null || recordingPickerWaiting || recording.ui!=null,
+        mediaActive=photoPickerWaiting || importing || screenChangeBusy || originalPhotoRequest!=null || recordingPickerWaiting || recording.ui!=null,
         cameraActive=editor.activeGestureId!=null,busy=exportBusy,previewReady=status==R.string.fixture_ready,
         previewFailed=status==R.string.fixture_error,surface=stillSurface,screen=stillScreenPreparation)
 
@@ -929,21 +936,82 @@ class MainActivity : ComponentActivity() {
             editor.activeGestureId!=null || mode==screenFit) return
         dispatch(EditorAction.Edit(editor.scene.copy(screenFit=mode)))
     }
+    private fun forgetRemovedScreen() {
+        val retired=removedScreen ?: return
+        removedScreen=null
+        projectStore.releaseRemovedScreen(retired)
+    }
+
     private fun clearPhoto() {
-        if (exportingOrImporting() || restoringOriginal) return
-        val current=document ?: return
-        val next=editOpenProject(current) { it.edit(screenMedia=null) } ?: return
+        if(isDestroyed || projectLoading || exportingOrImporting() || restoringOriginal || editor.activeGestureId!=null) return
+        val source=document ?: return
+        val owner=projectEditorSession ?: return
+        if(source.screenMedia==null) return
+        screenChangeNotice=null
+        // Removing an already-missing reference must not promise bytes we do not have.
+        if(missingMedia) { finishScreenRemoval(source,null); return }
+        screenChangeBusy=true
+        val pending=projectStore.pinScreenForRemoval(owner,source)
+        photoWorker.execute {
+            val ticket=runCatching { pending.get() }.getOrNull()
+            runOnUiThread {
+                screenChangeBusy=false
+                val current=document
+                if(isDestroyed || isFinishing || projectLoading || editor.activeGestureId!=null ||
+                    current==null || projectEditorSession!==owner || current.screenMedia!=source.screenMedia) {
+                    ticket?.let(projectStore::releaseRemovedScreen)
+                    return@runOnUiThread
+                }
+                if(ticket?.canRemove(owner,current)!=true) {
+                    ticket?.let(projectStore::releaseRemovedScreen)
+                    screenChangeNotice=R.string.photo_remove_failed
+                } else finishScreenRemoval(current,ticket)
+            }
+        }
+    }
+
+    private fun finishScreenRemoval(current:ProjectDocument,ticket:RemovedScreenImage?) {
+        val next=editOpenProject(current) { it.edit(screenMedia=null) }
+        if(next==null) {
+            ticket?.let(projectStore::releaseRemovedScreen)
+            screenChangeNotice=R.string.photo_remove_failed
+            return
+        }
+        forgetRemovedScreen()
+        removedScreen=ticket
         originalRestoreMessage=null
         photoGeneration++
-        importing = false
-        photoError = false
+        photoError=false
         photoPickerRetry=false
-        hasPhoto = false
-        photoPalette = emptyList()
-        missingMedia = false
-        document = next
-        if (next!=current) enqueueProject(next,immediate=true)
+        hasPhoto=false
+        photoPalette=emptyList()
+        missingMedia=false
+        document=next
+        enqueueProject(next,immediate=true)
         studioViewport?.showPhoto(null,screenFit)
+    }
+
+    private fun undoScreenRemoval(ticket:RemovedScreenImage) {
+        val source=document ?: return
+        val owner=projectEditorSession ?: return
+        if(isDestroyed || projectLoading || exportingOrImporting() || editor.activeGestureId!=null ||
+            removedScreen!==ticket || !ticket.canRestore(owner,source)) return
+        screenChangeBusy=true
+        screenChangeNotice=null
+        val pending=projectStore.restoreRemovedScreen(owner,source,ticket)
+        photoWorker.execute {
+            val result=runCatching { pending.get() }.getOrNull()
+            runOnUiThread {
+                screenChangeBusy=false
+                if(isDestroyed || isFinishing || projectLoading || editor.activeGestureId!=null ||
+                    removedScreen!==ticket || !ticket.canRestore(projectEditorSession,document)) {
+                    result?.let(projectStore::release)
+                    return@runOnUiThread
+                }
+                if(result==null) screenChangeNotice=R.string.photo_remove_undo_failed
+                else acceptImported(result)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1016,7 +1084,9 @@ class MainActivity : ComponentActivity() {
                 val poseScope=remember(writer,source,editor.scene,selected) { captureMotionPoseScope() }
                 StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,photoPickerWaiting,photoPickerRetry,screenFit,
-                    ::pickPhoto,::pickRecording,::clearPhoto,::changeFit,::cancelActivePhotoRead,photoImportCancelled,::pickOriginalPhoto,
+                    ::pickPhoto,::pickRecording,::clearPhoto,::changeFit,::cancelActivePhotoRead,photoImportCancelled,
+                    screenChangeBusy,screenChangeNotice,removedScreen?.takeIf { it.canRestore(writer,source) }
+                        ?.let { ticket -> { undoScreenRemoval(ticket) } },::pickOriginalPhoto,
                     originalPhotoRequest!=null || restoringOriginal,originalRestoreMessage,recordingPickerWaiting,recordingNotice),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,
@@ -1517,6 +1587,7 @@ class MainActivity : ComponentActivity() {
         if(!isChangingConfigurations) recordingRoute.clear()
         recording.dismiss()
         // Pending imports/restores still own results; let their stale callbacks dispose safely.
+        forgetRemovedScreen()
         photoWorker.shutdown()
         pendingPreview?.recycle(); pendingPreview = null
         // Native readback belongs to the old viewport; encoded data and publication do not.
@@ -1603,6 +1674,7 @@ private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseF
     val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val photoPickerWaiting:Boolean,val photoPickerRetry:Boolean,val fit:ScreenFit,
     val pickPhoto:()->Unit,val pickRecording:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit,
     val cancelPhotoRead:()->Unit,val photoImportCancelled:Boolean,
+    val screenChangeBusy:Boolean,val screenChangeNotice:Int?,val undoScreenRemoval:(()->Unit)?,
     val pickOriginal:()->Unit,val originalBusy:Boolean,val originalMessage:Int?,val recordingPickerWaiting:Boolean,val recordingNotice:Int?)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
@@ -1653,7 +1725,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
         if (tab.intValue==MOTION_INSPECTOR_TAB && next!=tab.intValue) motion.pausePreview()
         tab.intValue=next
     }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
-        project.undo,project.redo,project.projects,!output.exportBusy && !device.importing && !device.photoPickerWaiting,
+        project.undo,project.redo,project.projects,!output.exportBusy && !device.importing && !device.photoPickerWaiting && !device.screenChangeBusy,
         {motion.pausePreview(); showExport=true},viewport,longEdge,
         project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave,
         primaryTools={ pinned ->
@@ -1667,27 +1739,39 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                     0 -> {
                         val labels = listOf(R.string.studio_phone, R.string.studio_tablet, R.string.studio_slab)
                         val largeText=androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.5f
-                        val photoActions: @Composable ()->Unit = {
-                            if(largeText) Column(Modifier.fillMaxWidth()) {
-                                Button(onClick=device.pickPhoto,enabled=!device.importing && !device.photoPickerWaiting,
-                                    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
-                                    Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
-                                }
-                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=!device.originalBusy && !device.importing && !device.photoPickerWaiting,modifier=Modifier.heightIn(min=48.dp)) {
-                                    Text(stringResource(R.string.photo_clear))
-                                }
-                            } else Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                Button(onClick=device.pickPhoto,enabled=!device.importing && !device.photoPickerWaiting) {
-                                    Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
-                                }
-                                if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=!device.originalBusy && !device.importing && !device.photoPickerWaiting &&
-                                    !device.recordingPickerWaiting && !output.exportBusy) { Text(stringResource(R.string.photo_clear)) }
+                        val photoToolsReady=!device.importing && !device.photoPickerWaiting && !device.screenChangeBusy &&
+                            !device.recordingPickerWaiting && !output.exportBusy && state.activeGestureId==null
+                        val clear:@Composable ()->Unit = {
+                            if(device.hasPhoto) TextButton(onClick=device.clearPhoto,enabled=photoToolsReady && !device.originalBusy,
+                                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.REMOVE_SCREEN_IMAGE)) {
+                                Text(stringResource(R.string.photo_clear))
                             }
                         }
-                        // Import both sources before device styling. On a compact
-                        // Studio viewport neither entry should require a scroll.
-                        photoActions()
-                        OutlinedButton(onClick=device.pickRecording,enabled=!device.importing && !device.photoPickerWaiting && !device.recordingPickerWaiting && !output.exportBusy,
+                        if(largeText) {
+                            Button(onClick=device.pickPhoto,enabled=photoToolsReady,
+                                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                                Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
+                            }
+                            clear()
+                        } else Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Button(onClick=device.pickPhoto,enabled=photoToolsReady) {
+                                Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
+                            }
+                            clear()
+                        }
+                        device.undoScreenRemoval?.let { undo ->
+                            TextButton(onClick=undo,enabled=photoToolsReady,
+                                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.UNDO_REMOVE_SCREEN_IMAGE)) {
+                                Text(stringResource(R.string.photo_remove_undo))
+                            }
+                        }
+                        if(device.screenChangeBusy) Text(stringResource(R.string.photo_screen_change_busy),
+                            modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                        device.screenChangeNotice?.let { note ->
+                            Text(stringResource(note),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                        }
+                        // Keep screen sources and recovery near the start of the compact Device inspector.
+                        OutlinedButton(onClick=device.pickRecording,enabled=photoToolsReady,
                             modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
                             Text(stringResource(R.string.recording_title))
                         }

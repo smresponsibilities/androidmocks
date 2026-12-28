@@ -27,6 +27,8 @@ internal object StudioActionId {
     const val NEXT_FRAME="studio_action_next_frame"
     const val INSERT_POSE="studio_action_insert_pose"
     const val PLAYBACK="studio_action_playback"
+    const val REMOVE_SCREEN_IMAGE="studio_remove_screen_image"
+    const val UNDO_REMOVE_SCREEN_IMAGE="studio_undo_remove_screen_image"
     const val EXPORT="studio_action_export"
     const val SAVE_GALLERY="studio_action_save_gallery"
     const val SAVE_FILES="studio_action_save_files"

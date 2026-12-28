@@ -270,6 +270,30 @@ internal class ProjectStore(
     }
 
     /** Verify hash and metadata before reconstructing preview. No stale provider URI required. */
+    /** Pin the current app-owned bytes before an editor removes the reference. */
+    fun pinScreenForRemoval(owner:ProjectEditorSession,source:ProjectDocument):Future<RemovedScreenImage> = io.submit(Callable {
+        require(editorSessions[source.projectId]===owner)
+        val media=requireNotNull(source.screenMedia)
+        RemovedScreenImage(owner,media,storage.lease(setOf(media.sha256)))
+    })
+
+    /** No provider is contacted. Decode the original and transfer a save lease to the normal import path. */
+    fun restoreRemovedScreen(owner:ProjectEditorSession,source:ProjectDocument,removed:RemovedScreenImage):Future<ImportedPhoto> =
+        io.submit(Callable {
+            require(editorSessions[source.projectId]===owner && removed.canRestore(owner,source))
+            val pin=storage.lease(setOf(removed.media.sha256))
+            var preview:Bitmap?=null
+            try {
+                preview=decodeVerified(removed.media)
+                ImportedPhoto(removed.media,preview,pin)
+            } catch(failure:Throwable) {
+                try { preview?.recycle() } finally { pin.close() }
+                throw failure
+            }
+        })
+
+    fun releaseRemovedScreen(removed:RemovedScreenImage) { io.execute { removed.close() } }
+
     fun decodePhoto(media: ProjectMedia): Future<Bitmap> = io.submit(Callable { decodeVerified(media) })
 
     /** Render pixels from the exact verified local original. No live texture, picker or provider. */

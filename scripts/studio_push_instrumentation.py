@@ -28,6 +28,7 @@ SUITES = {
             "visibleMotionEditSurvivesRecreateWhenAutosaveFailsAndRetriesItsExactBytes",
             "explicitRecoveryCopyOpensFromTheRealReceiptWithoutSavingTheBlockedSource",
             "recoveryCopyConfirmedBeforeRotationStaysReviewableWhileItsWriteIsPending",
+            "customMotionCurveSurvivesDurableSaveForkAndNativeRestore",
             "motionTrimCancelUndoAndRedoKeepTheReviewedStillAndOriginalInPoint",
             "pausedMotionLookEditsAndHistoryKeepTheExactExportedPose",
             "screenCropAndStillFramingUndoTogetherWithoutLosingThePausedPose",

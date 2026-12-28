@@ -141,8 +141,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         throw AssertionError("Compact Studio state '$tag' did not expose the expected visible label: $last")
     }
 
-    private fun nameField():Pair<AccessibilityNodeInfo,AccessibilityNodeInfo> {
-        val id=StudioActionId.PROJECT_NAME
+    private fun editableField(id:String):Pair<AccessibilityNodeInfo,AccessibilityNodeInfo> {
         val action=AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT.id
         val deadline=SystemClock.elapsedRealtime()+8_000L
         do {
@@ -157,18 +156,20 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             }
             SystemClock.sleep(100L)
         } while(SystemClock.elapsedRealtime()<deadline)
-        throw AssertionError("No editable name in the foreground Studio project form")
+        throw AssertionError("No editable field '$id' in the foreground Studio window")
     }
 
     /** Enter a synthetic name through Android's actual editable virtual node. */
-    fun enterProjectName(value:String) {
-        val (owner,field)=nameField()
+    fun enterProjectName(value:String)=replaceEditableText(StudioActionId.PROJECT_NAME,value)
+
+    fun replaceEditableText(id:String,value:String) {
+        val (owner,field)=editableField(id)
         val action=AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT.id
         val arguments=android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
         }
-        assertTrue("Project name did not accept the real accessibility input",field.performAction(action,arguments))
-        awaitVisibleLabel(StudioActionId.PROJECT_NAME,value,windowId=owner.windowId)
+        assertTrue("Field '$id' did not accept the real accessibility input",field.performAction(action,arguments))
+        awaitVisibleLabel(id,value,windowId=owner.windowId)
     }
 
     private fun keyboardBounds():Rect? {
@@ -180,7 +181,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
 
     /** Ask Android for a real software IME, rather than simulating keyboard insets. */
     fun focusProjectNameWithKeyboard():Int {
-        val (owner,field)=nameField()
+        val (owner,field)=editableField(StudioActionId.PROJECT_NAME)
         val bounds=Rect().also(field::getBoundsInScreen)
         val root=Rect().also(owner::getBoundsInScreen)
         val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()

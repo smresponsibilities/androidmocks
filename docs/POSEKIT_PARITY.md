@@ -299,3 +299,14 @@ provider checks those exact bytes on a [duplicate of that descriptor](https://de
 and rewinds it. A changed, missing or expired copy is refused even if the
 replacement has the same size. Gallery and Files are unaffected. Native
 descriptor verification remains a separate Android instrumentation gate.
+
+
+### Custom motion timing on the Studio candidate
+
+In **Motion → Set exact timing**, edit the selected outgoing segment’s hold,
+duration and cubic easing together. Enter four space-separated control values
+(x1 y1 x2 y2, each 0–1). A cut or final pose has no active curve editor.
+An invalid edit cannot partially change the scene. A saved project or recovery
+copy uses the same stored curve for preview and rendering; this adds no new
+project format or video export permission. Native recovery, editor interaction
+and production motion export evidence are distinct gates.

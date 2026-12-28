@@ -1438,6 +1438,8 @@ class StudioIntegrationTest {
                 scenario.onActivity { draft=checkNotNull(it.activeDocument) }
                 assertEquals(1,draft.scene.motion?.keyframes?.size)
                 assertTrue(store.flush(sourceId).get(15,TimeUnit.SECONDS).isFailure)
+                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,
+                    context.getString(R.string.project_recovery_copy)) }
                 verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
                 verifiedStudioWindow { it.enterProjectName(copyId) }
                 verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
@@ -1449,11 +1451,13 @@ class StudioIntegrationTest {
                 scenario.onActivity { assertEquals(draft,it.activeDocument) }
 
                 verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
+                awaitResumedStudioFocus(scenario)
                 verifiedStudioWindow {
                     it.awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,context.getString(R.string.project_review_saved_copy))
                     it.assertAbsent(StudioActionId.OPEN_SAVED_COPY)
                 }
                 scenario.recreate()
+                awaitResumedStudioFocus(scenario)
                 frame(scenario,0,expected=draft)
                 scenario.onActivity { assertEquals(draft,it.activeDocument) }
                 assertArrayEquals(exact,copyFile.readBytes())
@@ -1491,6 +1495,49 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun customMotionCurveSurvivesDurableSaveForkAndNativeRestore() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        val id="motion-curve-"+java.util.UUID.randomUUID()
+        val copyId="motion-curve-copy-"+java.util.UUID.randomUUID()
+        try {
+            val start=store.open(ProjectOpenRequest.DebugFixture(id)).get(15,TimeUnit.SECONDS)
+            val base=start.document
+            val rig=requireNotNull(base.scene.studioRig)
+            val curve=MotionEase(.16,1.0,.30,1.0)
+            val motion=com.androidmocks.model.MotionTimeline(listOf(
+                com.androidmocks.model.MotionKeyframe(rig,100_000L,500_000L,MotionEase.LINEAR),
+                com.androidmocks.model.MotionKeyframe(rig.roll(80.0),100_000L)))
+            val authored=base.edit(scene=base.scene.copy(motion=motion))
+            store.enqueueSave(start.editorSession,authored)
+            store.flush(id).get(15,TimeUnit.SECONDS).getOrThrow()
+            launchProject(id).use { scenario ->
+                frame(scenario,0,expected=authored)
+                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
+                clickStudioText(R.string.motion_show_precision,scrollInspector=true,fresh=true)
+                clickStudioText(R.string.motion_curve_handles_help,performClick=false,visibleTextOnly=true,scrollInspector=true,fresh=true)
+                verifiedStudioWindow { it.replaceEditableText(StudioActionId.MOTION_CURVE,".16 NaN .30 1") }
+                scenario.onActivity { assertEquals(authored,it.activeDocument) }
+                verifiedStudioWindow { it.replaceEditableText(StudioActionId.MOTION_CURVE,".16 1 .30 1") }
+                clickStudioText(R.string.motion_apply_timing,scrollInspector=true,fresh=true)
+                val edited=authored.edit(scene=authored.scene.copy(motion=com.androidmocks.model.MotionTimeline(
+                    listOf(motion.keyframes.first().copy(ease=curve),motion.keyframes.last()))))
+                scenario.onActivity { assertEquals(edited,it.activeDocument) }
+                assertEquals(edited,(store.load(id).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                val copy=store.fork(edited,copyId,false).get(15,TimeUnit.SECONDS)
+                val fresh=(store.load(copyId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value
+                assertEquals(copy,fresh)
+                val restored=requireNotNull(fresh.scene.motion)
+                assertEquals(curve,restored.keyframes.first().ease)
+                assertEquals(edited.scene.motion!!.evaluate(350_000L),restored.evaluate(350_000L))
+                assertNotEquals(motion.evaluate(350_000L),restored.evaluate(350_000L))
+            }
+        } finally {
+            store.delete(id).get(15,TimeUnit.SECONDS)
+            store.delete(copyId).get(15,TimeUnit.SECONDS)
+        }
+    }
+
     @Test fun recoveryCopyConfirmedBeforeRotationStaysReviewableWhileItsWriteIsPending() {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val store=ProjectStore.get(context)
@@ -1512,6 +1559,8 @@ class StudioIntegrationTest {
                 scenario.onActivity { authored=checkNotNull(it.activeDocument) }
                 assertEquals(1,authored.scene.motion?.keyframes?.size)
                 assertTrue(store.flush(sourceId).get(15,TimeUnit.SECONDS).isFailure)
+                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,
+                    context.getString(R.string.project_recovery_copy)) }
                 verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
                 verifiedStudioWindow { it.enterProjectName(copyId) }
                 verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,tap=false)
@@ -1525,6 +1574,7 @@ class StudioIntegrationTest {
                     scenario.recreate()
                     scenario.onActivity { assertNull(it.activeDocument) }
                 }
+                awaitResumedStudioFocus(scenario)
                 frame(scenario,0,expected=authored)
                 val saved=authored.fork(copyId,false)
                 assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
@@ -2170,6 +2220,21 @@ class StudioIntegrationTest {
                 androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             } else action.assertActionable(id,tag)
         }
+
+    /** ActivityScenario.recreate() and dialog dismissal can finish before Android
+     * hands input focus to the Studio decor. Never substitute a background window. */
+    private fun awaitResumedStudioFocus(scenario:ActivityScenario<MainActivity>) {
+        val deadline=SystemClock.elapsedRealtime()+5_000L
+        do {
+            var focused=false
+            scenario.onActivity { activity ->
+                focused=!activity.isDestroyed && !activity.isFinishing && activity.hasWindowFocus()
+            }
+            if(focused) return
+            SystemClock.sleep(40L)
+        } while(SystemClock.elapsedRealtime()<deadline)
+        fail("The resumed Studio did not own input focus after the recovery handoff")
+    }
 
     private fun verifiedStudioWindow(block:(VerifiedStudioTouch)->Unit) {
         val instrument=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()

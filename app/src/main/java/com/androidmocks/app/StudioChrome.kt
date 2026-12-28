@@ -128,19 +128,12 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
                                 TextButton(onClick=retry,modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.RETRY_PROJECT_SAVE)) {
                                     Text(stringResource(R.string.project_retry))
                                 }
-                                TextButton(onClick=reviewSavedRecovery ?: recoveryCopy,enabled=enabled && !dragging,
-                                    modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.PROJECT_RECOVERY_COPY)) {
-                                    Text(stringResource(if(reviewSavedRecovery!=null) R.string.project_review_saved_copy
-                                        else R.string.project_recovery_copy))
-                                }
+                                RecoveryActionButton(reviewSavedRecovery, recoveryCopy, enabled && !dragging)
                             }
                         }
                         if(!saveFailed && priorFailedCopy!=null) {
                             Text(stringResource(R.string.project_prior_failed_edit))
-                            TextButton(onClick=priorFailedCopy,enabled=enabled && !dragging,
-                                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.PROJECT_RECOVERY_COPY)) {
-                                Text(stringResource(R.string.project_recovery_copy))
-                            }
+                            RecoveryActionButton(null, priorFailedCopy, enabled && !dragging)
                         }
                         if(actionFailed) Text(stringResource(R.string.project_action_failed))
                         if(recovered) Text(stringResource(R.string.project_recovered))
@@ -200,5 +193,18 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
                 }
             }
         }
+    }
+}
+
+/** Material can expose a button's painted Text as a separate accessibility node.
+ * Bind the name and callback to the same receipt on the actionable, tagged node.
+ * Do not replace its native role, enabled state or click action. */
+@Composable
+private fun RecoveryActionButton(review:(()->Unit)?,save:()->Unit,enabled:Boolean) {
+    val name=stringResource(if(review==null) R.string.project_recovery_copy else R.string.project_review_saved_copy)
+    TextButton(onClick=review ?: save,enabled=enabled,
+        modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.PROJECT_RECOVERY_COPY)
+            .semantics { contentDescription=name }) {
+        Text(name)
     }
 }

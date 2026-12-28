@@ -228,7 +228,9 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                 }
             }
         }
-        if (time==null) PreciseTiming(timeline,index,selected,enabled,update)
+        if (time==null && poseScope!=null) key(poseScope) {
+            PreciseTiming(timeline,index,selected,editingPose,update)
+        }
     }
     if(timeline!=null) MotionStarters(preset,enabled && organizeReady && !playing && time==null)
     OutlinedButton(onClick=reuseMotion,enabled=enabled && organizeReady && !playing,modifier=Modifier.heightIn(min=48.dp)) {
@@ -452,6 +454,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     if (!open) return
     var holdText by remember(index,key) { mutableStateOf(MotionSeconds.format(key.holdUs)) }
     var moveText by remember(index,key) { mutableStateOf(MotionSeconds.format(key.transitionUs)) }
+    var curveText by remember(index,key) { mutableStateOf(SegmentTimingDraft.format(key.ease)) }
     val terminal = index == timeline.keyframes.lastIndex
     val hold = MotionSeconds.parse(holdText)
     val move = if (terminal) key.transitionUs else MotionSeconds.parse(moveText)
@@ -467,9 +470,18 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
             keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
             label={Text(stringResource(R.string.motion_exact_transition))})
     }
+    if(!terminal && move!=null && move>0L) {
+        OutlinedTextField(value=curveText,onValueChange={ if(it.length<=SegmentTimingDraft.MAX_CURVE_CHARS) curveText=it },
+            modifier=Modifier.fillMaxWidth().studioActionId(StudioActionId.MOTION_CURVE),enabled=enabled,singleLine=true,
+            isError=SegmentTimingDraft.curve(curveText)==null,
+            label={Text(stringResource(R.string.motion_curve_handles))},
+            supportingText={Text(stringResource(R.string.motion_curve_handles_help))})
+    }
     if (!validTotal) Text(stringResource(R.string.motion_exact_limit),color=MaterialTheme.colorScheme.error)
-    Button(onClick={if(hold!=null && move!=null && validTotal) update(hold,move,key.ease)},
-        enabled=enabled && validTotal && (hold!=key.holdUs || move!=key.transitionUs)) {
+    val draft=SegmentTimingDraft.resolve(timeline,index,holdText,moveText,curveText)
+    val changed=draft!=null && (draft.holdUs!=key.holdUs || draft.transitionUs!=key.transitionUs || draft.ease!=key.ease)
+    Button(onClick={if(changed && draft!=null) update(draft.holdUs,draft.transitionUs,draft.ease)},
+        enabled=enabled && changed) {
         Text(stringResource(R.string.motion_apply_timing))
     }
 }

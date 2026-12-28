@@ -93,6 +93,8 @@
     <string name="motion_exact_hold">Hold in seconds</string>
     <string name="motion_exact_transition">Transition in seconds</string>
     <string name="motion_exact_limit">Use seconds with up to six decimal places. Total motion can be up to five minutes.</string>
+    <string name="motion_curve_handles">Easing handles: x1 y1 x2 y2</string>
+    <string name="motion_curve_handles_help">Enter four values from 0 to 1 separated by spaces. Try 0.16 1 0.30 1 for a quick start and a gentle stop.</string>
     <string name="motion_apply_timing">Apply timing</string>
     <string name="motion_set_duration">Set motion length</string>
     <string name="motion_duration_help">Scale all holds and moves together. Camera poses, easing, and cuts stay the same.</string>

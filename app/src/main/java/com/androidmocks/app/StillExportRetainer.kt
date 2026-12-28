@@ -44,6 +44,13 @@ internal class StillExportRetainer {
         finish(session.generation,R.string.still_original_project)
     }
 
+    /** Retire a handoff that has not published yet, even if Retry later
+     * makes the same edit durable. An already-started destination owns its cleanup. */
+    fun retireUnsavedRecreation() {
+        if(session.stage==StillExportSession.Stage.PICKER) retireAlternate()
+        else applyPreparationCancellation(session.cancelPreparation(),R.string.still_unsaved_recovery)
+    }
+
     val canCancelExport:Boolean get() {
         revision
         return session.canCancelPreparation || galleryAttempt?.canCancel==true

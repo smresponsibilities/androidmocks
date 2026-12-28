@@ -68,7 +68,7 @@ internal class ProjectStore(
     })
     internal class OpenProject(val document: ProjectDocument, val recovered: Boolean,
         val bitmap: Bitmap?, val missingMedia: Boolean,val editorSession: ProjectEditorSession,
-        val motionReview: MotionReviewResume.Review?) {
+        val motionReview: MotionReviewResume.Review?,val resumedUnsaved:Boolean=false) {
         val palette: List<Int> = bitmap?.let(::photoPalette).orEmpty()
     }
 
@@ -84,15 +84,22 @@ internal class ProjectStore(
 
     /** Flush pending work on the serialized lane, but never create on a Library open. */
     fun open(request: ProjectOpenRequest, previous: String? = null, remember: Boolean = false,
-        restoreReview:Boolean=false): Future<OpenProject> = io.submit(Callable {
+        restoreReview:Boolean=false,recreation:ProjectRecreationDraft?=null): Future<OpenProject> = io.submit(Callable {
         previous?.let { saves.drain(it).getOrThrow() }
+        var restoredSelection=false
         val plan = if (request == ProjectOpenRequest.Restore) {
             val selected = try { storage.selectedIdOrNull() } catch (_: IOException) {
                 throw ProjectOpenException(ProjectOpenProblem.SELECTION_UNREADABLE)
             }
-            if (selected != null) ProjectOpenRequest.Existing(selected) else {
+            if (selected != null) {
+                restoredSelection=true
+                ProjectOpenRequest.Existing(selected)
+            } else {
                 when (storage.listIds()) {
-                    emptyList<String>() -> ProjectOpenRequest.Create("default")
+                    emptyList<String>() -> {
+                        if(recreation!=null) throw ProjectOpenException(ProjectOpenProblem.MISSING)
+                        ProjectOpenRequest.Create("default")
+                    }
                     // Recover a first-launch interruption between writing the only
                     // default and remembering it, without writing it again.
                     listOf("default") -> ProjectOpenRequest.Existing("default")
@@ -100,36 +107,53 @@ internal class ProjectStore(
                 }
             }
         } else request
-        val opened = when (plan) {
-            is ProjectOpenRequest.Existing -> {
-                // Check first so opening a stale row cannot drain an old target write
-                // into a newly created project directory.
-                requireExisting(plan.id)
-                saves.drain(plan.id).getOrThrow()
-                requireExisting(plan.id)
+        var unsavedBase: ProjectDocument?=null
+        fun openExisting(id:String):ProjectStorage.Loaded.Found<ProjectDocument> {
+            // A stale row cannot drain an old target write into a replacement directory.
+            requireExisting(id)
+            val flushed=saves.drain(id)
+            if(flushed.isSuccess) return requireExisting(id)
+            val durable=requireExisting(id)
+            val writer=editorSessions[id]
+            val expected=saves.committedValue(id) ?: writer?.durableAtOpen
+            if(previous==null && (restoredSelection || plan is ProjectOpenRequest.DebugFixture) && !durable.recovered &&
+                recreation?.document?.projectId==id &&
+                recreation.accepts(writer,saves.pendingValue(id),durable.value,expected)) {
+                unsavedBase=durable.value
+                return ProjectStorage.Loaded.Found(recreation.document,false)
             }
+            flushed.getOrThrow()
+            error("Unreachable save result")
+        }
+        val opened = when (plan) {
+            is ProjectOpenRequest.Existing -> openExisting(plan.id)
             is ProjectOpenRequest.Create -> create(plan.id)
             is ProjectOpenRequest.DebugFixture -> {
-                if (storage.load(plan.id) == ProjectStorage.Loaded.Missing) create(plan.id)
-                else { saves.drain(plan.id).getOrThrow(); requireExisting(plan.id) }
+                if (storage.load(plan.id) == ProjectStorage.Loaded.Missing && recreation?.document?.projectId!=plan.id)
+                    create(plan.id)
+                else openExisting(plan.id)
             }
             ProjectOpenRequest.Restore -> error("Restore must resolve to a concrete request")
         }
         val document = opened.value
-        if (remember && plan !is ProjectOpenRequest.DebugFixture) storage.rememberSelection(document.projectId)
+        // Don't require a redundant disk write to reopen an already-selected
+        // durable project, even if storage no longer accepts writes.
+        if (remember && !restoredSelection && plan !is ProjectOpenRequest.DebugFixture) storage.rememberSelection(document.projectId)
         val bitmap = document.screenMedia?.let { media ->
             try { decodeVerified(media) } catch (_: Exception) { null }
         }
-        val floor=maxOf(document.revision,saves.committedRevision(document.projectId) ?: 0L)
-        val session=ProjectEditorSession(document.projectId,floor)
+        val durable=unsavedBase ?: document
+        val floor=maxOf(durable.revision,saves.committedRevision(document.projectId) ?: 0L)
+        val session=ProjectEditorSession(document.projectId,floor,durable)
         editorSessions[document.projectId]=session
+        if(unsavedBase!=null) requireNotNull(recreation).rebind(session)
         val missingMedia=document.screenMedia!=null && bitmap==null
-        val review=if(restoreReview && !opened.recovered && !missingMedia && document.scene.motion!=null) runCatching {
+        val review=if(restoreReview && unsavedBase==null && !opened.recovered && !missingMedia && document.scene.motion!=null) runCatching {
             storage.readMotionBookmark(document.projectId)?.let {
                 MotionReviewResume.restoreBookmark(document,it,motionBookmarkDigest(document))
             }
         }.getOrNull() else null
-        OpenProject(document,opened.recovered,bitmap,missingMedia,session,review)
+        OpenProject(document,opened.recovered,bitmap,missingMedia,session,review,unsavedBase!=null)
     })
 
     private fun requireExisting(id: String): ProjectStorage.Loaded.Found<ProjectDocument> = when (val loaded=storage.load(id)) {

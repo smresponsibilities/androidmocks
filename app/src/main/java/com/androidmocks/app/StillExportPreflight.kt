@@ -27,6 +27,7 @@ internal object ScreenTextureCommit {
 internal enum class StillExportBlock(val label: Int) {
     IN_PROGRESS(R.string.still_working),
     PROJECT_UNAVAILABLE(R.string.still_project_unavailable),
+    UNSAVED_RECOVERY(R.string.still_unsaved_recovery),
     MISSING_MEDIA(R.string.still_missing_original),
     MEDIA_ACTIVE(R.string.still_media_active),
     CAMERA_ACTIVE(R.string.still_camera_active),
@@ -40,9 +41,10 @@ internal enum class StillExportBlock(val label: Int) {
 internal object StillExportPreflight {
     fun block(projectReady: Boolean, missingMedia: Boolean, mediaActive: Boolean,cameraActive: Boolean,
         busy: Boolean,previewReady: Boolean,previewFailed: Boolean,surface: StudioSurfaceSize?,
-        screen: StillScreenPreparation=StillScreenPreparation.READY): StillExportBlock? = when {
+        screen: StillScreenPreparation=StillScreenPreparation.READY,unsavedRecovery:Boolean=false): StillExportBlock? = when {
         busy -> StillExportBlock.IN_PROGRESS
         !projectReady -> StillExportBlock.PROJECT_UNAVAILABLE
+        unsavedRecovery -> StillExportBlock.UNSAVED_RECOVERY
         missingMedia -> StillExportBlock.MISSING_MEDIA
         mediaActive || screen==StillScreenPreparation.PREPARING -> StillExportBlock.MEDIA_ACTIVE
         cameraActive -> StillExportBlock.CAMERA_ACTIVE

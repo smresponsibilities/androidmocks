@@ -1,7 +1,8 @@
 package com.androidmocks.app
 
 /** A successful open issues one in-memory writer for this project. Not serialized or restored. */
-internal class ProjectEditorSession(val projectId: String,private val revisionFloor: Long) {
+internal class ProjectEditorSession(val projectId: String,private val revisionFloor: Long,
+    internal val durableAtOpen:ProjectDocument?=null) {
     /** A recovered document retains its on-disk revision until the user actually changes it. */
     fun edit(current: ProjectDocument,change:(ProjectDocument)->ProjectDocument): ProjectDocument? {
         require(current.projectId==projectId)
@@ -16,4 +17,15 @@ internal class ProjectEditorSession(val projectId: String,private val revisionFl
 
     /** Merely opening, quitting or foregrounding a recovered scene never installs its backup. */
     fun hasNewEdit(value: ProjectDocument): Boolean = value.projectId==projectId && value.revision>revisionFloor
+}
+
+
+// Process-local Activity recreation only. The serial storage lane transfers this
+// authority if another recreation happens before the first result reaches UI.
+internal class ProjectRecreationDraft(val document:ProjectDocument, writer:ProjectEditorSession) {
+    init { require(writer.hasNewEdit(document)) }
+    private var owner=writer
+    fun accepts(writer:ProjectEditorSession?,pending:ProjectDocument?,durable:ProjectDocument,expectedDurable:ProjectDocument?) =
+        owner===writer && document==pending && durable==expectedDurable && document.revision>durable.revision
+    fun rebind(writer:ProjectEditorSession) { owner=writer }
 }

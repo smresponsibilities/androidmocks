@@ -23,6 +23,12 @@ class StillExportPreflightTest {
         assertEquals(StillExportBlock.PREVIEW_FAILED,StillExportPreflight.block(true,false,false,false,false,false,true,null))
     }
 
+    @Test fun inMemoryRecoveryCannotExportEvenWithAnExactSubmittedFrame() {
+        assertEquals(StillExportBlock.UNSAVED_RECOVERY,StillExportPreflight.block(true,false,false,false,false,true,false,
+            landscape,unsavedRecovery=true))
+        assertNull(StillExportPreflight.block(true,false,false,false,false,true,false,landscape,unsavedRecovery=false))
+    }
+
     @Test fun previewNeedsBothAnActiveSurfaceExtentAndTheFrameStatus() {
         assertEquals(StillExportBlock.PREVIEW_WAITING,StillExportPreflight.block(true,false,false,false,false,true,false,null))
         assertEquals(StillExportBlock.PREVIEW_WAITING,StillExportPreflight.block(true,false,false,false,false,false,false,portrait))

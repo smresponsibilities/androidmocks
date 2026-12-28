@@ -76,7 +76,8 @@ internal class ProjectSaveQueue<T>(private val io: ScheduledExecutorService,
     fun pendingValue(id:String):T? = pending[id]?.value
 
     /** Call only on the serial I/O lane. Recovery must not reuse an already issued revision. */
-    fun committedRevision(id: String): Long? = committed[id]?.let(revision)
+    fun committedValue(id: String): T? = committed[id]
+    fun committedRevision(id: String): Long? = committedValue(id)?.let(revision)
 
     /** Delete must never race a pending save; caller runs this on the serial I/O lane. */
     fun forget(id: String) {

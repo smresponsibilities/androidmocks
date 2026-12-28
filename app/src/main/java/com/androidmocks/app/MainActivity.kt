@@ -109,6 +109,8 @@ class MainActivity : ComponentActivity() {
     private var openingProject = false
     private var startupRequest: ProjectOpenRequest = ProjectOpenRequest.Restore
     private var projectSaveFailed by mutableStateOf(false)
+    private var resumedUnsavedDraft by mutableStateOf(false)
+    private var initialEditResume:ProjectRecreationDraft?=null
     private var projectRecovered by mutableStateOf(false)
     private var missingMedia by mutableStateOf(false)
     internal val activeDocument: ProjectDocument? get() = document
@@ -319,7 +321,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (!isDestroyed && projectEditorSession===session && document?.revision==value.revision && document?.projectId==value.projectId) {
                     projectSaveFailed = result.isFailure
-                    if (result.isSuccess) projectRecovered = false
+                    if (result.isSuccess) { projectRecovered = false; resumedUnsavedDraft=false }
                 }
             }
         }
@@ -341,7 +343,7 @@ class MainActivity : ComponentActivity() {
         val source=document ?: return null
         val owner=projectEditorSession ?: return null
         if(!started || !resumed || !hasWindowFocus() || isFinishing || isDestroyed || projectLoading ||
-            exportingOrImporting() || missingMedia || motionPlaying ||
+            exportingOrImporting() || resumedUnsavedDraft || missingMedia || motionPlaying ||
             editor.activeGestureId!=null || (source.scene.motion?.durationUs ?: 0L)==0L) return null
         val ticket=motionExportAuthority.issue(owner,source,output) ?: return null
         return ProjectMotionExport(projectStore,ticket)
@@ -370,7 +372,8 @@ class MainActivity : ComponentActivity() {
         projectOpenMessage = null
         projectActionFailed = false
         val future = projectStore.open(request,prior?.projectId,remember=!testProject,
-            restoreReview=resumeStartupReview && resumeReview==null)
+            restoreReview=resumeStartupReview && resumeReview==null,
+            recreation=initialEditResume.takeIf { prior==null && request==startupRequest })
         photoWorker.execute {
             val opened = runCatching { future.get() }
             val savedStill=opened.getOrNull()?.document?.projectId?.takeIf { Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q }
@@ -403,11 +406,13 @@ class MainActivity : ComponentActivity() {
                 projectsOpen = false
                 photoImportCancelled=false
                 val value = result.document
+                initialEditResume=null
+                if(result.resumedUnsaved) exportHolder.retireUnsavedRecreation()
                 exportHolder.keepGalleryFor(value.projectId)
                 savedStill?.let {
                     exportHolder.restoreGalleryCheck(value.projectId,GalleryStillIdentity(it.uri.toUri(),it.name,it.format,it.proof))
                 }
-                val cleanOpen=!result.recovered && !result.missingMedia
+                val cleanOpen=!result.recovered && !result.missingMedia && !result.resumedUnsaved
                 val review=when {
                     resumeReview!=null -> resumeReview.restore(value,cleanOpen)
                     resumeStartupReview -> result.motionReview
@@ -438,7 +443,8 @@ class MainActivity : ComponentActivity() {
                 photoError = null // Missing media has its own recovery status and actions.
                 originalRestoreMessage = null
                 projectRecovered = result.recovered
-                projectSaveFailed = false
+                projectSaveFailed = result.resumedUnsaved
+                resumedUnsavedDraft = result.resumedUnsaved
                 status = R.string.fixture_waiting
                 pendingPreview = result.bitmap
                 projectLoading = false
@@ -764,7 +770,7 @@ class MainActivity : ComponentActivity() {
         // Check the captured mode again before using a retained result.
         val inMultiWindow=isInMultiWindowMode
         holder.revokeDirectShareIfWindowModeChanged(inMultiWindow)
-        val source=document?.takeUnless { missingMedia }
+        val source=document?.takeUnless { missingMedia || resumedUnsavedDraft }
         if(holder.session.destination!=StillDestination.GALLERY) {
             if(holder.session.stage!=StillExportSession.Stage.READY && holder.session.stage!=StillExportSession.Stage.PICKER) return
             when(holder.session.sourceAccess(source,projectLoading)) {
@@ -848,6 +854,7 @@ class MainActivity : ComponentActivity() {
 
     private fun stillExportBlock(): StillExportBlock? = StillExportPreflight.block(
         projectReady=document!=null && !projectLoading,missingMedia=missingMedia,
+        unsavedRecovery=resumedUnsavedDraft,
         mediaActive=photoPickerWaiting || importing || screenChangeBusy || originalPhotoRequest!=null || recordingPickerWaiting || recording.ui!=null,
         cameraActive=editor.activeGestureId!=null,busy=exportBusy,previewReady=status==R.string.fixture_ready,
         previewFailed=status==R.string.fixture_error,surface=stillSurface,screen=stillScreenPreparation)
@@ -1038,6 +1045,7 @@ class MainActivity : ComponentActivity() {
             recordingPickerWaiting=recordingRoute.unresolved
             freshRecordingRequest=retained.freshRecordingRequest
             initialMotionReview=retained.motionReview
+            initialEditResume=retained.unsavedEdit
         }
         if(savedInstanceState?.getBoolean("studio.interruptedRecordingReview")==true && !recordingPickerWaiting)
             recordingNotice=R.string.recording_picker_reselect
@@ -1049,7 +1057,7 @@ class MainActivity : ComponentActivity() {
         openProject(startupRequest,resumeStartupReview=true)
         setContent { StudioTheme {
             // Encoding and restoring the original project can finish in either order.
-            LaunchedEffect(exportHolder.revision,projectLoading,document,missingMedia) { launchReadyExport() }
+            LaunchedEffect(exportHolder.revision,projectLoading,document,missingMedia,resumedUnsavedDraft) { launchReadyExport() }
             ProjectDialogs()
             motionReuse?.let { ui ->
                 MotionReuseDialog(ui,{motionReuse=null},{readSavedMotion(ui,it)},
@@ -1492,12 +1500,20 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     private class RetainedStudioTasks(val stills:StillExportRetainer,val recordingPicker:RecordingPickerRoute<Uri>,
-        val freshRecordingRequest:Boolean,val motionReview:MotionReviewResume?)
+        val freshRecordingRequest:Boolean,val motionReview:MotionReviewResume?,val unsavedEdit:ProjectRecreationDraft?)
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onRetainCustomNonConfigurationInstance(): Any {
         val review=if(document==null && openingProject) initialMotionReview else
             motionReviewDocument()?.let(::captureMotionReview)
-        return RetainedStudioTasks(exportHolder,recordingRoute,freshRecordingRequest,review)
+        val draft=if(document==null && openingProject) initialEditResume else {
+            val source=document
+            val owner=projectEditorSession
+            if(!projectLoading && source!=null && owner!=null && editor.activeGestureId==null &&
+                source.scene==editor.scene && source.motionIndex==motionIndex && owner.hasNewEdit(source))
+                ProjectRecreationDraft(source,owner)
+            else null
+        }
+        return RetainedStudioTasks(exportHolder,recordingRoute,freshRecordingRequest,review,draft)
     }
 
     private fun motionReviewDocument()=document?.takeIf {

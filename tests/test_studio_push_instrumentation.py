@@ -59,7 +59,9 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         self.assertNotIn("7 tests", product_block)
         all_cases = SUITES["studio"]
         studio = all_cases["StudioIntegrationTest"]
-        before_animated_rejection = tuple(case for case in studio
+        before_unsaved_recovery = tuple(case for case in studio
+                                        if case != "visibleMotionEditSurvivesRecreateWhenAutosaveFailsAndRetriesItsExactBytes")
+        before_animated_rejection = tuple(case for case in before_unsaved_recovery
                                           if case != "animatedScreenSelectionPreservesAuthoredSceneAndAllowsAnExplicitStaticRetry")
         before_screen_recovery = tuple(case for case in before_animated_rejection
                                        if case != "undoRemoveScreenRestoresExactImageWithoutRevertingTheSceneOrFollowingTheProjectSwitch")
@@ -82,10 +84,11 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         self.assertEqual(16, len(before_trim_recovery))
         self.assertEqual(17, len(before_screen_recovery))
         self.assertEqual(18, len(before_animated_rejection))
-        self.assertEqual(19, len(verify_instrumentation(record(all_cases), all_cases)))
+        self.assertEqual(19, len(before_unsaved_recovery))
+        self.assertEqual(20, len(verify_instrumentation(record(all_cases), all_cases)))
         for old in (studio[:7], prior_device_gate, previous, prior_selection_gate,
                     before_stale_controls, before_look_review, before_trim_recovery, before_screen_recovery,
-                    before_animated_rejection):
+                    before_animated_rejection, before_unsaved_recovery):
             with self.assertRaises(ValueError):
                 verify_instrumentation(record({"StudioIntegrationTest": old}), all_cases)
 

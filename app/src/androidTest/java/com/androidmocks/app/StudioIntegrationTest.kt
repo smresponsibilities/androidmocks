@@ -1207,6 +1207,58 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun visibleMotionEditSurvivesRecreateWhenAutosaveFailsAndRetriesItsExactBytes() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        var id:String?=null
+        var obstruction:java.io.File?=null
+        try {
+            launchProject().use { scenario ->
+                frame(scenario,0)
+                lateinit var original:ProjectDocument
+                scenario.onActivity { original=checkNotNull(it.activeDocument); id=original.projectId }
+                val home=java.io.File(context.filesDir,"studio/projects/${original.projectId}")
+                val primary=java.io.File(home,"project.json")
+                val originalBytes=primary.readBytes()
+                val backup=java.io.File(home,"project.json.bak")
+                assertTrue(backup.mkdir())
+                val fault=java.io.File(backup,"synthetic-disk-failure").apply { writeText("must remain") }
+                obstruction=backup
+                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
+                clickStudioText(R.string.save_pose,scrollInspector=true)
+                lateinit var authored:ProjectDocument
+                scenario.onActivity { authored=checkNotNull(it.activeDocument) }
+                assertEquals(1,authored.scene.motion?.keyframes?.size)
+                assertTrue(authored.revision>original.revision)
+                assertTrue(store.flush(authored.projectId).get(15,TimeUnit.SECONDS).isFailure)
+                clickStudioText(R.string.project_save_failed,performClick=false,visibleTextOnly=true)
+                repeat(2) {
+                    scenario.recreate()
+                    frame(scenario,0)
+                    scenario.onActivity { assertEquals(authored,it.activeDocument) }
+                    clickStudioText(R.string.project_save_failed,performClick=false,visibleTextOnly=true)
+                    assertEquals("must remain",fault.readText())
+                    assertArrayEquals(originalBytes,primary.readBytes())
+                }
+                clickStudioText(R.string.studio_export)
+                clickStudioText(R.string.still_unsaved_recovery,performClick=false,visibleTextOnly=true)
+                dismissStudioExport(scenario,"unsaved recreation")
+                assertTrue(fault.delete() && backup.delete())
+                obstruction=null
+                clickStudioText(R.string.project_retry)
+                assertEquals(authored,(store.load(authored.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                assertArrayEquals(ProjectJson.encode(authored),primary.readBytes())
+                assertArrayEquals(originalBytes,backup.readBytes())
+                scenario.recreate()
+                frame(scenario,0)
+                scenario.onActivity { assertEquals(authored,it.activeDocument) }
+            }
+        } finally {
+            obstruction?.deleteRecursively()
+            id?.let { store.delete(it).get(15,TimeUnit.SECONDS) }
+        }
+    }
+
     @Test fun freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt() {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val store=ProjectStore.get(context)

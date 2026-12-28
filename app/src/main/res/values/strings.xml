@@ -285,6 +285,7 @@
     <string name="project_list_empty">No saved projects.</string>
     <string name="project_open_failed">Project could not be opened. Your files have not been overwritten.</string>
     <string name="project_retry">Retry</string>
+    <string name="still_unsaved_recovery">Retry saving the recovered edit before exporting.</string>
     <string name="project_save_failed">Project not saved. Retry before leaving.</string>
     <string name="project_recovered">Recovered previous project revision.</string>
     <string name="project_media_missing">Screen image is missing or damaged. You can keep editing the scene. Restore, replace, or clear the image in Device before exporting.</string>

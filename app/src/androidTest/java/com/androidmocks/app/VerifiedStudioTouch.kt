@@ -98,7 +98,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
      * The foreground canvas can visibly change before Android's cached virtual
      * descendants update. An internal renderer getter is not a display assertion.
      */
-    fun awaitVisibleLabel(tag:String,label:String,windowId:Int?=null) {
+    fun awaitVisibleLabel(tag:String,label:String,windowId:Int?=null,selectedTab:Boolean=false) {
         var last="no foreground Studio window"
         var lastClear=Long.MIN_VALUE
         val deadline=SystemClock.elapsedRealtime()+22_000L
@@ -117,9 +117,18 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
                     current.packageName?.toString()==studioPackage &&
                     current.viewIdResourceName?.substringAfterLast('/')==tag
                 val visible=sameOwner && current?.isVisibleToUser==true
-                val exact=fresh && current?.let { labelMatches(it,label) }==true
-                last="tagged=${nodes.size} refreshed=$fresh owner=$sameOwner visible=$visible exactLabel=$exact"
-                if(visible && exact) return
+                // A selected Material tab does not have a Click action. Read
+                // selection on the exact tagged tab and its visible label, not
+                // an action or text from another control/window.
+                val selected=!selectedTab || current?.isSelected==true
+                val exact=fresh && current?.let { node ->
+                    labelMatches(node,label) || selectedTab && nodesIn(listOf(node)).take(12).any {
+                        it.windowId==owner.windowId && it.packageName?.toString()==studioPackage &&
+                            it.isVisibleToUser && labelMatches(it,label)
+                    }
+                }==true
+                last="tagged=${nodes.size} refreshed=$fresh owner=$sameOwner visible=$visible exactLabel=$exact selected=$selected"
+                if(visible && exact && selected) return
             } else last="no matching foreground Studio window"
             SystemClock.sleep(100L)
         } while(SystemClock.elapsedRealtime()<deadline)

@@ -285,6 +285,8 @@
     <string name="project_list_empty">No saved projects.</string>
     <string name="project_open_failed">Project could not be opened. Your files have not been overwritten.</string>
     <string name="project_retry">Retry</string>
+    <string name="project_recovery_copy">Save recovery copy</string>
+    <string name="project_recovery_copy_note">Keep edits from %1$s in a separate project. This does not change the original.</string>
     <string name="still_unsaved_recovery">Retry saving the recovered edit before exporting.</string>
     <string name="project_save_failed">Project not saved. Retry before leaving.</string>
     <string name="project_recovered">Recovered previous project revision.</string>

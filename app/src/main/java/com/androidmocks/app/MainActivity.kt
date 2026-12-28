@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
     private var projectCreation by mutableStateOf(ProjectCreation.EMPTY)
     private var projectCopySaved by mutableStateOf<String?>(null)
     private var projectForkRange by mutableStateOf<MotionReviewRange?>(null)
+    private var projectRecoveryCopy by mutableStateOf<ProjectRecoveryCopy?>(null)
     private var projectLoading by mutableStateOf(true)
     private var projectOpenMessage by mutableStateOf<Int?>(null)
     private var openingProject = false
@@ -465,7 +466,21 @@ class MainActivity : ComponentActivity() {
 
     private fun listProjects() = showProjects(null)
 
-    private fun showProjects(clip: MotionReviewRange?) {
+    private fun openRecoveryCopy(source:ProjectDocument?,owner:ProjectEditorSession?) {
+        if(source==null || owner==null || projectEditorSession!==owner || document!=source ||
+            !projectSaveFailed || editor.activeGestureId!=null || source.scene!=editor.scene || source.motionIndex!=motionIndex) return
+        showProjects(null,ProjectRecoveryCopy(source,owner))
+    }
+
+    private fun closeProjectDialog() {
+        if(projectLoading || projectsLoading) return
+        projectsOpen=false
+        projectDelete=null
+        projectForkRange=null
+        projectRecoveryCopy=null
+    }
+
+    private fun showProjects(clip: MotionReviewRange?,recovery:ProjectRecoveryCopy?=null) {
         if (projectLoading || exportingOrImporting() || projectsLoading) return
         pauseMotion()
         projectsOpen = true
@@ -474,7 +489,8 @@ class MainActivity : ComponentActivity() {
         if (document != null) projectOpenMessage = null
         projectName = ""
         projectForkRange = clip
-        projectCreation = if (clip==null) ProjectCreation.EMPTY
+        projectRecoveryCopy = recovery
+        projectCreation = if (clip==null && recovery==null) ProjectCreation.EMPTY
             else if (canCreateProject(ProjectCreation.WITH_IMAGE)) ProjectCreation.WITH_IMAGE else ProjectCreation.LAYOUT
         projectCopySaved = null
         val future = projectStore.listIds()
@@ -514,9 +530,13 @@ class MainActivity : ComponentActivity() {
         val live = current.copy(scene=editor.scene,
             motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0))
         val clip=projectForkRange
-        val source=if (clip==null) live else
-            clip.takeIf { it===motionReviewRange && motionReviewScope==MotionReviewScope.CUSTOM }
-                ?.let(live::motionVariant) ?: run { projectActionFailed=true; return }
+        val recovery=projectRecoveryCopy
+        val source=when {
+            recovery!=null -> recovery.resolve(current,projectEditorSession,editor.scene,motionIndex)
+            clip!=null -> clip.takeIf { it===motionReviewRange && motionReviewScope==MotionReviewScope.CUSTOM }
+                ?.let(live::motionVariant)
+            else -> live
+        } ?: run { projectActionFailed=true; return }
         projectsLoading = true
         projectActionFailed = false
         projectCopySaved = null
@@ -575,19 +595,25 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun ProjectDialogs() {
         cleanupUi?.let { state -> PrivateCleanupDialog(state,{cleanupUi=null},::applyPrivateCleanup) }
-        if (projectsOpen && cleanupUi==null) AlertDialog(onDismissRequest={ if (!projectLoading) { projectsOpen=false; projectDelete=null } },
-            title={ Text(stringResource(if(projectForkRange!=null) R.string.motion_copy_review else R.string.project_list)) },
+        val recovery=projectRecoveryCopy
+        if (projectsOpen && cleanupUi==null) AlertDialog(onDismissRequest=::closeProjectDialog,
+            title={ Text(stringResource(when {
+                recovery!=null -> R.string.project_recovery_copy
+                projectForkRange!=null -> R.string.motion_copy_review
+                else -> R.string.project_list
+            })) },
             text={ Column(Modifier.heightIn(max=350.dp).verticalScroll(rememberScrollState())) {
                 val busy = projectsLoading || projectLoading
                 if (busy) CircularProgressIndicator()
                 if (projectActionFailed) Text(stringResource(R.string.project_action_failed))
                 projectOpenMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
+                if (recovery!=null) Text(stringResource(R.string.project_recovery_copy_note,recovery.source.projectId))
                 if (projectForkRange!=null) Text(stringResource(R.string.motion_copy_review_note))
-                else {
+                projectCopySaved?.let { Text(stringResource(R.string.project_copy_saved,it),
+                    modifier=Modifier.studioActionId(StudioActionId.PROJECT_COPY_SAVED)
+                        .semantics { liveRegion=LiveRegionMode.Polite }) }
+                if (projectForkRange==null && recovery==null) {
                     if (!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
-                    projectCopySaved?.let { Text(stringResource(R.string.project_copy_saved,it),
-                        modifier=Modifier.studioActionId(StudioActionId.PROJECT_COPY_SAVED)
-                            .semantics { liveRegion=LiveRegionMode.Polite }) }
                     TextButton(onClick=::previewPrivateCleanup,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)) {
                         Text(stringResource(R.string.project_storage_review))
                     }
@@ -602,7 +628,7 @@ class MainActivity : ComponentActivity() {
                     label={ Text(stringResource(R.string.project_name)) })
                 Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    ProjectCreation.entries.filter { projectForkRange==null || it!=ProjectCreation.EMPTY }.forEach { mode ->
+                    ProjectCreation.entries.filter { projectForkRange==null && recovery==null || it!=ProjectCreation.EMPTY }.forEach { mode ->
                         FilterChip(selected=projectCreation==mode,onClick={projectCreation=mode},
                             enabled=!busy && canCreateProject(mode),label={Text(stringResource(mode.label))})
                     }
@@ -622,7 +648,7 @@ class MainActivity : ComponentActivity() {
                         R.string.project_create else R.string.project_create_copy))
                 }
             },
-            dismissButton={ TextButton(onClick={projectsOpen=false},enabled=!projectLoading,
+            dismissButton={ TextButton(onClick=::closeProjectDialog,enabled=!projectLoading && !projectsLoading,
                 modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_PROJECTS)) {
                 Text(stringResource(android.R.string.cancel))
             } })
@@ -1136,7 +1162,7 @@ class MainActivity : ComponentActivity() {
                     exportHolder.galleryCheckFor(document?.projectId)?.takeUnless { projectLoading }?.let {
                         GalleryExportReviewAction(exportHolder.checkGalleryLabel,exportHolder.confirmAnotherGallerySave,::reviewSavedGallery)
                     },galleryPanel),
-                ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
+                ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},{ openRecoveryCopy(source,writer) },::listProjects,::undo,::redo)) } } }
     }
 
     private fun retryScreenPreview(source:ProjectDocument) {
@@ -1743,7 +1769,7 @@ private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val 
     val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit,
     val reviewGallery:GalleryExportReviewAction?,val galleryPanel:GalleryReviewPanel?)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
-    val projectActionFailed:Boolean,val retrySave:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
+    val projectActionFailed:Boolean,val retrySave:()->Unit,val recoveryCopy:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
 private fun StillPublication.Result.message(): Int = when (this) {
     StillPublication.Result.VERIFIED -> R.string.still_saved
@@ -1776,7 +1802,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing && !device.photoPickerWaiting && !device.screenChangeBusy,
         {motion.pausePreview(); showExport=true},viewport,longEdge,
-        project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave,
+        project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave,project.recoveryCopy,
         primaryTools={ pinned ->
             if(tab.intValue==MOTION_INSPECTOR_TAB) state.scene.motion?.let { timeline ->
                 MotionTransport(timeline,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.poseScope,

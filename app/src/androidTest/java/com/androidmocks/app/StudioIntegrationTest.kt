@@ -23,10 +23,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(AndroidJUnit4::class)
 class StudioIntegrationTest {
-    private fun launchProject(): ActivityScenario<MainActivity> {
+    private fun launchProject(id:String="test-"+java.util.UUID.randomUUID()): ActivityScenario<MainActivity> {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val intent=android.content.Intent(context,MainActivity::class.java)
-            .putExtra("studio_test_project","test-"+java.util.UUID.randomUUID().toString())
+            .putExtra("studio_test_project",id)
         return ActivityScenario.launch(intent)
     }
 
@@ -497,13 +497,13 @@ class StudioIntegrationTest {
                 scenario.onActivity { it.openProject(ProjectOpenRequest.Existing(otherId)) }
                 awaitDocument { it.projectId==otherId }
                 verifiedStudioWindow {
-                    it.assertActionable(R.string.studio_device,studioInspectorTabTag(R.string.studio_device))
+                    it.awaitVisibleLabel(studioInspectorTabTag(R.string.studio_device),context.getString(R.string.studio_device),selectedTab=true)
                     it.assertAbsent(StudioActionId.UNDO_REMOVE_SCREEN_IMAGE)
                 }
                 scenario.onActivity { it.openProject(ProjectOpenRequest.Existing(id)) }
                 awaitDocument { it.projectId==id && it.screenMedia==null }
                 verifiedStudioWindow {
-                    it.assertActionable(R.string.studio_device,studioInspectorTabTag(R.string.studio_device))
+                    it.awaitVisibleLabel(studioInspectorTabTag(R.string.studio_device),context.getString(R.string.studio_device),selectedTab=true)
                     it.assertAbsent(StudioActionId.UNDO_REMOVE_SCREEN_IMAGE)
                 }
             }
@@ -1224,6 +1224,9 @@ class StudioIntegrationTest {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val store=ProjectStore.get(context)
         var id:String?=null
+        val copyId="recovery-"+java.util.UUID.randomUUID()
+        val cancelledId="cancelled-"+java.util.UUID.randomUUID()
+        var expectedCopy:ProjectDocument?=null
         var obstruction:java.io.File?=null
         try {
             launchProject().use { scenario ->
@@ -1238,7 +1241,7 @@ class StudioIntegrationTest {
                 val fault=java.io.File(backup,"synthetic-disk-failure").apply { writeText("must remain") }
                 obstruction=backup
                 verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
-                clickStudioText(R.string.save_pose,scrollInspector=true)
+                verifiedStudioAction(R.string.motion_add,StudioActionId.ADD_FIRST_POSE)
                 lateinit var authored:ProjectDocument
                 scenario.onActivity { authored=checkNotNull(it.activeDocument) }
                 assertEquals(1,authored.scene.motion?.keyframes?.size)
@@ -1256,9 +1259,25 @@ class StudioIntegrationTest {
                 clickStudioText(R.string.studio_export)
                 clickStudioText(R.string.still_unsaved_recovery,performClick=false,visibleTextOnly=true)
                 dismissStudioExport(scenario,"unsaved recreation")
+                fun recovery() = verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
+                recovery()
+                verifiedStudioWindow { it.enterProjectName(cancelledId) }
+                verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
+                assertEquals(ProjectStorage.Loaded.Missing,store.load(cancelledId).get(15,TimeUnit.SECONDS))
+                recovery()
+                verifiedStudioWindow { it.enterProjectName(copyId) }
+                verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
+                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
+                    context.getString(R.string.project_copy_saved,copyId)) }
+                expectedCopy=authored.fork(copyId,false)
+                assertEquals(expectedCopy,(store.load(copyId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                assertArrayEquals(originalBytes,primary.readBytes())
+                assertEquals("must remain",fault.readText())
+                scenario.onActivity { assertEquals(authored,it.activeDocument) }
+                verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
                 assertTrue(fault.delete() && backup.delete())
                 obstruction=null
-                clickStudioText(R.string.project_retry)
+                verifiedStudioAction(R.string.project_retry,StudioActionId.RETRY_PROJECT_SAVE)
                 assertEquals(authored,(store.load(authored.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
                 assertArrayEquals(ProjectJson.encode(authored),primary.readBytes())
                 assertArrayEquals(originalBytes,backup.readBytes())
@@ -1266,9 +1285,15 @@ class StudioIntegrationTest {
                 frame(scenario,0)
                 scenario.onActivity { assertEquals(authored,it.activeDocument) }
             }
+            launchProject(copyId).use { reopened ->
+                frame(reopened,0)
+                reopened.onActivity { assertEquals(checkNotNull(expectedCopy),it.activeDocument) }
+            }
         } finally {
             obstruction?.deleteRecursively()
             id?.let { store.delete(it).get(15,TimeUnit.SECONDS) }
+            store.delete(copyId).get(15,TimeUnit.SECONDS)
+            store.delete(cancelledId).get(15,TimeUnit.SECONDS)
         }
     }
 
@@ -1402,6 +1427,10 @@ class StudioIntegrationTest {
                 clickStudioText(R.string.motion_copy_review,performClick=false,visibleTextOnly=true,fresh=true)
                 verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
                 assertEquals(ProjectStorage.Loaded.Missing,store.load(copyId).get(15,TimeUnit.SECONDS))
+                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.DISPLAYED_PLAYHEAD,
+                    context.getString(R.string.motion_time,com.androidmocks.model.MotionSeconds.format(reviewedUs),
+                        com.androidmocks.model.MotionSeconds.format(timing.durationUs))) }
+                scenario.onActivity { assertSame(original,it.activeDocument) }
                 verifiedStudioAction(R.string.motion_review_copy_action,StudioActionId.OPEN_COPY_RANGE)
                 verifiedStudioWindow { it.enterProjectName(copyId) }
                 verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)

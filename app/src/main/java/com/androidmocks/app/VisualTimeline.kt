@@ -103,7 +103,8 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
         // Start at the first visible row. An empty timeline has nothing to
         // play, scrub, or return from; do not render disabled transport above it.
         MotionStarters(preset,enabled && organizeReady,fullWidth=true)
-        TextButton(onClick=add,enabled=enabled && organizeReady,modifier=Modifier.heightIn(min=48.dp)) {
+        TextButton(onClick=add,enabled=enabled && organizeReady,
+            modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.ADD_FIRST_POSE)) {
             Text(stringResource(R.string.motion_add))
         }
     } else {

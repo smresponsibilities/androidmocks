@@ -50,8 +50,10 @@ If an autosave fails during rotation, Studio can continue showing the exact
 pending edit in the same task while the process is still alive. The warning
 and Retry stay visible; the previous durable manifest is not displayed as
 that edit or rewritten in the background. Export waits until the recovered
-edit saves, and no staged output is replayed. This is not process-death
-recovery of unsaved work.
+edit saves, and no staged output is replayed. If Retry cannot write the original,
+Save recovery copy saves the exact in-memory scene under a new name without
+changing the original or its backup. A saved copy can open in a fresh task;
+unwritten edits are not recovered after process death.
 The minimum-SDK suite
 checks the native chooser boundary; the API 36 suite also requires genuine
 multi-resume in two nonoverlapping Android tasks, focus transfer by touch,

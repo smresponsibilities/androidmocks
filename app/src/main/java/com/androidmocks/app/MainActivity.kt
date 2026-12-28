@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
     private var projectCopySaved by mutableStateOf<String?>(null)
     private var projectForkRange by mutableStateOf<MotionReviewRange?>(null)
     private var projectRecoveryCopy by mutableStateOf<ProjectRecoveryCopy?>(null)
+    private var failedEditAtOpen by mutableStateOf<ProjectRecoveryCopy?>(null)
     private var projectLoading by mutableStateOf(true)
     private var projectOpenMessage by mutableStateOf<Int?>(null)
     private var openingProject = false
@@ -325,7 +326,11 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (!isDestroyed && projectEditorSession===session && document?.revision==value.revision && document?.projectId==value.projectId) {
                     projectSaveFailed = result.isFailure
-                    if (result.isSuccess) { projectRecovered = false; resumedUnsavedDraft=false }
+                    if (result.isSuccess) {
+                        projectRecovered = false
+                        resumedUnsavedDraft=false
+                        failedEditAtOpen=null
+                    }
                 }
             }
         }
@@ -455,6 +460,7 @@ class MainActivity : ComponentActivity() {
                 originalRestoreMessage = null
                 projectRecovered = result.recovered
                 projectSaveFailed = result.resumedUnsaved
+                failedEditAtOpen=result.failedEdit?.let { ProjectRecoveryCopy(it,result.editorSession,value) }
                 resumedUnsavedDraft = result.resumedUnsaved
                 status = R.string.fixture_waiting
                 pendingPreview = result.bitmap
@@ -470,6 +476,12 @@ class MainActivity : ComponentActivity() {
         if(source==null || owner==null || projectEditorSession!==owner || document!=source ||
             !projectSaveFailed || editor.activeGestureId!=null || source.scene!=editor.scene || source.motionIndex!=motionIndex) return
         showProjects(null,ProjectRecoveryCopy(source,owner))
+    }
+
+    private fun openFailedEditCopy(ticket:ProjectRecoveryCopy) {
+        if(failedEditAtOpen!==ticket || editor.activeGestureId!=null ||
+            ticket.resolve(document,projectEditorSession,editor.scene,motionIndex)==null) return
+        showProjects(null,ticket)
     }
 
     private fun closeProjectDialog() {
@@ -526,7 +538,7 @@ class MainActivity : ComponentActivity() {
             editor.activeGestureId != null || projectCreation == ProjectCreation.EMPTY) return
         val current = document ?: return
         val includeImage = projectCreation == ProjectCreation.WITH_IMAGE
-        if (includeImage && (missingMedia || current.screenMedia == null)) return
+        if (includeImage && !canCreateProject(ProjectCreation.WITH_IMAGE)) return
         val live = current.copy(scene=editor.scene,
             motionIndex=motionIndex.coerceIn(0,editor.scene.motion?.keyframes?.lastIndex ?: 0))
         val clip=projectForkRange
@@ -540,7 +552,7 @@ class MainActivity : ComponentActivity() {
         projectsLoading = true
         projectActionFailed = false
         projectCopySaved = null
-        val future = projectStore.fork(source,projectName,includeImage)
+        val future = projectStore.fork(source,projectName,includeImage,recovery?.failedBase)
         photoWorker.execute {
             val saved = runCatching { future.get() }.getOrNull()
             runOnUiThread {
@@ -551,6 +563,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     projectIds = (projectIds + saved.projectId).distinct().sorted()
                     projectCopySaved = saved.projectId
+                    if(recovery!=null && failedEditAtOpen===recovery) failedEditAtOpen=null
                     projectName = ""
                     if (clip!=null && projectForkRange===clip) {
                         projectForkRange=null
@@ -564,7 +577,7 @@ class MainActivity : ComponentActivity() {
     private fun canCreateProject(mode: ProjectCreation) = when(mode) {
         ProjectCreation.EMPTY -> true
         ProjectCreation.LAYOUT -> document != null
-        ProjectCreation.WITH_IMAGE -> document?.screenMedia != null && !missingMedia
+        ProjectCreation.WITH_IMAGE -> (projectRecoveryCopy?.source ?: document)?.screenMedia != null && !missingMedia
     }
 
     private fun previewPrivateCleanup() {
@@ -1129,6 +1142,9 @@ class MainActivity : ComponentActivity() {
                 val selected=motionIndex
                 val renderedTime=motionPreviewUs
                 val poseScope=remember(writer,source,editor.scene,selected) { captureMotionPoseScope() }
+                val savedRecovery=failedEditAtOpen?.takeIf {
+                    it.resolve(source,writer,editor.scene,motionIndex)!=null
+                }
                 StudioScreen(editor,status,::viewport,
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,photoPickerWaiting,photoPickerRetry,screenFit,
                     ::pickPhoto,::pickRecording,::clearPhoto,::changeFit,::cancelActivePhotoRead,photoImportCancelled,
@@ -1162,7 +1178,9 @@ class MainActivity : ComponentActivity() {
                     exportHolder.galleryCheckFor(document?.projectId)?.takeUnless { projectLoading }?.let {
                         GalleryExportReviewAction(exportHolder.checkGalleryLabel,exportHolder.confirmAnotherGallerySave,::reviewSavedGallery)
                     },galleryPanel),
-                ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},{ openRecoveryCopy(source,writer) },::listProjects,::undo,::redo)) } } }
+                ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},
+                    { openRecoveryCopy(source,writer) },savedRecovery?.let { ticket -> { openFailedEditCopy(ticket) } },
+                    ::listProjects,::undo,::redo)) } } }
     }
 
     private fun retryScreenPreview(source:ProjectDocument) {
@@ -1769,7 +1787,7 @@ private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val 
     val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit,
     val reviewGallery:GalleryExportReviewAction?,val galleryPanel:GalleryReviewPanel?)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
-    val projectActionFailed:Boolean,val retrySave:()->Unit,val recoveryCopy:()->Unit,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
+    val projectActionFailed:Boolean,val retrySave:()->Unit,val recoveryCopy:()->Unit,val priorFailedCopy:(()->Unit)?,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
 private fun StillPublication.Result.message(): Int = when (this) {
     StillPublication.Result.VERIFIED -> R.string.still_saved
@@ -1802,7 +1820,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing && !device.photoPickerWaiting && !device.screenChangeBusy,
         {motion.pausePreview(); showExport=true},viewport,longEdge,
-        project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave,project.recoveryCopy,
+        project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave,project.recoveryCopy,project.priorFailedCopy,
         primaryTools={ pinned ->
             if(tab.intValue==MOTION_INSPECTOR_TAB) state.scene.motion?.let { timeline ->
                 MotionTransport(timeline,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.poseScope,

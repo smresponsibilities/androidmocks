@@ -115,6 +115,61 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
             Files.move(temp.toPath(),destination.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
         } finally { temp.delete() }
     }
+    /** A failed autosave may leave one private recovery draft beside an unchanged
+     * primary. It is evidence for an explicit copy, not a replacement primary.
+     * A draft cannot introduce media that the committed project does not protect. */
+    @Synchronized fun stageFailedEdit(base:T,draft:T) {
+        val id=codec.id(base)
+        val committed=load(id) as? Loaded.Found ?: return
+        if(committed.recovered || committed.value!=base || !eligibleFailedEdit(base,draft)) return
+        val file=File(path(id),"failed-edit-v1")
+        if(present(file) && !regular(file)) return
+        val prior=readFailedEdit(base)
+        if(prior!=null && codec.revision(prior)>=codec.revision(draft)) return
+        val encoded=codec.encode(draft)
+        if(encoded.size !in 1..maxManifestBytes || codec.decode(encoded)!=draft) return
+        atomicWrite(file,byteArrayOf(1)+manifestDigest(codec.encode(base))+manifestDigest(encoded)+encoded)
+    }
+
+    @Synchronized fun readFailedEdit(base:T):T? = try {
+        val id=codec.id(base)
+        val file=File(path(id),"failed-edit-v1")
+        val current=if(regular(file)) load(id) as? Loaded.Found else null
+        if(current==null || current.recovered || current.value!=base) null
+        else {
+            val size=file.length()
+            if(size !in 66L..(65L+maxManifestBytes)) null
+            else java.io.DataInputStream(file.inputStream()).use { input ->
+                val source=ByteArray(32)
+                val proof=ByteArray(32)
+                val payload=ByteArray(size.toInt()-65)
+                val version=input.readUnsignedByte()
+                input.readFully(source); input.readFully(proof); input.readFully(payload)
+                if(version!=1 || input.read()!=-1 || !MessageDigest.isEqual(source,manifestDigest(codec.encode(base))) ||
+                    !MessageDigest.isEqual(proof,manifestDigest(payload))) null
+                else codec.decode(payload).takeIf { eligibleFailedEdit(base,it) }
+            }
+        }
+    } catch (_:Exception) { null }
+
+    @Synchronized fun clearFailedEdit(base:T,draft:T?=null) {
+        val id=codec.id(base)
+        val file=File(path(id),"failed-edit-v1")
+        if(!regular(file)) return
+        val current=load(id) as? Loaded.Found ?: return
+        if(current.recovered || current.value!=base || draft!=null && readFailedEdit(base)!=draft) return
+        Files.deleteIfExists(file.toPath())
+    }
+
+    private fun eligibleFailedEdit(base:T,draft:T):Boolean {
+        val id=codec.id(base)
+        validate(draft,id)
+        return codec.revision(draft)>codec.revision(base) && codec.media(draft).all { hash ->
+            hash in codec.media(base) && codec.retainsSameMedia(base,draft,hash) && resolve(hash)!=null
+        }
+    }
+    private fun manifestDigest(bytes:ByteArray):ByteArray=MessageDigest.getInstance("SHA-256").digest(bytes)
+
     /** Local view state never mutates, recovers, or creates a project. */
     @Synchronized fun saveMotionBookmark(expected:T,bytes:ByteArray?) {
         require(bytes==null || bytes.size==MotionReviewResume.BOOKMARK_BYTES)

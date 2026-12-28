@@ -59,6 +59,7 @@ class GalleryStillProcessDeathTest {
             touch.tap(R.string.studio_export,StudioActionId.EXPORT)
         }
         try {
+            FailedStudioProcessFixture.verify(context,touch)
             studio(GalleryProcessFixture.UNRELATED).use { scenario ->
                 openExport(scenario,GalleryProcessFixture.UNRELATED)
                 touch.assertActionable(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
@@ -106,7 +107,8 @@ class GalleryStillProcessDeathTest {
         }
         File(context.cacheDir,GalleryProcessFixture.VERIFIED).writeText(
             "stoppedPid=$oldPid\nrestartedPid=$newPid\nwrongProjectNoCheck=true\npreviewOnlyAfterExplicitCheck=true\n" +
-                "bothProjectsExactVisibleBytes=true\noneSyntheticRowPerProject=true\nsyntheticRowsRemoved=true\n")
+                "bothProjectsExactVisibleBytes=true\noneSyntheticRowPerProject=true\nsyntheticRowsRemoved=true\n" +
+                "failedStudioEditRecoveredAsSeparateExactCopy=true\n")
     }
 }
 
@@ -137,6 +139,7 @@ internal object GalleryProcessFixture {
     fun prepareVisibleButUnacknowledged() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val app=context.applicationContext as StudioApplication
+        FailedStudioProcessFixture.prepare(context)
         app.projectStore.open(ProjectOpenRequest.DebugFixture(PROJECT)).get(15,TimeUnit.SECONDS)
         val checkpoint=app.galleryStillCheckpoint
         val resolver=context.contentResolver

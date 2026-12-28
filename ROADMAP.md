@@ -52,8 +52,12 @@ and Retry stay visible; the previous durable manifest is not displayed as
 that edit or rewritten in the background. Export waits until the recovered
 edit saves, and no staged output is replayed. If Retry cannot write the original,
 Save recovery copy saves the exact in-memory scene under a new name without
-changing the original or its backup. A saved copy can open in a fresh task;
-unwritten edits are not recovered after process death.
+changing the original or its backup. When autosave cannot write, Studio also tries to keep a bounded private recovery
+record. After process restart, an unchanged primary can offer an explicit copy
+of that edit; it never replays it into the original. This works for layouts and
+screens still verified in the committed project, not newly imported media that
+only lived in memory. A corrupt or obsolete record is ignored. If storage
+cannot write the recovery record either, there is no recovery promise.
 The minimum-SDK suite
 checks the native chooser boundary; the API 36 suite also requires genuine
 multi-resume in two nonoverlapping Android tasks, focus transfer by touch,

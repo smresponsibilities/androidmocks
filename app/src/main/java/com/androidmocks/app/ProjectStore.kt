@@ -38,7 +38,19 @@ internal class ProjectStore(
     private val providerRead=ProviderPhotoLanes()
     // Same serialized I/O lane as save and delete; the latest successful open owns the writer.
     private val editorSessions=mutableMapOf<String,ProjectEditorSession>()
-    private val saves = ProjectSaveQueue(io,ProjectDocument::projectId,ProjectDocument::revision, { storage.save(it,existingOnly=true) },saveDebounceMs)
+    private val saves:ProjectSaveQueue<ProjectDocument> =
+        ProjectSaveQueue(io,ProjectDocument::projectId,ProjectDocument::revision,::writeSave,saveDebounceMs)
+
+    private fun writeSave(value:ProjectDocument) {
+        val base=saves.committedValue(value.projectId) ?: editorSessions[value.projectId]?.durableAtOpen
+        try {
+            storage.save(value,existingOnly=true)
+        } catch(failure:Exception) {
+            if(base!=null) runCatching { storage.stageFailedEdit(base,value) }
+            throw failure
+        }
+        runCatching { storage.clearFailedEdit(value) }
+    }
 
     companion object {
         fun get(context: Context): ProjectStore =
@@ -68,7 +80,7 @@ internal class ProjectStore(
     })
     internal class OpenProject(val document: ProjectDocument, val recovered: Boolean,
         val bitmap: Bitmap?, val missingMedia: Boolean,val editorSession: ProjectEditorSession,
-        val motionReview: MotionReviewResume.Review?,val resumedUnsaved:Boolean=false) {
+        val motionReview: MotionReviewResume.Review?,val resumedUnsaved:Boolean=false,val failedEdit:ProjectDocument?=null) {
         val palette: List<Int> = bitmap?.let(::photoPalette).orEmpty()
     }
 
@@ -153,7 +165,8 @@ internal class ProjectStore(
                 MotionReviewResume.restoreBookmark(document,it,motionBookmarkDigest(document))
             }
         }.getOrNull() else null
-        OpenProject(document,opened.recovered,bitmap,missingMedia,session,review,unsavedBase!=null)
+        val failedEdit=if(unsavedBase==null && !opened.recovered) storage.readFailedEdit(document) else null
+        OpenProject(document,opened.recovered,bitmap,missingMedia,session,review,unsavedBase!=null,failedEdit)
     })
 
     private fun requireExisting(id: String): ProjectStorage.Loaded.Found<ProjectDocument> = when (val loaded=storage.load(id)) {
@@ -172,7 +185,8 @@ internal class ProjectStore(
 
     /** Fork the exact supplied edit snapshot without writing the source or changing selection.
      * Only a full copy accesses the existing image blob; layout recovery works without it. */
-    fun fork(source: ProjectDocument,newId: String,includeImage: Boolean): Future<ProjectDocument> = io.submit(Callable {
+    fun fork(source: ProjectDocument,newId: String,includeImage: Boolean,failedBase:ProjectDocument?=null): Future<ProjectDocument> = io.submit(Callable {
+        if(failedBase!=null && storage.readFailedEdit(failedBase)!=source) throw IOException("The recovery draft changed")
         val result = source.fork(newId,includeImage)
         val image = result.screenMedia
         if (image == null) storage.createNew(result)
@@ -183,6 +197,7 @@ internal class ProjectStore(
             }
             storage.createNew(result)
         }
+        if(failedBase!=null) runCatching { storage.clearFailedEdit(failedBase,source) }
         result
     })
 

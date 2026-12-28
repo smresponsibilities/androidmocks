@@ -67,7 +67,6 @@ internal class FixtureViewport(
         private set
     internal var modelReplacementCount = 0
         private set
-    var screenStatusListener: ((Boolean) -> Unit)? = null
     var stillScreenListener: ((StillScreenPreparation)->Unit)? = null
     var stillSurfaceListener: ((StudioSurfaceSize?)->Unit)? = null
 
@@ -87,38 +86,56 @@ internal class FixtureViewport(
         prepareScreen()
     }
 
+    private fun publishScreenState(state:StillScreenPreparation) {
+        screenPreparationPending=state==StillScreenPreparation.PREPARING
+        screenPreparationFailed=state==StillScreenPreparation.FAILED
+        stillScreenListener?.invoke(state)
+    }
+
+    /** A retry uses only the image already owned by this viewport. */
+    fun retryScreenPreparation():Boolean {
+        if(disposed || session==null || photo==null || !screenPreparationFailed) return false
+        prepareScreen()
+        return true
+    }
+
     private fun prepareScreen(retired: Bitmap? = null) {
         val generation = screenGeneration.incrementAndGet()
         if (retired != null) screenWorker.execute { retired.recycle() }
-        preparedScreen = null
-        screenPreparationFailed = false
-        val source = photo
-        val device = studioScene?.device
-        val mode = fit
-        screenPreparationPending = source != null
-        stillScreenListener?.invoke(if (source==null) StillScreenPreparation.READY else StillScreenPreparation.PREPARING)
-        if (source == null || device == null) {
-            if (source == null) {
-                try { session?.clearScreen(); requestRender() }
-                catch (failure: RuntimeException) { fail(failure) }
+        preparedScreen=null
+        val source=photo
+        val device=studioScene?.device
+        val mode=fit
+        publishScreenState(StillScreenPreparation.PREPARING)
+        if(source==null) {
+            try {
+                session?.clearScreen()
+                publishScreenState(StillScreenPreparation.READY)
+                requestRender()
+            } catch(failure:RuntimeException) {
+                publishScreenState(StillScreenPreparation.FAILED)
+                fail(failure)
             }
             return
         }
+        if(device==null) return
         screenWorker.execute {
-            if (screenGeneration.get() != generation) return@execute
-            val result = try { screenPixels(source,device,mode) }
-                catch (_: RuntimeException) { null }
+            if(screenGeneration.get()!=generation) return@execute
+            val result=try { screenPixels(source,device,mode) }
+                catch (_:RuntimeException) { null }
             screenHandler.post {
-                if (disposed || screenGeneration.get() != generation) return@post
-                screenPreparationPending = false
-                screenPreparationFailed = result == null
-                stillScreenListener?.invoke(if(result==null) StillScreenPreparation.FAILED else StillScreenPreparation.READY)
-                if (result != null) {
-                    preparedScreen = result
-                    try { session?.setScreen(result); requestRender() }
-                    catch (failure: RuntimeException) { fail(failure) }
+                if(disposed || screenGeneration.get()!=generation) return@post
+                try {
+                    val committed=ScreenTextureCommit.finish(result,bind={ pixels ->
+                        session?.setScreen(pixels)
+                        preparedScreen=pixels
+                    },clear={ session?.clearScreen() })
+                    publishScreenState(committed)
+                    requestRender()
+                } catch(failure:RuntimeException) {
+                    publishScreenState(StillScreenPreparation.FAILED)
+                    fail(failure)
                 }
-                screenStatusListener?.invoke(result != null)
             }
         }
     }
@@ -433,7 +450,6 @@ internal class FixtureViewport(
         holder.removeCallback(this)
         statusListener = null
         studioTouch = null
-        screenStatusListener = null
         stillScreenListener = null
         stillSurfaceListener = null
         screenGeneration.incrementAndGet()

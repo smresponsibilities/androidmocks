@@ -58,27 +58,29 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         }
 
         var previous:CompactTapTarget?=null
-        var accepted:CompactTapTarget?=null
         var lastClear=Long.MIN_VALUE
         val deadline=SystemClock.elapsedRealtime()+22_000L
         do {
-            // Compose replaces the Orbit starters as a whole after authoring;
-            // do not reuse cached child identities from the outgoing tree.
+            // Compose replaces whole controls during authoring and animates
+            // platform dialogs. Never reuse an outgoing node or touch while its bounds move.
             val now=SystemClock.elapsedRealtime()
             if(Build.VERSION.SDK_INT>=33 && (lastClear==Long.MIN_VALUE || now-lastClear>=400)) {
                 ui.clearCache()
                 lastClear=now
             }
             val current=inspect()
-            if(current!=null && current==previous && inspect()==current) accepted=current
-            previous=current
-            if(accepted!=null) break
+            if(current!=null && current==previous && inspect()==current) {
+                val final=inspect()
+                if(final==current) return current
+                // No input was sent. Re-attest all requirements in the original
+                // deadline, rather than touching stale bounds or replaying a press.
+                last="control moved before input: previous=${current.bounds} current=${final?.bounds}"
+                previous=final
+            } else previous=current
             SystemClock.sleep(100L)
         } while(SystemClock.elapsedRealtime()<deadline)
 
-        val target=accepted ?: throw AssertionError("Compact action '$label' ($tag) not attested: $last")
-        assertEquals("Foreground control changed just before touch: $tag",target,inspect())
-        return target
+        throw AssertionError("Compact action '$label' ($tag) not attested: $last")
     }
 
     fun assertActionable(id:Int,tag:String) { target(id,tag) }

@@ -360,7 +360,13 @@ class StudioIntegrationTest {
         var originalId:String?=null
         val photo=Bitmap.createBitmap(120,240,Bitmap.Config.ARGB_8888)
         val bytes=java.io.ByteArrayOutputStream().use { stream ->
-            try { photo.eraseColor(Color.GREEN); assertTrue(photo.compress(Bitmap.CompressFormat.PNG,100,stream)); stream.toByteArray() }
+            try {
+                val canvas=android.graphics.Canvas(photo)
+                photo.eraseColor(Color.MAGENTA)
+                canvas.drawRect(60f,0f,120f,240f,android.graphics.Paint().apply { color=Color.CYAN })
+                assertTrue(photo.compress(Bitmap.CompressFormat.PNG,100,stream))
+                stream.toByteArray()
+            }
             finally { photo.recycle() }
         }
         try {
@@ -376,30 +382,56 @@ class StudioIntegrationTest {
                     } while(SystemClock.elapsedRealtime()<deadline)
                     throw AssertionError("Studio did not install the expected project and screen")
                 }
-                fun greenPixels():Int {
+                data class ScreenWitness(val size:com.androidmocks.model.StillSize,val mask:ByteArray) {
+                    fun distance(other:ScreenWitness):Int {
+                        assertEquals(size,other.size)
+                        return mask.indices.count { mask[it]!=other.mask[it] }
+                    }
+                    fun populations():List<Int> = (1..2).map { marker -> mask.count { it.toInt()==marker } }
+                }
+                fun frameCount():Long {
+                    var count=0L
+                    scenario.onActivity { count=checkNotNull(it.studioViewport).submittedFrameCount }
+                    return count
+                }
+                fun witnessAfter(priorFrame:Long):ScreenWitness {
                     val deadline=SystemClock.elapsedRealtime()+15_000L
                     do {
                         val received=CountDownLatch(1)
-                        val pixels=java.util.concurrent.atomic.AtomicInteger(-1)
+                        val result=java.util.concurrent.atomic.AtomicReference<ScreenWitness>()
                         var accepted=false
                         scenario.onActivity { activity ->
                             val viewport=activity.studioViewport
-                            if(viewport!=null && !viewport.screenPreparationPending &&
-                                !viewport.screenPreparationFailed && viewport.submittedFrameCount>0) {
-                                accepted=viewport.captureStill(false,256) { size,rgba ->
-                                    pixels.set((0 until size.width*size.height).count { i ->
-                                        (rgba.get(4*i+1).toInt() and 255)>180 &&
-                                            (rgba.get(4*i).toInt() and 255)<60 && (rgba.get(4*i+2).toInt() and 255)<60
-                                    })
+                            if(viewport!=null && !viewport.screenPreparationPending && !viewport.screenPreparationFailed &&
+                                viewport.submittedFrameCount>priorFrame) {
+                                accepted=viewport.captureStill(true,512) { size,rgba ->
+                                    val mask=ByteArray(size.width*size.height)
+                                    val row=IntArray(size.width)
+                                    for(y in 0 until size.height) {
+                                        com.androidmocks.model.StillPixels.rowToStraightArgb(rgba,size,y,row)
+                                        for(x in row.indices) {
+                                            val rgb=row[x]
+                                            if(Color.alpha(rgb)<224) continue
+                                            val r=Color.red(rgb); val g=Color.green(rgb); val b=Color.blue(rgb)
+                                            mask[y*size.width+x]=when {
+                                                minOf(r,b)>70 && minOf(r,b)*10>g*14 -> 1
+                                                minOf(g,b)>70 && minOf(g,b)*10>r*14 -> 2
+                                                else -> 0
+                                            }.toByte()
+                                        }
+                                    }
+                                    result.set(ScreenWitness(size,mask))
                                     received.countDown()
                                 }
                             }
                         }
-                        if(accepted && received.await(3,TimeUnit.SECONDS)) return pixels.get()
+                        if(accepted && received.await(3,TimeUnit.SECONDS)) return checkNotNull(result.get())
                         SystemClock.sleep(100)
                     } while(SystemClock.elapsedRealtime()<deadline)
-                    throw AssertionError("No actual Studio still after changing the screen")
+                    throw AssertionError("No native still after a new submitted frame (previous=$priorFrame)")
                 }
+                val empty=witnessAfter(0)
+                val beforeImport=frameCount()
                 val imported=store.importPhotoStream { bytes.inputStream() }.get(10,TimeUnit.SECONDS)
                 scenario.onActivity { studio ->
                     originalId=checkNotNull(studio.activeDocument).projectId
@@ -407,27 +439,43 @@ class StudioIntegrationTest {
                 }
                 val id=checkNotNull(originalId)
                 val original=awaitDocument { it.projectId==id && it.screenMedia==imported.media }
-                val withImage=greenPixels()
-                assertTrue("Synthetic screen must be visible in the actual still",withImage>100)
+                val withImage=witnessAfter(beforeImport)
+                val separation=withImage.distance(empty)
+                assertTrue("The actual screen must contain both supplied colors, not the fixture: " +
+                    "screen=${withImage.populations()} default=${empty.populations()} delta=$separation",
+                    withImage.populations().all { it>=100 } && separation>=240)
+                val beforeRemove=frameCount()
                 verifiedStudioAction(R.string.photo_clear,StudioActionId.REMOVE_SCREEN_IMAGE)
                 val removed=awaitDocument { it.projectId==id && it.screenMedia==null }
                 assertEquals(original.revision+1,removed.revision)
                 assertEquals(original.scene,removed.scene)
-                val withoutImage=greenPixels()
-                assertTrue("Removal must change the actual rendered screen",withoutImage<withImage/2)
+                val withoutImage=witnessAfter(beforeRemove)
+                assertTrue("Removal must return to the baseline native screen, not keep the previous texture: " +
+                    "baselineDelta=${withoutImage.distance(empty)} imageDelta=${withoutImage.distance(withImage)}",
+                    withoutImage.distance(empty)<=maxOf(8,separation/10) && withoutImage.distance(withImage)>=separation*9/10)
 
                 // An intervening scene edit must survive image recovery; the image button is not a scene rollback.
                 scenario.onActivity { it.selectBackground(com.androidmocks.model.StudioBackground.IVORY) }
                 val styled=awaitDocument { it.screenMedia==null && it.scene.background==com.androidmocks.model.StudioBackground.IVORY }
+                val beforeUndo=frameCount()
                 verifiedStudioAction(R.string.photo_remove_undo,StudioActionId.UNDO_REMOVE_SCREEN_IMAGE)
                 val restored=awaitDocument { it.projectId==id && it.screenMedia==imported.media }
                 assertEquals(styled.revision+1,restored.revision)
                 assertEquals(styled.scene,restored.scene)
-                val restoredGreen=greenPixels()
-                assertTrue("Recovered screen must render the original green image",restoredGreen>=withImage*9/10)
+                val restoredPixels=witnessAfter(beforeUndo)
+                assertTrue("Undo must restore the original native screen mask under the new backdrop: " +
+                    "restored=${restoredPixels.populations()} originalDelta=${restoredPixels.distance(withImage)}",
+                    restoredPixels.populations().all { it>=100 } &&
+                        restoredPixels.distance(withImage)<=maxOf(8,separation/10) &&
+                        restoredPixels.distance(withoutImage)>=separation*9/10)
+                android.util.Log.i("AndroidMocksScreenUndo","twoMarkers=true changedPixels=$separation " +
+                    "removedBaselineDelta=${withoutImage.distance(empty)} restoredSourceDelta=${restoredPixels.distance(withImage)}")
                 assertEquals(restored,(store.load(id).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
                 val decoded=store.decodePhoto(imported.media).get(10,TimeUnit.SECONDS)
-                try { assertEquals(Color.GREEN,decoded.getPixel(60,120)) } finally { decoded.recycle() }
+                try {
+                    assertEquals(Color.MAGENTA,decoded.getPixel(30,120))
+                    assertEquals(Color.CYAN,decoded.getPixel(90,120))
+                } finally { decoded.recycle() }
                 verifiedStudioWindow { it.assertAbsent(StudioActionId.UNDO_REMOVE_SCREEN_IMAGE) }
 
                 verifiedStudioAction(R.string.photo_clear,StudioActionId.REMOVE_SCREEN_IMAGE)

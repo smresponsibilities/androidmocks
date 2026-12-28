@@ -10,6 +10,20 @@ internal data class StudioSurfaceSize(val width: Int,val height: Int) {
 
 internal enum class StillScreenPreparation { READY, PREPARING, FAILED }
 
+/** Do not publish READY before the exact texture has been bound. A failed
+ * preparation must detach previous pixels instead of leaving them under the new source.
+ */
+internal object ScreenTextureCommit {
+    fun <T:Any> finish(prepared:T?,bind:(T)->Unit,clear:()->Unit):StillScreenPreparation {
+        if(prepared==null) {
+            clear()
+            return StillScreenPreparation.FAILED
+        }
+        bind(prepared)
+        return StillScreenPreparation.READY
+    }
+}
+
 internal enum class StillExportBlock(val label: Int) {
     IN_PROGRESS(R.string.still_working),
     PROJECT_UNAVAILABLE(R.string.still_project_unavailable),

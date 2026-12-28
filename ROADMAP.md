@@ -110,6 +110,9 @@ New screenshot imports reject animated PNG and WebP consistently instead of
 letting a platform decoder silently choose a fallback frame. Studio leaves the
 previous screen and its authored motion in place, and offers the recording-frame
 route separately for video. Existing saved image identities are not rewritten.
+If preparing a screen texture fails, Studio clears the previous texture and
+blocks still export. Retry screen preview uses the already-owned original;
+it does not request another provider grant or replace the project's image.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.

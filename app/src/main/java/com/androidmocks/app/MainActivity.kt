@@ -1088,7 +1088,9 @@ class MainActivity : ComponentActivity() {
                 DeviceTools(::selectDevice,::selectFinish,hasPhoto,importing,photoError,photoPickerWaiting,photoPickerRetry,screenFit,
                     ::pickPhoto,::pickRecording,::clearPhoto,::changeFit,::cancelActivePhotoRead,photoImportCancelled,
                     screenChangeBusy,screenChangeNotice,removedScreen?.takeIf { it.canRestore(writer,source) }
-                        ?.let { ticket -> { undoScreenRemoval(ticket) } },::pickOriginalPhoto,
+                        ?.let { ticket -> { undoScreenRemoval(ticket) } },
+                    if(stillScreenPreparation==StillScreenPreparation.FAILED && status!=R.string.fixture_error &&
+                        source?.screenMedia!=null && !missingMedia) ({ retryScreenPreview(source) }) else null,::pickOriginalPhoto,
                     originalPhotoRequest!=null || restoringOriginal,originalRestoreMessage,recordingPickerWaiting,recordingNotice),
                 PoseTools(::selectComposition,::resetCamera,{zoom(.85)},{zoom(1.18)},::adjustPose,::saveNamedPose,::recallNamedPose,::removeNamedPose),
                 LookTools(::selectBackground,::selectLighting,::setContactShadows,::selectFocus,photoPalette,::selectPaletteBackground,
@@ -1118,14 +1120,16 @@ class MainActivity : ComponentActivity() {
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},::listProjects,::undo,::redo)) } } }
     }
 
+    private fun retryScreenPreview(source:ProjectDocument) {
+        if(document!==source || projectLoading || missingMedia || exportingOrImporting() ||
+            editor.activeGestureId!=null || stillScreenPreparation!=StillScreenPreparation.FAILED) return
+        studioViewport?.retryScreenPreparation()
+    }
+
     private fun viewport(): FixtureViewport = studioViewport ?: FixtureViewport(this).apply {
         statusListener = { status = it }
         studioTouch = { event -> touch.handle(event) }
         showStudioScene(displayScene())
-        screenStatusListener = { ok ->
-            if(!ok && photoError==null) photoError=R.string.photo_error
-            else if(ok && photoError==R.string.photo_error) photoError=null
-        }
         stillScreenListener = { stillScreenPreparation=it }
         stillSurfaceListener = { stillSurface=it }
         changeScreenFit(screenFit)
@@ -1680,7 +1684,7 @@ private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseF
     val pickPhoto:()->Unit,val pickRecording:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit,
     val cancelPhotoRead:()->Unit,val photoImportCancelled:Boolean,
     val screenChangeBusy:Boolean,val screenChangeNotice:Int?,val undoScreenRemoval:(()->Unit)?,
-    val pickOriginal:()->Unit,val originalBusy:Boolean,val originalMessage:Int?,val recordingPickerWaiting:Boolean,val recordingNotice:Int?)
+    val retryScreenPreview:(()->Unit)?,val pickOriginal:()->Unit,val originalBusy:Boolean,val originalMessage:Int?,val recordingPickerWaiting:Boolean,val recordingNotice:Int?)
 private data class PoseTools(val chooseComposition:(StudioComposition)->Unit,val reset:()->Unit,
     val zoomIn:()->Unit,val zoomOut:()->Unit,val adjustPose:(PoseAxis,Double)->Unit,
     val saveNamed:(String)->Unit,val recallNamed:(String)->Unit,val removeNamed:(String)->Unit)
@@ -1779,6 +1783,12 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         device.photoError?.let { note ->
                             Text(stringResource(note),modifier=Modifier.studioActionId(StudioActionId.SCREEN_IMAGE_ERROR)
                                 .semantics { liveRegion=LiveRegionMode.Polite })
+                        }
+                        device.retryScreenPreview?.let { retry ->
+                            Text(stringResource(R.string.photo_preview_failed),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                            TextButton(onClick=retry,enabled=photoToolsReady,modifier=Modifier.heightIn(min=48.dp)) {
+                                Text(stringResource(R.string.photo_retry_preview))
+                            }
                         }
                         // Keep screen sources and recovery near the start of the compact Device inspector.
                         OutlinedButton(onClick=device.pickRecording,enabled=photoToolsReady,

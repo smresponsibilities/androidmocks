@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -34,6 +36,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -97,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private var projectId by mutableStateOf("default")
     private var testProject = false
     private var projectsOpen by mutableStateOf(false)
+    private var projectDialogGeneration by mutableIntStateOf(0)
     private var projectsLoading by mutableStateOf(false)
     private var projectIds by mutableStateOf<List<String>>(emptyList())
     private var projectActionFailed by mutableStateOf(false)
@@ -502,6 +506,7 @@ class MainActivity : ComponentActivity() {
     private fun showProjects(clip: MotionReviewRange?,recovery:ProjectRecoveryCopy?=null) {
         if (projectLoading || exportingOrImporting() || projectsLoading) return
         pauseMotion()
+        projectDialogGeneration++
         projectsOpen = true
         projectsLoading = true
         projectActionFailed = false
@@ -617,78 +622,92 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable private fun ProjectDialogs() {
         cleanupUi?.let { state -> PrivateCleanupDialog(state,{cleanupUi=null},::applyPrivateCleanup) }
         val recovery=projectRecoveryCopy
-        if (projectsOpen && cleanupUi==null) AlertDialog(onDismissRequest=::closeProjectDialog,
-            title={ Text(stringResource(when {
-                recovery!=null -> R.string.project_recovery_copy
-                projectForkRange!=null -> R.string.motion_copy_review
-                else -> R.string.project_list
-            })) },
-            text={ Column(Modifier.heightIn(max=350.dp).verticalScroll(rememberScrollState())) {
-                val busy = projectsLoading || projectLoading
-                if (busy) CircularProgressIndicator()
-                if (projectActionFailed) Text(stringResource(R.string.project_action_failed))
-                projectOpenMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
-                if (recovery!=null) {
-                    Text(stringResource(R.string.project_recovery_copy_note,recovery.source.projectId))
-                    if(!recovery.mediaAvailable) Text(stringResource(R.string.project_recovery_missing_screen),
-                        modifier=Modifier.studioActionId(StudioActionId.RECOVERY_MISSING_SCREEN))
-                }
-                if (projectForkRange!=null) Text(stringResource(R.string.motion_copy_review_note))
-                projectCopySaved?.let { savedCopy ->
-                    Text(stringResource(R.string.project_copy_saved,savedCopy.saved.projectId),
+        if(projectsOpen && cleanupUi==null) key(projectDialogGeneration) {
+            val busy=projectsLoading || projectLoading
+            val saved=projectCopySaved
+            val dismiss:()->Unit={ if(!busy) closeProjectDialog() }
+            StudioProjectDialog(
+                title=stringResource(when {
+                    recovery!=null -> R.string.project_recovery_copy
+                    projectForkRange!=null -> R.string.motion_copy_review
+                    else -> R.string.project_list
+                }),
+                onDismiss=dismiss,
+                status={
+                    if(projectActionFailed) Text(stringResource(R.string.project_action_failed))
+                    projectOpenMessage?.let { Text(stringResource(it),
+                        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
+                    if(saved!=null) Text(stringResource(R.string.project_copy_saved,saved.saved.projectId),
                         modifier=Modifier.studioActionId(StudioActionId.PROJECT_COPY_SAVED)
                             .semantics { liveRegion=LiveRegionMode.Polite })
-                    TextButton(onClick={ openProject(savedCopy) },enabled=!busy,
-                        modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.OPEN_SAVED_COPY)) {
-                        Text(stringResource(R.string.project_copy_open))
+                },
+                form={ finishTyping ->
+                    if(busy) CircularProgressIndicator()
+                    if(recovery!=null) {
+                        Text(stringResource(R.string.project_recovery_copy_note,recovery.source.projectId))
+                        if(!recovery.mediaAvailable) Text(stringResource(R.string.project_recovery_missing_screen),
+                            modifier=Modifier.studioActionId(StudioActionId.RECOVERY_MISSING_SCREEN))
                     }
-                }
-                if (projectForkRange==null && recovery==null) {
-                    if (!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
-                    TextButton(onClick=::previewPrivateCleanup,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)) {
-                        Text(stringResource(R.string.project_storage_review))
+                    if(projectForkRange!=null) Text(stringResource(R.string.motion_copy_review_note))
+                    OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
+                        enabled=!busy,singleLine=true,
+                        modifier=Modifier.fillMaxWidth().studioActionId(StudioActionId.PROJECT_NAME),
+                        label={ Text(stringResource(R.string.project_name)) },
+                        keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
+                        keyboardActions=KeyboardActions(onDone={ finishTyping() }))
+                    Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
+                    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        ProjectCreation.entries.filter { projectForkRange==null && recovery==null || it!=ProjectCreation.EMPTY }.forEach { mode ->
+                            FilterChip(selected=projectCreation==mode,onClick={projectCreation=mode},
+                                enabled=!busy && canCreateProject(mode),label={Text(stringResource(mode.label))})
+                        }
                     }
-                    for (id in projectIds) Row(verticalAlignment=Alignment.CenterVertically) {
-                        TextButton(onClick={ openProject(ProjectOpenRequest.Existing(id)) },enabled=!busy && id!=document?.projectId,
-                            modifier=Modifier.weight(1f)) { Text(id) }
-                        if(id!=document?.projectId) TextButton(onClick={ projectDelete=id },enabled=!busy) { Text(stringResource(R.string.project_delete)) }
-                    }
-                }
-                OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
-                    enabled=!busy,singleLine=true,modifier=Modifier.studioActionId(StudioActionId.PROJECT_NAME),
-                    label={ Text(stringResource(R.string.project_name)) })
-                Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
-                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    ProjectCreation.entries.filter { projectForkRange==null && recovery==null || it!=ProjectCreation.EMPTY }.forEach { mode ->
-                        FilterChip(selected=projectCreation==mode,onClick={projectCreation=mode},
-                            enabled=!busy && canCreateProject(mode),label={Text(stringResource(mode.label))})
-                    }
-                }
-                if (projectCreation != ProjectCreation.EMPTY) {
-                    Text(stringResource(if(projectCreation == ProjectCreation.LAYOUT)
+                    if(projectCreation!=ProjectCreation.EMPTY) Text(stringResource(if(projectCreation==ProjectCreation.LAYOUT)
                         R.string.project_copy_layout_help else R.string.project_copy_image_help),
                         style=MaterialTheme.typography.bodySmall)
-                }
-            } },confirmButton={
-                TextButton(onClick={ if (projectCreation == ProjectCreation.EMPTY)
-                    openProject(ProjectOpenRequest.Create(projectName)) else forkProject() },
-                    modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CREATE_PROJECT),
-                    enabled=!projectLoading && !projectsLoading && canCreateProject(projectCreation) &&
-                        projectName.matches(Regex("[A-Za-z0-9_-]{1,64}")) && projectName !in projectIds) {
-                    Text(stringResource(when {
-                        projectCreation==ProjectCreation.EMPTY -> R.string.project_create
-                        recovery?.mediaAvailable==false -> R.string.project_create_layout_copy
-                        else -> R.string.project_create_copy
-                    }))
-                }
-            },
-            dismissButton={ TextButton(onClick=::closeProjectDialog,enabled=!projectLoading && !projectsLoading,
-                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_PROJECTS)) {
-                Text(stringResource(android.R.string.cancel))
-            } })
+                    if(projectForkRange==null && recovery==null) {
+                        if(!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
+                        TextButton(onClick={ finishTyping(); previewPrivateCleanup() },enabled=!busy,
+                            modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.project_storage_review)) }
+                        for(id in projectIds) Row(verticalAlignment=Alignment.CenterVertically) {
+                            TextButton(onClick={ finishTyping(); openProject(ProjectOpenRequest.Existing(id)) },
+                                enabled=!busy && id!=document?.projectId,modifier=Modifier.weight(1f)) { Text(id) }
+                            if(id!=document?.projectId) TextButton(onClick={finishTyping();projectDelete=id},enabled=!busy) {
+                                Text(stringResource(R.string.project_delete))
+                            }
+                        }
+                    }
+                },
+                actions={ finishTyping ->
+                    TextButton(onClick={finishTyping();dismiss()},enabled=!busy,
+                        modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_PROJECTS)) {
+                        Text(stringResource(android.R.string.cancel))
+                    }
+                    if(saved!=null && projectName.isEmpty()) {
+                        TextButton(onClick={ finishTyping(); openProject(saved) },enabled=!busy,
+                            modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.OPEN_SAVED_COPY)) {
+                            Text(stringResource(R.string.project_copy_open))
+                        }
+                    } else {
+                        TextButton(onClick={
+                            finishTyping()
+                            if(projectCreation==ProjectCreation.EMPTY) openProject(ProjectOpenRequest.Create(projectName)) else forkProject()
+                        },modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CREATE_PROJECT),
+                            enabled=!busy && canCreateProject(projectCreation) &&
+                                projectName.matches(Regex("[A-Za-z0-9_-]{1,64}")) && projectName !in projectIds) {
+                            Text(stringResource(when {
+                                projectCreation==ProjectCreation.EMPTY -> R.string.project_create
+                                recovery?.mediaAvailable==false -> R.string.project_create_layout_copy
+                                else -> R.string.project_create_copy
+                            }))
+                        }
+                    }
+                })
+        }
         projectDelete?.let { id -> AlertDialog(onDismissRequest={projectDelete=null},
             title={Text(stringResource(R.string.project_delete))},text={Text(id)},
             confirmButton={TextButton(onClick={deleteProject(id)}){Text(stringResource(R.string.project_delete))}},

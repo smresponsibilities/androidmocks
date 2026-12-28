@@ -67,9 +67,13 @@ internal object FailedStudioProcessFixture {
     private fun awaitExactRender(scenario:ActivityScenario<MainActivity>,expected:ProjectDocument) {
         val deadline=SystemClock.elapsedRealtime()+20_000L
         var rendered=false
+        var last="no current Studio"
         do {
             scenario.onActivity { activity ->
-                rendered=activity.activeDocument==expected && activity.studioViewport?.let {
+                val view=activity.studioViewport
+                last="exactDocument=${activity.activeDocument==expected} view=${view?.presentationState()} " +
+                    "exactCamera=${view?.displayedStudioRig==expected.scene.studioRig}"
+                rendered=activity.activeDocument==expected && view?.let {
                     it.surfaceBound && it.holder.surface.isValid && !it.screenPreparationFailed &&
                         !it.screenPreparationPending && it.submittedFrameCount>0 &&
                         it.displayedStudioRig==expected.scene.studioRig
@@ -77,7 +81,7 @@ internal object FailedStudioProcessFixture {
             }
             if(!rendered) SystemClock.sleep(60)
         } while(!rendered && SystemClock.elapsedRealtime()<deadline)
-        assertTrue("Only the exact requested project and camera may render",rendered)
+        assertTrue("Only the exact requested project and camera may render: $last",rendered)
     }
 
     private fun renderedMask(scenario:ActivityScenario<MainActivity>):BooleanArray {

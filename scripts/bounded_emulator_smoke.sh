@@ -202,7 +202,9 @@ grep -q 'Status: ok' "$out/studio-launch.txt" || studio_failed=1
 adb_cmd shell am force-stop com.androidmocks.app
 adb_cmd shell run-as com.androidmocks.app rm -rf cache/studio-visual
 studio_rc=0
-timeout -k 5s 360s adb -s "$serial" shell am instrument -w -r \
+source scripts/studio_guest_keyboard.sh
+with_studio_guest_keyboard "$serial" "$out/studio-guest-keyboard-setting.txt" \
+  timeout -k 5s 360s adb -s "$serial" shell am instrument -w -r \
   -e class com.androidmocks.app.StudioIntegrationTest \
   com.androidmocks.app.test/androidx.test.runner.AndroidJUnitRunner \
   | tr -d '\r' | tee "$out/studio-instrumentation.txt" || studio_rc=$?

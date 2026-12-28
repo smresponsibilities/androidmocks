@@ -66,6 +66,9 @@ If that exact image is later missing or damaged, an intact recovery record
 can still offer **Make layout copy**. That explicit action salvages the
 authored scene and motion, never substitutes another image, and leaves the
 original untouched. A damaged or obsolete recovery record itself is ignored.
+Project and range-copy dialogs keep Save, Cancel, and Open saved copy out
+of the scrolling form and above the onscreen keyboard. The keyboard’s
+Done action only closes the keyboard; it never creates or opens a project.
 The minimum-SDK suite
 checks the native chooser boundary; the API 36 suite also requires genuine
 multi-resume in two nonoverlapping Android tasks, focus transfer by touch,

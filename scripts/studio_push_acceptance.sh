@@ -110,7 +110,9 @@ verify_crashes() {
 
 # Keep independent test groups running after one failure. Never certify a partial run.
 failed=0
-run_suite studio || failed=1
+source scripts/studio_guest_keyboard.sh
+with_studio_guest_keyboard "$serial" "$out/studio-guest-keyboard-setting.txt" run_suite studio || failed=1
+adb_cmd logcat -d -v threadtime 'AndroidMocksPickerProbe:I' '*:S' > "$out/studio-guest-touch.txt" || failed=1
 # The live reader can detach during boot, and later codec tests can fill the
 # guest's log buffers. Preserve the Studio renderer's own bounded receipt now.
 adb_cmd logcat -d -t 4000 -v threadtime \

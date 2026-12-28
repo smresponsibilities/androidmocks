@@ -1484,17 +1484,26 @@ class StudioIntegrationTest {
                 // copy preserves this original while giving the new project the exact in camera.
                 verifiedStudioAction(R.string.motion_review_copy_action,StudioActionId.OPEN_COPY_RANGE)
                 clickStudioText(R.string.motion_copy_review,performClick=false,visibleTextOnly=true,fresh=true)
-                verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
+                verifiedStudioWindow { touch ->
+                    val window=touch.focusProjectNameWithKeyboard()
+                    touch.enterProjectName("invalid copy name")
+                    touch.assertDisabledAboveKeyboard(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,window)
+                    touch.enterProjectName(copyId)
+                    touch.tapAboveKeyboard(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS,window)
+                }
                 assertEquals(ProjectStorage.Loaded.Missing,store.load(copyId).get(15,TimeUnit.SECONDS))
                 verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.DISPLAYED_PLAYHEAD,
                     context.getString(R.string.motion_time,com.androidmocks.model.MotionSeconds.format(reviewedUs),
                         com.androidmocks.model.MotionSeconds.format(timing.durationUs))) }
                 scenario.onActivity { assertSame(original,it.activeDocument) }
                 verifiedStudioAction(R.string.motion_review_copy_action,StudioActionId.OPEN_COPY_RANGE)
-                verifiedStudioWindow { it.enterProjectName(copyId) }
-                verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
-                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
-                    context.getString(R.string.project_copy_saved,copyId)) }
+                verifiedStudioWindow { touch ->
+                    val reopenedWindow=touch.focusProjectNameWithKeyboard()
+                    touch.enterProjectName(copyId)
+                    touch.tapAboveKeyboard(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,reopenedWindow)
+                    touch.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
+                        context.getString(R.string.project_copy_saved,copyId),windowId=reopenedWindow)
+                }
                 val copied=(store.load(copyId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value
                 assertEquals(timing.evaluate(inUs),copied.scene.studioRig)
                 assertEquals(0L,copied.revision)

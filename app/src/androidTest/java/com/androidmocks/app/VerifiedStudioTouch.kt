@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
@@ -17,13 +18,13 @@ import org.junit.Assert.assertTrue
  */
 internal class VerifiedStudioTouch(private val ui:UiAutomation,private val context:Context) {
     private val studioPackage get()=context.packageName
-    private data class CompactTapTarget(val windowId:Int,val bounds:Rect)
+    private data class CompactTapTarget(val windowId:Int,val bounds:Rect,val imeTop:Int?=null)
     data class TouchReceipt(val atMs:Long,val windowId:Int)
 
     /** A real screen touch in the exact labelled Android action, not a click
      * on a stale virtual node or coordinates inferred from the screenshot.
      */
-    private fun target(id:Int,tag:String):CompactTapTarget {
+    private fun target(id:Int,tag:String,imeRequired:Boolean=false,expectEnabled:Boolean=true):CompactTapTarget {
         val label=context.getString(id)
         val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()
         var last="no foreground Studio window"
@@ -48,13 +49,17 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             }
             val canClick=candidate.actionList.any { it.id==AccessibilityNodeInfo.ACTION_CLICK }
             val contained=rootBounds.contains(bounds)
+            val ime=if(imeRequired) keyboardBounds() else null
+            val aboveKeyboard=!imeRequired || ime!=null && bounds.bottom<=ime.top
             last="labelled=$labelled directLabel=$directLabel visible=${candidate.isVisibleToUser} " +
                 "enabled=${candidate.isEnabled} clickable=${candidate.isClickable} clickAction=$canClick " +
-                "inForegroundBounds=$contained widthPx=${bounds.width()} heightPx=${bounds.height()} minimumPx=$minimum"
+                "inForegroundBounds=$contained widthPx=${bounds.width()} heightPx=${bounds.height()} " +
+                "minimumPx=$minimum imeTop=${ime?.top} aboveKeyboard=$aboveKeyboard"
             if(candidate.windowId!=owner.windowId || candidate.packageName?.toString()!=studioPackage ||
-                !contained || !labelled || !candidate.isVisibleToUser || !candidate.isEnabled ||
-                !candidate.isClickable || !canClick || bounds.width()<minimum || bounds.height()<minimum) return null
-            return CompactTapTarget(owner.windowId,bounds)
+                !contained || !labelled || !candidate.isVisibleToUser || candidate.isEnabled!=expectEnabled ||
+                expectEnabled && (!candidate.isClickable || !canClick) ||
+                !aboveKeyboard || bounds.width()<minimum || bounds.height()<minimum) return null
+            return CompactTapTarget(owner.windowId,bounds,ime?.top)
         }
 
         var previous:CompactTapTarget?=null
@@ -135,38 +140,86 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         throw AssertionError("Compact Studio state '$tag' did not expose the expected visible label: $last")
     }
 
-    /** Enter a synthetic name through Android's actual editable virtual node. */
-    fun enterProjectName(value:String) {
-        val tag=StudioActionId.PROJECT_NAME
+    private fun nameField():Pair<AccessibilityNodeInfo,AccessibilityNodeInfo> {
+        val id=StudioActionId.PROJECT_NAME
         val action=AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT.id
-        val arguments=android.os.Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
-        }
         val deadline=SystemClock.elapsedRealtime()+8_000L
         do {
             val owner=foregroundStudioRoots().singleOrNull()
             val field=owner?.let { root -> nodesIn(listOf(root)).singleOrNull {
-                it.viewIdResourceName?.substringAfterLast('/')==tag
+                it.viewIdResourceName?.substringAfterLast('/')==id
             } }
             if(owner!=null && field!=null && field.refresh() && field.isVisibleToUser && field.isEnabled &&
                 field.isEditable && field.windowId==owner.windowId && field.packageName?.toString()==studioPackage &&
-                field.viewIdResourceName?.substringAfterLast('/')==tag && field.actionList.any { it.id==action }) {
-                assertTrue("Project name did not accept the real accessibility input",field.performAction(action,arguments))
-                awaitVisibleLabel(tag,value,windowId=owner.windowId)
-                return
+                field.viewIdResourceName?.substringAfterLast('/')==id && field.actionList.any { it.id==action }) {
+                return owner to field
             }
             SystemClock.sleep(100L)
         } while(SystemClock.elapsedRealtime()<deadline)
         throw AssertionError("No editable name in the foreground Studio project form")
     }
 
+    /** Enter a synthetic name through Android's actual editable virtual node. */
+    fun enterProjectName(value:String) {
+        val (owner,field)=nameField()
+        val action=AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT.id
+        val arguments=android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
+        }
+        assertTrue("Project name did not accept the real accessibility input",field.performAction(action,arguments))
+        awaitVisibleLabel(StudioActionId.PROJECT_NAME,value,windowId=owner.windowId)
+    }
+
+    private fun keyboardBounds():Rect? {
+        val minHeight=kotlin.math.ceil(64*context.resources.displayMetrics.density).toInt()
+        return ui.windows.asSequence().filter { it.type==AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            .map { Rect().also(it::getBoundsInScreen) }
+            .filter { it.height()>=minHeight && it.width()>0 }.maxByOrNull { it.width()*it.height() }
+    }
+
+    /** Ask Android for a real software IME, rather than simulating keyboard insets. */
+    fun focusProjectNameWithKeyboard():Int {
+        val (owner,field)=nameField()
+        val bounds=Rect().also(field::getBoundsInScreen)
+        val root=Rect().also(owner::getBoundsInScreen)
+        val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()
+        assertTrue("The verified editable name must itself be a valid touch target",
+            root.contains(bounds) && bounds.width()>=minimum && bounds.height()>=minimum)
+        injectTouch(StudioActionId.PROJECT_NAME,CompactTapTarget(owner.windowId,bounds))
+        val deadline=SystemClock.elapsedRealtime()+10_000L
+        do {
+            if(keyboardBounds()!=null && foregroundStudioRoots().singleOrNull()?.windowId==owner.windowId) return owner.windowId
+            SystemClock.sleep(100L)
+        } while(SystemClock.elapsedRealtime()<deadline)
+        throw AssertionError("The real Android keyboard did not open for the project dialog")
+    }
+
+    fun assertDisabledAboveKeyboard(id:Int,tag:String,windowId:Int) {
+        val candidate=target(id,tag,imeRequired=true,expectEnabled=false)
+        assertEquals("A disabled action must remain visible above the keyboard in the same form",windowId,candidate.windowId)
+    }
+
+    fun tapAboveKeyboard(id:Int,tag:String,windowId:Int):TouchReceipt {
+        val candidate=target(id,tag,imeRequired=true)
+        assertEquals("The keyboard action must remain in the same project dialog",windowId,candidate.windowId)
+        return injectTouch(tag,candidate)
+    }
+
     fun tap(id:Int,tag:String):Long=tapInWindow(id,tag).atMs
 
     fun tapInWindow(id:Int,tag:String,windowId:Int?=null):TouchReceipt {
-        val target=target(id,tag)
-        if(windowId!=null) assertEquals("Export review must keep the original input window: $tag",windowId,target.windowId)
+        val candidate=target(id,tag)
+        if(windowId!=null) assertEquals("Export review must keep the original input window: $tag",windowId,candidate.windowId)
+        return injectTouch(tag,candidate)
+    }
+
+    private fun injectTouch(tag:String,target:CompactTapTarget):TouchReceipt {
         val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()
         assertTrue("Touch window lost foreground: $tag",foregroundStudioRoots().any { it.windowId==target.windowId })
+        if(target.imeTop!=null) {
+            val now=checkNotNull(keyboardBounds()) { "The keyboard must still be visible at the actual touch" }
+            assertTrue("Input would land in the keyboard: $tag",target.bounds.bottom<=now.top)
+        }
         val started=SystemClock.uptimeMillis()
         val observed=SystemClock.elapsedRealtime()
         fun inject(kind:Int):Boolean {
@@ -183,7 +236,8 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             released=inject(MotionEvent.ACTION_UP)
             assertTrue("Touch up rejected by Android: $tag",released)
         } finally { if(!released) inject(MotionEvent.ACTION_CANCEL) }
-        Log.i("AndroidMocksPickerProbe","compactTouch=$tag widthPx=${target.bounds.width()} heightPx=${target.bounds.height()} minimumPx=$minimum")
+        val ime=target.imeTop?.let { " controlBottomPx=${target.bounds.bottom} imeTopPx=$it" }.orEmpty()
+        Log.i("AndroidMocksPickerProbe","compactTouch=$tag widthPx=${target.bounds.width()} heightPx=${target.bounds.height()} minimumPx=$minimum$ime")
         return TouchReceipt(observed,target.windowId)
     }
 

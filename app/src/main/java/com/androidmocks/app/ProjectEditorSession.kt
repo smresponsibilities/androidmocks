@@ -22,10 +22,28 @@ internal class ProjectEditorSession(val projectId: String,private val revisionFl
 
 // Process-local Activity recreation only. The serial storage lane transfers this
 // authority if another recreation happens before the first result reaches UI.
-internal class ProjectRecreationDraft(val document:ProjectDocument, writer:ProjectEditorSession) {
+internal class ProjectRecreationDraft(val document:ProjectDocument, writer:ProjectEditorSession,
+    savedRecovery:ProjectOpenRequest.SavedCopy?=null) {
     init { require(writer.hasNewEdit(document)) }
     private var owner=writer
-    fun accepts(writer:ProjectEditorSession?,pending:ProjectDocument?,durable:ProjectDocument,expectedDurable:ProjectDocument?) =
+    private var rebound=false
+    private var recovery=savedRecovery?.takeIf {
+        it.canReviewFrom(document,writer,document.scene,document.motionIndex,false)
+    }
+    @Synchronized fun accepts(writer:ProjectEditorSession?,pending:ProjectDocument?,durable:ProjectDocument,
+        expectedDurable:ProjectDocument?) =
         owner===writer && document==pending && durable==expectedDurable && document.revision>durable.revision
-    fun rebind(writer:ProjectEditorSession) { owner=writer }
+
+    @Synchronized fun rebind(writer:ProjectEditorSession) {
+        require(writer.projectId==document.projectId)
+        owner=writer
+        rebound=true
+    }
+
+    /** No disk or Bundle token. Only the UI installing the exact resumed
+     * writer can claim the saved receipt once, after the storage lane rebound. */
+    @Synchronized fun takeRecoveryCopy(current:ProjectDocument,writer:ProjectEditorSession):ProjectOpenRequest.SavedCopy? {
+        if(!rebound || owner!==writer || current!=document) return null
+        return recovery?.copy(owner=writer).also { recovery=null }
+    }
 }

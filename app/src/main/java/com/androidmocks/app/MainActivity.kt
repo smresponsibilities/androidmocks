@@ -390,9 +390,9 @@ class MainActivity : ComponentActivity() {
         projectLoading = true
         projectOpenMessage = null
         projectActionFailed = false
+        val resumeEdit=initialEditResume.takeIf { prior==null && request==startupRequest }
         val future = projectStore.open(request,prior?.projectId,remember=!testProject,
-            restoreReview=resumeStartupReview && resumeReview==null,
-            recreation=initialEditResume.takeIf { prior==null && request==startupRequest })
+            restoreReview=resumeStartupReview && resumeReview==null,recreation=resumeEdit)
         photoWorker.execute {
             val opened = runCatching { future.get() }
             val savedStill=opened.getOrNull()?.document?.projectId?.takeIf { Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q }
@@ -424,9 +424,10 @@ class MainActivity : ComponentActivity() {
                 }
                 projectsOpen = false
                 projectCopySaved = null
-                parkedRecoveryCopy = null
                 photoImportCancelled=false
                 val value = result.document
+                parkedRecoveryCopy=if(result.resumedUnsaved && !result.recovered && !result.missingMedia &&
+                    !isChangingConfigurations) resumeEdit?.takeRecoveryCopy(value,result.editorSession) else null
                 initialEditResume=null
                 initialEditorHistory=null
                 val history=resumeHistory?.restore(value,!result.recovered && !result.missingMedia)
@@ -1636,7 +1637,7 @@ class MainActivity : ComponentActivity() {
             val owner=projectEditorSession
             if(!projectLoading && source!=null && owner!=null && editor.activeGestureId==null &&
                 source.scene==editor.scene && source.motionIndex==motionIndex && owner.hasNewEdit(source))
-                ProjectRecreationDraft(source,owner)
+                ProjectRecreationDraft(source,owner,reviewableRecoveryCopy())
             else null
         }
         val history=if(document==null && openingProject) initialEditorHistory else

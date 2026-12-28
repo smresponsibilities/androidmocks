@@ -1449,7 +1449,15 @@ class StudioIntegrationTest {
                 scenario.onActivity { assertEquals(draft,it.activeDocument) }
 
                 verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
-                verifiedStudioWindow { it.assertAbsent(StudioActionId.OPEN_SAVED_COPY) }
+                verifiedStudioWindow {
+                    it.awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,context.getString(R.string.project_review_saved_copy))
+                    it.assertAbsent(StudioActionId.OPEN_SAVED_COPY)
+                }
+                scenario.recreate()
+                frame(scenario,0,expected=draft)
+                scenario.onActivity { assertEquals(draft,it.activeDocument) }
+                assertArrayEquals(exact,copyFile.readBytes())
+                assertArrayEquals(originalBytes,primary.readBytes())
                 verifiedStudioAction(R.string.project_review_saved_copy,StudioActionId.PROJECT_RECOVERY_COPY)
                 verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
                     context.getString(R.string.project_copy_saved,copyId)) }

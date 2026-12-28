@@ -114,8 +114,10 @@ backup, or starting a fresh task does not inherit that history. History is
 not serialized to disk.
 Removing an available screen image offers an explicit Undo in the same Studio
 session. A private lease keeps only that exact original recoverable, including
-after other scene edits; an image replacement, project change or session close
-retires it. Recovery reads local bytes without revisiting the photo provider.
+after other scene edits or rotation in the same task. A recreated Studio must
+reopen the exact edited document before offering Undo. A replacement, different
+source, or closed task releases the lease. Recovery reads local bytes without
+revisiting the photo provider; process death does not retain image Undo.
 New screenshot imports reject animated PNG and WebP consistently instead of
 letting a platform decoder silently choose a fallback frame. Studio leaves the
 previous screen and its authored motion in place, and offers the recording-frame

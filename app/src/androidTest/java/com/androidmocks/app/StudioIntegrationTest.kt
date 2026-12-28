@@ -457,6 +457,19 @@ class StudioIntegrationTest {
                 // An intervening scene edit must survive image recovery; the image button is not a scene rollback.
                 scenario.onActivity { it.selectBackground(com.androidmocks.model.StudioBackground.IVORY) }
                 val styled=awaitDocument { it.screenMedia==null && it.scene.background==com.androidmocks.model.StudioBackground.IVORY }
+                store.flush(id).get(15,TimeUnit.SECONDS).getOrThrow()
+                withProjectLoadBlocked(store) {
+                    repeat(2) {
+                        scenario.recreate()
+                        scenario.onActivity {
+                            assertNull("An interrupted load cannot expose an old image or Undo",it.activeDocument)
+                            assertNull(it.studioViewport)
+                        }
+                    }
+                }
+                assertEquals(styled,awaitDocument { it.projectId==id && it.screenMedia==null })
+                assertTrue("An image must not recover before explicit Undo",
+                    witnessAfter(0).distance(empty)<=maxOf(8,separation/10))
                 val beforeUndo=frameCount()
                 verifiedStudioAction(R.string.photo_remove_undo,StudioActionId.UNDO_REMOVE_SCREEN_IMAGE)
                 val restored=awaitDocument { it.projectId==id && it.screenMedia==imported.media }
@@ -468,7 +481,7 @@ class StudioIntegrationTest {
                     restoredPixels.populations().all { it>=100 } &&
                         restoredPixels.distance(withImage)<=maxOf(8,separation/10) &&
                         restoredPixels.distance(withoutImage)>=separation*9/10)
-                android.util.Log.i("AndroidMocksScreenUndo","twoMarkers=true changedPixels=$separation " +
+                android.util.Log.i("AndroidMocksScreenUndo","recreations=2 explicitUndo=true twoMarkers=true changedPixels=$separation " +
                     "removedBaselineDelta=${withoutImage.distance(empty)} restoredSourceDelta=${restoredPixels.distance(withImage)}")
                 assertEquals(restored,(store.load(id).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
                 val decoded=store.decodePhoto(imported.media).get(10,TimeUnit.SECONDS)

@@ -19,6 +19,7 @@ import android.view.MotionEvent
 import android.view.HapticFeedbackConstants
 import android.view.Choreographer
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.ViewModelProvider
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
     private var photoError by mutableStateOf<Int?>(null)
     private var screenChangeBusy by mutableStateOf(false)
     private var removedScreen by mutableStateOf<RemovedScreenImage?>(null)
+    private val retainedScreenRemoval by lazy { ViewModelProvider(this)[RetainedScreenRemoval::class.java] }
     private var screenChangeNotice by mutableStateOf<Int?>(null)
     private var photoPickerWaiting by mutableStateOf(false)
     private var photoPickerRetry by mutableStateOf(false)
@@ -430,6 +432,9 @@ class MainActivity : ComponentActivity() {
                 stillScreenPreparation=StillScreenPreparation.READY
                 pendingPreview?.recycle(); pendingPreview = null
                 forgetRemovedScreen()
+                removedScreen=if(prior==null && request==startupRequest && !result.recovered && !result.missingMedia)
+                    retainedScreenRemoval.claim(result.editorSession,value)
+                else { retainedScreenRemoval.discard(); null }
                 screenChangeNotice=null
                 projectId = value.projectId
                 projectEditorSession = result.editorSession
@@ -1524,6 +1529,14 @@ class MainActivity : ComponentActivity() {
             document?.takeUnless { projectLoading || projectRecovered || missingMedia }?.let {
                 EditorHistoryResume.capture(it,editor,motionIndex,gestureId)
             }
+        // An Undo already decoding in the old Activity may finish privately,
+        // but cannot install its result there once its token has been parked.
+        val removed=removedScreen
+        val source=document
+        val owner=projectEditorSession
+        if(removed!=null && source!=null && owner!=null && !projectLoading && !projectRecovered && !missingMedia &&
+            editor.activeGestureId==null && editor.scene==source.scene && motionIndex==source.motionIndex &&
+            retainedScreenRemoval.park(owner,source,removed,projectStore::releaseRemovedScreen)) removedScreen=null
         return RetainedStudioTasks(exportHolder,recordingRoute,freshRecordingRequest,review,draft,history)
     }
 

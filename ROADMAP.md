@@ -62,8 +62,10 @@ of that edit; it never replays it into the original. An already promoted
 private screenshot can also survive an interrupted save. The recovery record
 protects those exact local bytes from cleanup; no photo picker or provider
 grant is needed. Saving a layout-only copy does not discard the image recovery.
-Corrupt or obsolete records are ignored. If the image or recovery record never
-made it to private storage, there is no recovery promise.
+If that exact image is later missing or damaged, an intact recovery record
+can still offer **Make layout copy**. That explicit action salvages the
+authored scene and motion, never substitutes another image, and leaves the
+original untouched. A damaged or obsolete recovery record itself is ignored.
 The minimum-SDK suite
 checks the native chooser boundary; the API 36 suite also requires genuine
 multi-resume in two nonoverlapping Android tasks, focus transfer by touch,

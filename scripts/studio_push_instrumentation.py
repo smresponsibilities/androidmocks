@@ -225,12 +225,14 @@ def verify_gallery_process_death(stopped: str, resumed: str) -> dict:
     fresh = re.fullmatch(r"stoppedPid=([1-9][0-9]{0,8})\nrestartedPid=([1-9][0-9]{0,8})\n"
                          "wrongProjectNoCheck=true\npreviewOnlyAfterExplicitCheck=true\n"
                          "bothProjectsExactVisibleBytes=true\noneSyntheticRowPerProject=true\nsyntheticRowsRemoved=true\n"
-                         "failedStudioEditRecoveredAsSeparateExactCopy=true\nnewFailedScreenKeptExactOwnedBytes=true\n", resumed)
+                         "failedStudioEditRecoveredAsSeparateExactCopy=true\nnewFailedScreenKeptExactOwnedBytes=true\n"
+                         "damagedScreenLayoutRenderedWithoutOriginalImage=true\n", resumed)
     if not pid or not fresh or pid[1] != fresh[1] or fresh[1] == fresh[2]:
         raise ValueError("missing exact Gallery recovery across a verified process replacement")
     return {"stoppedPid": int(fresh[1]), "restartedPid": int(fresh[2]), "actions": 2,
             "sameProjectOnly": True, "projectsWithExactBytes": 2, "noDuplicate": True, "syntheticCleanup": True,
-            "failedStudioEditRecoveredAsSeparateExactCopy": True, "newFailedScreenKeptExactOwnedBytes": True}
+            "failedStudioEditRecoveredAsSeparateExactCopy": True, "newFailedScreenKeptExactOwnedBytes": True,
+            "damagedScreenLayoutRenderedWithoutOriginalImage": True}
 
 
 

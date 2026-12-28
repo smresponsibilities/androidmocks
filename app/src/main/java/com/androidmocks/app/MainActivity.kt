@@ -466,7 +466,7 @@ class MainActivity : ComponentActivity() {
                 originalRestoreMessage = null
                 projectRecovered = result.recovered
                 projectSaveFailed = result.resumedUnsaved
-                failedEditAtOpen=result.failedEdit?.let { ProjectRecoveryCopy(it,result.editorSession,value) }
+                failedEditAtOpen=result.failedEdit?.let { ProjectRecoveryCopy(it.value,result.editorSession,value,it.mediaAvailable) }
                 resumedUnsavedDraft = result.resumedUnsaved
                 status = R.string.fixture_waiting
                 pendingPreview = result.bitmap
@@ -588,7 +588,7 @@ class MainActivity : ComponentActivity() {
         ProjectCreation.EMPTY -> true
         ProjectCreation.LAYOUT -> document != null
         ProjectCreation.WITH_IMAGE -> (projectRecoveryCopy?.source ?: document)?.screenMedia != null &&
-            (!missingMedia || projectRecoveryCopy?.failedBase!=null)
+            projectRecoveryCopy?.mediaAvailable!=false && (!missingMedia || projectRecoveryCopy?.failedBase!=null)
     }
 
     private fun previewPrivateCleanup() {
@@ -631,7 +631,11 @@ class MainActivity : ComponentActivity() {
                 if (busy) CircularProgressIndicator()
                 if (projectActionFailed) Text(stringResource(R.string.project_action_failed))
                 projectOpenMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
-                if (recovery!=null) Text(stringResource(R.string.project_recovery_copy_note,recovery.source.projectId))
+                if (recovery!=null) {
+                    Text(stringResource(R.string.project_recovery_copy_note,recovery.source.projectId))
+                    if(!recovery.mediaAvailable) Text(stringResource(R.string.project_recovery_missing_screen),
+                        modifier=Modifier.studioActionId(StudioActionId.RECOVERY_MISSING_SCREEN))
+                }
                 if (projectForkRange!=null) Text(stringResource(R.string.motion_copy_review_note))
                 projectCopySaved?.let { savedCopy ->
                     Text(stringResource(R.string.project_copy_saved,savedCopy.saved.projectId),
@@ -674,8 +678,11 @@ class MainActivity : ComponentActivity() {
                     modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CREATE_PROJECT),
                     enabled=!projectLoading && !projectsLoading && canCreateProject(projectCreation) &&
                         projectName.matches(Regex("[A-Za-z0-9_-]{1,64}")) && projectName !in projectIds) {
-                    Text(stringResource(if (projectCreation == ProjectCreation.EMPTY)
-                        R.string.project_create else R.string.project_create_copy))
+                    Text(stringResource(when {
+                        projectCreation==ProjectCreation.EMPTY -> R.string.project_create
+                        recovery?.mediaAvailable==false -> R.string.project_create_layout_copy
+                        else -> R.string.project_create_copy
+                    }))
                 }
             },
             dismissButton={ TextButton(onClick=::closeProjectDialog,enabled=!projectLoading && !projectsLoading,

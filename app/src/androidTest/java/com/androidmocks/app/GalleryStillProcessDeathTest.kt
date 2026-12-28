@@ -108,7 +108,7 @@ class GalleryStillProcessDeathTest {
         File(context.cacheDir,GalleryProcessFixture.VERIFIED).writeText(
             "stoppedPid=$oldPid\nrestartedPid=$newPid\nwrongProjectNoCheck=true\npreviewOnlyAfterExplicitCheck=true\n" +
                 "bothProjectsExactVisibleBytes=true\noneSyntheticRowPerProject=true\nsyntheticRowsRemoved=true\n" +
-                "failedStudioEditRecoveredAsSeparateExactCopy=true\nnewFailedScreenKeptExactOwnedBytes=true\n")
+                "failedStudioEditRecoveredAsSeparateExactCopy=true\nnewFailedScreenKeptExactOwnedBytes=true\ndamagedScreenLayoutRenderedWithoutOriginalImage=true\n")
     }
 }
 

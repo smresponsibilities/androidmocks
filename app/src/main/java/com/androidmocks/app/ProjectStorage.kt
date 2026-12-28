@@ -34,6 +34,7 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         data class Unsupported(val version: Int): Loaded<Nothing>
         data class Corrupt(val reason: String): Loaded<Nothing>
     }
+    data class RecoveryDraft<T>(val value:T,val mediaAvailable:Boolean)
     data class Imported(val hash: String, val bytes: Long, val lease: AutoCloseable): AutoCloseable {
         override fun close() = lease.close()
     }
@@ -123,17 +124,22 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
     @Synchronized fun stageFailedEdit(base:T,draft:T) {
         val id=codec.id(base)
         val committed=load(id) as? Loaded.Found ?: return
-        if(committed.recovered || committed.value!=base || !eligibleFailedEdit(base,draft,requireNewPin=true)) return
+        if(committed.recovered || committed.value!=base ||
+            !failedEditMatches(base,draft,requireNewPin=true) || !recoveryMediaAvailable(draft)) return
         val file=File(path(id),"failed-edit-v1")
         if(present(file) && !regular(file)) return
-        val prior=readFailedEdit(base)
+        val prior=readRecoveryDraft(base)?.value
         if(prior!=null && codec.revision(prior)>=codec.revision(draft)) return
         val encoded=codec.encode(draft)
         if(encoded.size !in 1..maxManifestBytes || codec.decode(encoded)!=draft) return
         atomicWrite(file,byteArrayOf(1)+manifestDigest(codec.encode(base))+manifestDigest(encoded)+encoded)
     }
 
-    @Synchronized fun readFailedEdit(base:T):T? = try {
+    @Synchronized fun readFailedEdit(base:T):T? = readRecoveryDraft(base)?.takeIf { it.mediaAvailable }?.value
+
+    /** A missing or damaged image does not invalidate a separately proven layout.
+     * The caller must explicitly choose a copy without that image. */
+    @Synchronized fun readRecoveryDraft(base:T):RecoveryDraft<T>? = try {
         val id=codec.id(base)
         val file=File(path(id),"failed-edit-v1")
         val current=if(regular(file)) load(id) as? Loaded.Found else null
@@ -149,7 +155,9 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
                 input.readFully(source); input.readFully(proof); input.readFully(payload)
                 if(version!=1 || input.read()!=-1 || !MessageDigest.isEqual(source,manifestDigest(codec.encode(base))) ||
                     !MessageDigest.isEqual(proof,manifestDigest(payload))) null
-                else codec.decode(payload).takeIf { eligibleFailedEdit(base,it) }
+                else codec.decode(payload).takeIf { failedEditMatches(base,it) }?.let {
+                    RecoveryDraft(it,recoveryMediaAvailable(it))
+                }
             }
         }
     } catch (_:Exception) { null }
@@ -159,25 +167,33 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         val file=File(path(id),"failed-edit-v1")
         if(!regular(file)) return
         val current=load(id) as? Loaded.Found ?: return
-        if(current.recovered || current.value!=base || draft!=null && readFailedEdit(base)!=draft) return
+        if(current.recovered || current.value!=base || draft!=null && readRecoveryDraft(base)?.value!=draft) return
         Files.deleteIfExists(file.toPath())
     }
 
-    private fun eligibleFailedEdit(base:T,draft:T,requireNewPin:Boolean=false):Boolean {
+    private fun failedEditMatches(base:T,draft:T,requireNewPin:Boolean=false):Boolean {
         val id=codec.id(base)
         validate(draft,id)
         return codec.revision(draft)>codec.revision(base) && codec.media(draft).all { hash ->
             if(hash in codec.media(base))
-                codec.retainsSameMedia(base,draft,hash) && resolve(hash)!=null
+                codec.retainsSameMedia(base,draft,hash)
             else {
                 // The live save queue holds the import lease when writing the
                 // draft. After a restart the exact journal replaces that lease.
                 val bytes=codec.recoveryMediaLength(draft,hash)
                 bytes!=null && bytes in 1..PhotoImport.MAX_BYTES &&
-                    (!requireNewPin || pins.containsKey(hash)) && resolve(hash)?.length()==bytes
+                    (!requireNewPin || pins.containsKey(hash))
             }
         }
     }
+    private fun recoveryMediaAvailable(draft:T):Boolean = try {
+        codec.media(draft).all { hash ->
+            val bytes=codec.recoveryMediaLength(draft,hash)
+            val file=blob(hash)
+            (bytes==null || regular(file) && file.length()==bytes) && resolve(hash)!=null
+        }
+    } catch (_:Exception) { false }
+
     private fun manifestDigest(bytes:ByteArray):ByteArray=MessageDigest.getInstance("SHA-256").digest(bytes)
 
     /** Local view state never mutates, recovers, or creates a project. */

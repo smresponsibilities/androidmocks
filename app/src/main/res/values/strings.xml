@@ -321,6 +321,8 @@
     <string name="project_copy_layout_help">Keep the device, look, camera and motion in a new project without the screen image.</string>
     <string name="project_copy_image_help">Create an independent project that uses the same local screen image. The original stays open.</string>
     <string name="project_create_copy">Make copy</string>
+    <string name="project_create_layout_copy">Make layout copy</string>
+    <string name="project_recovery_missing_screen">The recovered screen image is missing or damaged. You can copy the scene and motion without it.</string>
     <string name="project_copy_saved">Copy “%1$s” saved. Your original is still open.</string>
     <string name="project_copy_open">Open saved copy</string>
     <string name="project_delete">Delete project</string>

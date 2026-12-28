@@ -18,6 +18,7 @@ internal object StudioActionId {
     const val OPEN_COPY_RANGE="motion_open_copy_range"
     const val RETRY_PROJECT_SAVE="studio_retry_project_save"
     const val PROJECT_RECOVERY_COPY="studio_project_recovery_copy"
+    const val RECOVERY_MISSING_SCREEN="studio_recovery_missing_screen"
     const val ADD_FIRST_POSE="studio_add_first_motion_pose"
     const val PROJECT_NAME="studio_project_name"
     const val CREATE_PROJECT="studio_create_project"

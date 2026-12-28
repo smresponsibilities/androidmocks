@@ -80,7 +80,8 @@ internal class ProjectStore(
     })
     internal class OpenProject(val document: ProjectDocument, val recovered: Boolean,
         val bitmap: Bitmap?, val missingMedia: Boolean,val editorSession: ProjectEditorSession,
-        val motionReview: MotionReviewResume.Review?,val resumedUnsaved:Boolean=false,val failedEdit:ProjectDocument?=null) {
+        val motionReview: MotionReviewResume.Review?,val resumedUnsaved:Boolean=false,
+        val failedEdit:ProjectStorage.RecoveryDraft<ProjectDocument>?=null) {
         val palette: List<Int> = bitmap?.let(::photoPalette).orEmpty()
     }
 
@@ -193,7 +194,7 @@ internal class ProjectStore(
                 MotionReviewResume.restoreBookmark(document,it,motionBookmarkDigest(document))
             }
         }.getOrNull() else null
-        val failedEdit=if(unsavedBase==null && !opened.recovered) storage.readFailedEdit(document) else null
+        val failedEdit=if(unsavedBase==null && !opened.recovered) storage.readRecoveryDraft(document) else null
         OpenProject(document,opened.recovered,bitmap,missingMedia,session,review,unsavedBase!=null,failedEdit)
     })
 
@@ -214,7 +215,11 @@ internal class ProjectStore(
     /** Fork the exact supplied edit snapshot without writing the source or changing selection.
      * Only a full copy accesses the existing image blob; layout recovery works without it. */
     fun fork(source: ProjectDocument,newId: String,includeImage: Boolean,failedBase:ProjectDocument?=null): Future<ProjectDocument> = io.submit(Callable {
-        if(failedBase!=null && storage.readFailedEdit(failedBase)!=source) throw IOException("The recovery draft changed")
+        if(failedBase!=null) {
+            val draft=storage.readRecoveryDraft(failedBase)
+            if(draft==null || draft.value!=source) throw IOException("The recovery draft changed")
+            if(includeImage && !draft.mediaAvailable) throw IOException("The recovery screen is unavailable")
+        }
         val result = source.fork(newId,includeImage)
         val image = result.screenMedia
         if (image == null) storage.createNew(result)

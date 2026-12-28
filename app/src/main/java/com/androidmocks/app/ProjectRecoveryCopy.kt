@@ -6,7 +6,7 @@ import com.androidmocks.model.Scene
  * the original or borrowing a newer editor's authority. Only the exact still-open
  * snapshot that offered recovery can supply a copy. */
 internal class ProjectRecoveryCopy(val source:ProjectDocument,private val owner:ProjectEditorSession,
-    val failedBase:ProjectDocument?=null) {
+    val failedBase:ProjectDocument?=null,val mediaAvailable:Boolean=true) {
     private val expected=failedBase ?: source
     init {
         require(owner.projectId==source.projectId && expected.projectId==source.projectId)

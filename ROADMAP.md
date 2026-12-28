@@ -55,7 +55,9 @@ Save recovery copy saves the exact in-memory scene under a new name without
 changing the original or its backup. **Open saved copy** verifies that the
 named copy still has the exact saved scene and screen before switching. A full
 recovery copy can be opened while the original still cannot save; the original
-and its pending edit are left alone. A layout-only copy never bypasses a
+and its pending edit are left alone. If the dialog is closed, **Review saved
+copy** returns to the same receipt while that exact edit is still open; changing
+the edit or project invalidates that shortcut. A layout-only copy never bypasses a
 blocked source save if that would drop its image. When autosave cannot write,
 Studio also tries to keep a bounded private recovery record. After process restart, an unchanged primary can offer an explicit copy
 of that edit; it never replays it into the original. An already promoted

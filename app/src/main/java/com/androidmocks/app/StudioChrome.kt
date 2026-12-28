@@ -43,7 +43,7 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
     status: Int, canUndo: Boolean, canRedo: Boolean, undo:()->Unit, redo:()->Unit,
     projects:()->Unit, enabled:Boolean, export:()->Unit, viewport:()->FixtureViewport, longEdge:Int,
     saveFailed:Boolean,recovered:Boolean,missing:Boolean,actionFailed:Boolean,retry:()->Unit,recoveryCopy:()->Unit,priorFailedCopy:(()->Unit)?,
-    retryRenderer:(()->Unit)?,primaryTools:@Composable (Boolean)->Unit,tools:@Composable ColumnScope.()->Unit) {
+    reviewSavedRecovery:(()->Unit)?,retryRenderer:(()->Unit)?,primaryTools:@Composable (Boolean)->Unit,tools:@Composable ColumnScope.()->Unit) {
     val tabs=listOf(R.string.studio_device,R.string.studio_camera,R.string.studio_lighting,R.string.studio_background,R.string.studio_motion)
     val aspectLabel=stringResource(AspectLabels[aspect.ordinal])
     val fontScale=LocalDensity.current.fontScale
@@ -128,9 +128,10 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
                                 TextButton(onClick=retry,modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.RETRY_PROJECT_SAVE)) {
                                     Text(stringResource(R.string.project_retry))
                                 }
-                                TextButton(onClick=recoveryCopy,enabled=enabled && !dragging,
+                                TextButton(onClick=reviewSavedRecovery ?: recoveryCopy,enabled=enabled && !dragging,
                                     modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.PROJECT_RECOVERY_COPY)) {
-                                    Text(stringResource(R.string.project_recovery_copy))
+                                    Text(stringResource(if(reviewSavedRecovery!=null) R.string.project_review_saved_copy
+                                        else R.string.project_recovery_copy))
                                 }
                             }
                         }

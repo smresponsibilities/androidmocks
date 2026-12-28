@@ -326,6 +326,7 @@
     <string name="project_recovery_missing_screen">The recovered screen image is missing or damaged. You can copy the scene and motion without it.</string>
     <string name="project_copy_saved">Copy “%1$s” saved. Your original is still open.</string>
     <string name="project_copy_open">Open saved copy</string>
+    <string name="project_review_saved_copy">Review saved copy</string>
     <string name="project_delete">Delete project</string>
     <string name="finish_titanium">Titanium</string>
     <string name="finish_obsidian">Obsidian</string>

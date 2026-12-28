@@ -1448,6 +1448,14 @@ class StudioIntegrationTest {
                 assertArrayEquals(exact,copyFile.readBytes())
                 scenario.onActivity { assertEquals(draft,it.activeDocument) }
 
+                verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
+                verifiedStudioWindow { it.assertAbsent(StudioActionId.OPEN_SAVED_COPY) }
+                verifiedStudioAction(R.string.project_review_saved_copy,StudioActionId.PROJECT_RECOVERY_COPY)
+                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
+                    context.getString(R.string.project_copy_saved,copyId)) }
+                assertArrayEquals(exact,copyFile.readBytes())
+                assertArrayEquals(originalBytes,primary.readBytes())
+
                 // A changed destination must not open or change the original. Replacing
                 // the exact test fixture again allows an explicit retry of the same receipt.
                 copyFile.writeBytes(ProjectJson.encode(expected.edit(screenFit="COVER")))

@@ -15,3 +15,13 @@ internal class ProjectRecoveryCopy(val source:ProjectDocument,private val owner:
     fun resolve(current:ProjectDocument?,writer:ProjectEditorSession?,scene:Scene,motionIndex:Int):ProjectDocument? =
         source.takeIf { owner===writer && expected==current && scene==expected.scene && motionIndex==expected.motionIndex }
 }
+
+/** The receipt may be reviewed after dismissing the modal, but never carried
+ * to another editor, a later source revision, or a fork that left media behind. */
+internal fun ProjectOpenRequest.SavedCopy.canReviewFrom(current:ProjectDocument?,writer:ProjectEditorSession?,
+    scene:Scene,motionIndex:Int,gestureActive:Boolean):Boolean =
+    exactLiveRecovery && matchesLiveEditor(current,writer,scene,motionIndex,gestureActive)
+
+internal fun ProjectOpenRequest.SavedCopy.matchesLiveEditor(current:ProjectDocument?,writer:ProjectEditorSession?,
+    scene:Scene,motionIndex:Int,gestureActive:Boolean):Boolean =
+    owner===writer && source==current && source.scene==scene && source.motionIndex==motionIndex && !gestureActive

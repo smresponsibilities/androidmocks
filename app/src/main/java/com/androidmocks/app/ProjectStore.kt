@@ -223,9 +223,12 @@ internal class ProjectStore(
             if (file.length() != image.byteSize || mimeType(file) != image.mimeType) {
                 throw IOException("Screen image metadata does not match")
             }
+            if(failedBase!=null) decodeVerified(image).recycle()
             storage.createNew(result)
         }
-        if(failedBase!=null) runCatching { storage.clearFailedEdit(failedBase,source) }
+        // A layout-only copy has not secured the recovered screenshot.
+        if(failedBase!=null && result.screenMedia==source.screenMedia)
+            runCatching { storage.clearFailedEdit(failedBase,source) }
         result
     })
 

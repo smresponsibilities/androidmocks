@@ -23,6 +23,8 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         fun media(value: T): Set<String>
         /** Must compare the whole stored identity, not only its digest. Strict unless a codec opts in. */
         fun retainsSameMedia(previous: T, next: T, hash: String): Boolean = false
+        /** A new failed edit can only journal an exact, bounded app-owned payload. */
+        fun recoveryMediaLength(value:T,hash:String):Long? = null
     }
     class FutureSchema(val version: Int): IOException("Unsupported project schema: $version")
     class OriginalMediaMismatch: IOException("Image does not match the stored original")
@@ -117,11 +119,11 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
     }
     /** A failed autosave may leave one private recovery draft beside an unchanged
      * primary. It is evidence for an explicit copy, not a replacement primary.
-     * A draft cannot introduce media that the committed project does not protect. */
+     * Only already promoted, still-pinned media can enter a new draft. */
     @Synchronized fun stageFailedEdit(base:T,draft:T) {
         val id=codec.id(base)
         val committed=load(id) as? Loaded.Found ?: return
-        if(committed.recovered || committed.value!=base || !eligibleFailedEdit(base,draft)) return
+        if(committed.recovered || committed.value!=base || !eligibleFailedEdit(base,draft,requireNewPin=true)) return
         val file=File(path(id),"failed-edit-v1")
         if(present(file) && !regular(file)) return
         val prior=readFailedEdit(base)
@@ -161,11 +163,19 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         Files.deleteIfExists(file.toPath())
     }
 
-    private fun eligibleFailedEdit(base:T,draft:T):Boolean {
+    private fun eligibleFailedEdit(base:T,draft:T,requireNewPin:Boolean=false):Boolean {
         val id=codec.id(base)
         validate(draft,id)
         return codec.revision(draft)>codec.revision(base) && codec.media(draft).all { hash ->
-            hash in codec.media(base) && codec.retainsSameMedia(base,draft,hash) && resolve(hash)!=null
+            if(hash in codec.media(base))
+                codec.retainsSameMedia(base,draft,hash) && resolve(hash)!=null
+            else {
+                // The live save queue holds the import lease when writing the
+                // draft. After a restart the exact journal replaces that lease.
+                val bytes=codec.recoveryMediaLength(draft,hash)
+                bytes!=null && bytes in 1..PhotoImport.MAX_BYTES &&
+                    (!requireNewPin || pins.containsKey(hash)) && resolve(hash)?.length()==bytes
+            }
         }
     }
     private fun manifestDigest(bytes:ByteArray):ByteArray=MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -403,8 +413,12 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
                 val primary=File(dir,"project.json"); val backup=File(dir,"project.json.bak")
                 // More conservative than load: an unreadable authoritative generation blocks removal.
                 if(!present(primary)) return null
-                live.addAll(codec.media(read(primary,dir.name)))
+                val committed=read(primary,dir.name)
+                live.addAll(codec.media(committed))
                 if(present(backup)) live.addAll(codec.media(read(backup,dir.name)))
+                // A valid failed edit is a private reference even in a new
+                // process. A stale/damaged draft never pins arbitrary media.
+                readFailedEdit(committed)?.let { live.addAll(codec.media(it)) }
             }
             val files=media.listFiles() ?: return null
             val cutoff=now-graceMs.coerceAtMost(now)

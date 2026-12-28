@@ -572,7 +572,8 @@ class MainActivity : ComponentActivity() {
                     projectIds = (projectIds + saved.projectId).distinct().sorted()
                     projectCopySaved = ProjectOpenRequest.SavedCopy(saved,current,owner,
                         exactLiveRecovery=recovery!=null && recovery.failedBase==null && saved==current.fork(saved.projectId,current.screenMedia!=null))
-                    if(recovery!=null && failedEditAtOpen===recovery) failedEditAtOpen=null
+                    if(recovery!=null && failedEditAtOpen===recovery && saved.screenMedia==recovery.source.screenMedia)
+                        failedEditAtOpen=null
                     projectName = ""
                     if (clip!=null && projectForkRange===clip) {
                         projectForkRange=null
@@ -586,7 +587,8 @@ class MainActivity : ComponentActivity() {
     private fun canCreateProject(mode: ProjectCreation) = when(mode) {
         ProjectCreation.EMPTY -> true
         ProjectCreation.LAYOUT -> document != null
-        ProjectCreation.WITH_IMAGE -> (projectRecoveryCopy?.source ?: document)?.screenMedia != null && !missingMedia
+        ProjectCreation.WITH_IMAGE -> (projectRecoveryCopy?.source ?: document)?.screenMedia != null &&
+            (!missingMedia || projectRecoveryCopy?.failedBase!=null)
     }
 
     private fun previewPrivateCleanup() {

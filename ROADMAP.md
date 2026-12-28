@@ -58,10 +58,12 @@ recovery copy can be opened while the original still cannot save; the original
 and its pending edit are left alone. A layout-only copy never bypasses a
 blocked source save if that would drop its image. When autosave cannot write,
 Studio also tries to keep a bounded private recovery record. After process restart, an unchanged primary can offer an explicit copy
-of that edit; it never replays it into the original. This works for layouts and
-screens still verified in the committed project, not newly imported media that
-only lived in memory. A corrupt or obsolete record is ignored. If storage
-cannot write the recovery record either, there is no recovery promise.
+of that edit; it never replays it into the original. An already promoted
+private screenshot can also survive an interrupted save. The recovery record
+protects those exact local bytes from cleanup; no photo picker or provider
+grant is needed. Saving a layout-only copy does not discard the image recovery.
+Corrupt or obsolete records are ignored. If the image or recovery record never
+made it to private storage, there is no recovery promise.
 The minimum-SDK suite
 checks the native chooser boundary; the API 36 suite also requires genuine
 multi-resume in two nonoverlapping Android tasks, focus transfer by touch,

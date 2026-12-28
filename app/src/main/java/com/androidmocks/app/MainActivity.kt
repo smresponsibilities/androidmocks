@@ -749,17 +749,17 @@ class MainActivity : ComponentActivity() {
         // Check the captured mode again before using a retained result.
         val inMultiWindow=isInMultiWindowMode
         holder.revokeDirectShareIfWindowModeChanged(inMultiWindow)
-        val projectId=document?.projectId
+        val source=document?.takeUnless { missingMedia }
         if(holder.session.destination!=StillDestination.GALLERY) {
             if(holder.session.stage!=StillExportSession.Stage.READY && holder.session.stage!=StillExportSession.Stage.PICKER) return
-            when(holder.session.sourceAccess(projectId,projectLoading)) {
+            when(holder.session.sourceAccess(source,projectLoading)) {
                 StillExportSession.SourceAccess.WAITING -> return
                 StillExportSession.SourceAccess.RETIRED -> { holder.retireAlternate(); return }
                 StillExportSession.SourceAccess.MATCHED -> Unit
             }
         }
         if (holder.session.destination == StillDestination.SHARE) {
-            val share = holder.session.takeShare(projectId,projectLoading,canPresentStillChooser,inMultiWindow) ?: return
+            val share = holder.session.takeShare(source,projectLoading,canPresentStillChooser,inMultiWindow) ?: return
             val token = holder.session.generation
             try {
                 startActivity(StillShares.chooser(applicationContext, share))
@@ -771,7 +771,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (holder.session.destination == StillDestination.GALLERY) {
-            val ready=holder.takeGallery(document?.projectId,projectLoading) ?: return
+            val ready=holder.takeGallery(source,projectLoading) ?: return
             val (token,id,name,format,bytes)=ready
             val context = applicationContext
             val handler = exportHandler
@@ -790,11 +790,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         if(holder.session.stage==StillExportSession.Stage.PICKER) {
-            val (selection,uri,bytes)=holder.takeDocument(projectId,projectLoading) ?: return
+            val (selection,uri,bytes)=holder.takeDocument(source,projectLoading) ?: return
             writeSelectedDocument(selection,uri,bytes)
             return
         }
-        val request=holder.session.launchPicker(projectId,projectLoading) ?: return
+        val request=holder.session.launchPicker(source,projectLoading) ?: return
         holder.changed()
         try { registerDocumentPicker(request).launch(request.name) }
         catch (_: RuntimeException) {
@@ -853,9 +853,14 @@ class MainActivity : ComponentActivity() {
             return
         }
         val source=document ?: return
+        if(source.scene!=editor.scene || source.motionIndex!=motionIndex) {
+            holder.message=R.string.still_original_project
+            holder.changed()
+            return
+        }
         val name = "AndroidMocks-${System.currentTimeMillis()}.${format.extension}"
-        val token = if(destination==StillDestination.GALLERY) holder.beginGallery(source.projectId,name,format)
-            else holder.beginAlternate(source.projectId,name,format,destination,
+        val token = if(destination==StillDestination.GALLERY) holder.beginGallery(source,name,format)
+            else holder.beginAlternate(source,name,format,destination,
                 directShareMultiWindow=isInMultiWindowMode)
         holder.message = R.string.still_working
         holder.changed()
@@ -968,7 +973,7 @@ class MainActivity : ComponentActivity() {
         openProject(startupRequest,resumeStartupReview=true)
         setContent { StudioTheme {
             // Encoding and restoring the original project can finish in either order.
-            LaunchedEffect(exportHolder.revision,projectLoading,document?.projectId) { launchReadyExport() }
+            LaunchedEffect(exportHolder.revision,projectLoading,document,missingMedia) { launchReadyExport() }
             ProjectDialogs()
             motionReuse?.let { ui ->
                 MotionReuseDialog(ui,{motionReuse=null},{readSavedMotion(ui,it)},

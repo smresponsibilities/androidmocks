@@ -145,7 +145,7 @@
     <string name="still_gallery">Save to Gallery</string>
     <string name="still_save_to_files">Save to Files</string>
     <string name="still_files_cancelled">Save to Files cancelled.</string>
-    <string name="still_original_project">The original project is not open. No image was written or shared.</string>
+    <string name="still_original_project">No image was written or shared. Return to the original scene or start a new export.</string>
     <string name="still_export_title">Export image</string>
     <string name="still_summary">%1$s · %2$d × %3$d · %4$s</string>
     <string name="still_settings_show">Image settings</string>
@@ -186,7 +186,7 @@
     <string name="still_screen_failed">The screen image could not be prepared for export.</string>
     <string name="still_wait_preview">Wait for a 3D preview before exporting.</string>
     <string name="still_gallery_unavailable">This Android version saves to Files instead of Gallery.</string>
-    <string name="still_gallery_original_project">Image not saved. Open the original project and try again.</string>
+    <string name="still_gallery_original_project">Image not saved because the source scene changed. Check the scene and try again.</string>
     <string name="still_unknown_preview_size">Match Preview measures the current surface when it is ready.</string>
     <string name="still_go_to_device">Go to Device</string>
     <string name="still_error">Could not export image. Try again when the preview is ready.</string>

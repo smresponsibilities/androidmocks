@@ -25,7 +25,7 @@ internal class StillExportSession {
     sealed interface GalleryHandoff {
         data object NotReady : GalleryHandoff
         data object WaitingForProject : GalleryHandoff
-        data object DifferentProject : GalleryHandoff
+        data object DifferentSource : GalleryHandoff
         data class Publish(val generation:Long,val projectId:String,val name:String,val format:StillFormat,
             val bytes:ByteArray) : GalleryHandoff
     }
@@ -39,12 +39,12 @@ internal class StillExportSession {
         (stage == Stage.CAPTURING || stage == Stage.ENCODING || stage == Stage.READY)
     private var payload: ByteArray? = null
     private var share: PreparedStillShare? = null
-    private var sourceProjectId:String?=null
+    private var sourceProject:ProjectDocument?=null
     private var sourceShareMultiWindow:Boolean?=null
     enum class SourceAccess { WAITING, MATCHED, RETIRED }
-    fun sourceAccess(openProjectId:String?,projectLoading:Boolean):SourceAccess = when {
+    fun sourceAccess(openProject:ProjectDocument?,projectLoading:Boolean):SourceAccess = when {
         projectLoading -> SourceAccess.WAITING
-        sourceProjectId!=null && sourceProjectId==openProjectId -> SourceAccess.MATCHED
+        sourceProject!=null && sourceProject==openProject -> SourceAccess.MATCHED
         else -> SourceAccess.RETIRED
     }
     var filesRequest: StillFilesRequest? = null
@@ -59,13 +59,12 @@ internal class StillExportSession {
         filename: String,
         outputFormat: StillFormat = StillFormat.PNG,
         output: StillDestination = StillDestination.DOCUMENT,
-        sourceProjectId: String,
+        source: ProjectDocument,
         directShareMultiWindow: Boolean = false,
     ): Long {
         check(stage == Stage.IDLE)
         require(filename.endsWith(".${outputFormat.extension}",ignoreCase=true))
-        require(sourceProjectId.isNotBlank())
-        this.sourceProjectId=sourceProjectId
+        sourceProject=source
         sourceShareMultiWindow=directShareMultiWindow.takeIf { output==StillDestination.SHARE }
         generation = Math.addExact(generation,1L)
         name = filename
@@ -111,40 +110,40 @@ internal class StillExportSession {
         stage = Stage.READY
         return true
     }
-    fun takeShare(openProjectId:String?,projectLoading:Boolean,canPresentChooser:Boolean,
+    fun takeShare(openProject:ProjectDocument?,projectLoading:Boolean,canPresentChooser:Boolean,
         inMultiWindow:Boolean=false): PreparedStillShare? {
         if (!canPresentChooser || sourceShareMultiWindow!=inMultiWindow ||
             stage != Stage.READY || destination != StillDestination.SHARE ||
-            sourceAccess(openProjectId,projectLoading)!=SourceAccess.MATCHED) return null
+            sourceAccess(openProject,projectLoading)!=SourceAccess.MATCHED) return null
         val prepared = requireNotNull(share)
         share = null
         stage = Stage.PUBLISHING
         return prepared
     }
     /** Rotation can resume the Activity before the project read completes. Keep
-     * the encoded still private until the original project is actually open.
-     * A completed different or missing project permanently retires these bytes. */
-    fun takeGallery(openProjectId:String?,projectLoading:Boolean):GalleryHandoff {
+     * encoded pixels private until the exact source document is restored.
+     * A changed or missing source retires even a same-name project's old still. */
+    fun takeGallery(openProject:ProjectDocument?,projectLoading:Boolean):GalleryHandoff {
         if(stage!=Stage.READY || destination!=StillDestination.GALLERY) return GalleryHandoff.NotReady
         if(projectLoading) return GalleryHandoff.WaitingForProject
-        val source=checkNotNull(sourceProjectId)
-        if(source!=openProjectId) {
+        val source=checkNotNull(sourceProject)
+        if(source!=openProject) {
             finish(generation)
-            return GalleryHandoff.DifferentProject
+            return GalleryHandoff.DifferentSource
         }
-        return GalleryHandoff.Publish(generation,source,name,format,takeBytes())
+        return GalleryHandoff.Publish(generation,source.projectId,name,format,takeBytes())
     }
-    fun launchPicker(openProjectId:String?,projectLoading:Boolean): StillFilesRequest? {
+    fun launchPicker(openProject:ProjectDocument?,projectLoading:Boolean): StillFilesRequest? {
         if(stage != Stage.READY || destination != StillDestination.DOCUMENT ||
-            sourceAccess(openProjectId,projectLoading)!=SourceAccess.MATCHED) return null
+            sourceAccess(openProject,projectLoading)!=SourceAccess.MATCHED) return null
         stage = Stage.PICKER
         return StillFilesRequest(generation,format,name).also { filesRequest=it }
     }
     fun ownsDocument(request: StillFilesRequest): Boolean =
         stage==Stage.PICKER && filesRequest===request && request.generation==generation && request.format==format
 
-    fun documentBytes(request: StillFilesRequest,openProjectId:String?,projectLoading:Boolean): ByteArray? {
-        if (!ownsDocument(request) || sourceAccess(openProjectId,projectLoading)!=SourceAccess.MATCHED) return null
+    fun documentBytes(request: StillFilesRequest,openProject:ProjectDocument?,projectLoading:Boolean): ByteArray? {
+        if (!ownsDocument(request) || sourceAccess(openProject,projectLoading)!=SourceAccess.MATCHED) return null
         filesRequest=null
         return takeBytes()
     }
@@ -163,7 +162,7 @@ internal class StillExportSession {
         name=""
         format=StillFormat.PNG
         destination = StillDestination.DOCUMENT
-        sourceProjectId=null
+        sourceProject=null
         sourceShareMultiWindow=null
         cancellationPending = false
         stage=Stage.IDLE

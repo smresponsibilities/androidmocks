@@ -80,7 +80,7 @@ class StillShareSplitScreenTest {
                 }
                 scenario.onActivity { studio ->
                     val holder=holderField.get(studio) as StillExportRetainer
-                    val token=holder.beginAlternate(id,"fullscreen.png",StillFormat.PNG,StillDestination.SHARE,
+                    val token=holder.beginAlternate(checkNotNull(studio.activeDocument),"fullscreen.png",StillFormat.PNG,StillDestination.SHARE,
                         directShareMultiWindow=studio.isInMultiWindowMode)
                     assertTrue(holder.session.captured(token))
                     assertTrue(holder.session.readyShare(token,preSplit))
@@ -162,7 +162,7 @@ class StillShareSplitScreenTest {
                 scenario.onActivity { studio ->
                     assertEquals(id,studio.activeDocument?.projectId)
                     holder=holderField.get(studio) as StillExportRetainer
-                    val token=holder.beginAlternate(id,"mockup.png",StillFormat.PNG,StillDestination.SHARE,
+                    val token=holder.beginAlternate(checkNotNull(studio.activeDocument),"mockup.png",StillFormat.PNG,StillDestination.SHARE,
                         directShareMultiWindow=studio.isInMultiWindowMode)
                     assertTrue(holder.session.captured(token))
                     assertTrue(holder.session.readyShare(token,abandoned))
@@ -195,7 +195,7 @@ class StillShareSplitScreenTest {
                 val afterRefocus=calls.size
                 scenario.onActivity { studio ->
                     assertEquals(id,studio.activeDocument?.projectId)
-                    val token=holder.beginAlternate(id,"mockup.png",StillFormat.PNG,StillDestination.SHARE,
+                    val token=holder.beginAlternate(checkNotNull(studio.activeDocument),"mockup.png",StillFormat.PNG,StillDestination.SHARE,
                         directShareMultiWindow=studio.isInMultiWindowMode)
                     assertTrue(holder.session.captured(token))
                     assertTrue(holder.session.readyShare(token,fresh))

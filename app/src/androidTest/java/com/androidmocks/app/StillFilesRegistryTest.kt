@@ -33,7 +33,8 @@ import java.util.concurrent.TimeUnit
 /** Real AndroidX request-code and result-state routing; no document provider or owner files. */
 @RunWith(AndroidJUnit4::class)
 class StillFilesRegistryTest {
-    private val source="original-project"
+    private val source=ProjectDocument.empty("original-project")
+    private enum class Reopen { SAME, DIFFERENT_PROJECT, EDITED_SAME_NAME }
     @Test fun delayedRetiredSelectionCannotClaimTheNewSameFormatBytes() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val before=ProbeRegistry()
@@ -87,7 +88,7 @@ class StillFilesRegistryTest {
                 assertTrue(holder.holdDocument(first,uri))
                 assertFalse(holder.holdDocument(first,Uri.parse("content://fixture/second")))
                 assertNull(holder.takeDocument(source,true))
-                assertNull(holder.takeDocument("different",false))
+                assertNull(holder.takeDocument(ProjectDocument.empty("different"),false))
                 holder.retireAlternate()
                 assertNull(holder.takeDocument(source,false))
                 val fresh=prepare(2)
@@ -123,12 +124,12 @@ class StillFilesRegistryTest {
             fail(message)
         }
         val png=byteArrayOf(1,2,3,4) // transport only; no consumer app may open it.
-        for(destination in listOf(StillDestination.DOCUMENT,StillDestination.SHARE)) for(same in listOf(true,false)) {
+        for(destination in listOf(StillDestination.DOCUMENT,StillDestination.SHARE)) for(reopen in Reopen.entries) {
             val suffix=UUID.randomUUID().toString()
             val origin="test-origin-$suffix"
             val other="test-other-$suffix"
             val blockerId="test-hold-$suffix"
-            val target=if(same) origin else other
+            val target=if(reopen==Reopen.DIFFERENT_PROJECT) other else origin
             val blocker=store.open(ProjectOpenRequest.DebugFixture(blockerId)).get(15,TimeUnit.SECONDS)
             val edit=checkNotNull(blocker.editorSession.edit(blocker.document) { it.edit(screenFit=ScreenFit.COVER.name) })
             val copy=if(destination==StillDestination.SHARE) app.stillShares.prepare(StillFormat.PNG,png) else null
@@ -146,7 +147,8 @@ class StillFilesRegistryTest {
             }
             val change=object:Application.ActivityLifecycleCallbacks {
                 override fun onActivitySaveInstanceState(activity:Activity,outState:Bundle) {
-                    if(!same && activity is MainActivity && activity.intent.getStringExtra("studio_test_project")==origin)
+                    if(reopen==Reopen.DIFFERENT_PROJECT && activity is MainActivity &&
+                        activity.intent.getStringExtra("studio_test_project")==origin)
                         outState.putString("studio.projectId",other)
                 }
                 override fun onActivityCreated(activity:Activity,state:Bundle?)=Unit
@@ -164,17 +166,24 @@ class StillFilesRegistryTest {
                     await(scenario,"Original project failed to open") { it.activeDocument?.projectId==origin }
                     var staged=false
                     lateinit var retained:StillExportRetainer
+                    lateinit var captured:ProjectDocument
                     scenario.onActivity { original ->
+                        captured=checkNotNull(original.activeDocument)
                         retained=holder(original)
                         original.lifecycle.addObserver(LifecycleEventObserver { _,event ->
                             if(event==Lifecycle.Event.ON_PAUSE && !staged) {
-                                val token=retained.beginAlternate(origin,"mockup.png",StillFormat.PNG,destination)
+                                val token=retained.beginAlternate(checkNotNull(original.activeDocument),"mockup.png",StillFormat.PNG,destination)
                                 assertTrue(retained.session.captured(token))
                                 if(copy!=null) assertTrue(retained.session.readyShare(token,copy))
                                 else assertTrue(retained.session.ready(token,png))
                                 staged=true
                             }
                         })
+                    }
+                    val otherWriter=if(reopen==Reopen.EDITED_SAME_NAME)
+                        store.open(ProjectOpenRequest.Existing(origin)).get(15,TimeUnit.SECONDS) else null
+                    val edited=otherWriter?.let { active ->
+                        checkNotNull(active.editorSession.edit(active.document) { it.edit(screenFit=ScreenFit.COVER.name) })
                     }
                     store.enqueueSave(blocker.editorSession,edit) { result ->
                         result.getOrThrow()
@@ -184,6 +193,7 @@ class StillFilesRegistryTest {
                     val flush=store.flush(blockerId)
                     try {
                         assertTrue("Project restore lane was not held",entered.await(10,TimeUnit.SECONDS))
+                        if(otherWriter!=null) store.enqueueSave(otherWriter.editorSession,checkNotNull(edited))
                         scenario.recreate()
                         scenario.onActivity { recreated ->
                             assertTrue("The old Activity paused with a retained export",staged)
@@ -197,12 +207,23 @@ class StillFilesRegistryTest {
                     await(scenario,"The restored project did not resolve the export") {
                         it.activeDocument?.projectId==target && retained.session.stage==StillExportSession.Stage.IDLE
                     }
-                    if(same) {
+                    if(reopen==Reopen.SAME) {
+                        scenario.onActivity { assertEquals(captured,it.activeDocument) }
                         val action=if(destination==StillDestination.DOCUMENT) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_CHOOSER
                         assertEquals(listOf(action),calls.toList())
                     } else {
-                        assertTrue("A different restored project must not hand off the old still",calls.isEmpty())
-                        scenario.onActivity { assertEquals(R.string.still_original_project,retained.message) }
+                        assertTrue("A different restored scene must not hand off the old still",calls.isEmpty())
+                        scenario.onActivity {
+                            if(reopen==Reopen.EDITED_SAME_NAME) {
+                                assertEquals(captured.projectId,it.activeDocument?.projectId)
+                                assertEquals(edited,it.activeDocument)
+                                assertNotEquals(captured,it.activeDocument)
+                            }
+                            assertEquals(R.string.still_original_project,retained.message)
+                        }
+                        if(copy!=null) await(scenario,"A retired private Share copy must be removed by the janitor") {
+                            !copy.file.exists()
+                        }
                     }
                 }
             } finally {
@@ -262,8 +283,8 @@ class StillFilesRegistryTest {
                     it.activeDocument?.projectId==id && it.hasWindowFocus()
                 }
                 var modal:Dialog?=null
-                fun stage(holder:StillExportRetainer,share:PreparedStillShare) {
-                    val token=holder.beginAlternate(id,"mockup.png",StillFormat.PNG,StillDestination.SHARE)
+                fun stage(holder:StillExportRetainer,source:ProjectDocument,share:PreparedStillShare) {
+                    val token=holder.beginAlternate(source,"mockup.png",StillFormat.PNG,StillDestination.SHARE)
                     assertTrue(holder.session.captured(token))
                     assertTrue(holder.session.readyShare(token,share))
                 }
@@ -281,7 +302,7 @@ class StillFilesRegistryTest {
                             // Inject only the platform lifecycle edge; this test does not
                             // drive SystemUI to place a second task in split-screen.
                             activity.onTopResumedActivityChanged(false)
-                            stage(holder,old)
+                            stage(holder,checkNotNull(activity.activeDocument),old)
                             launch.invoke(activity)
                             assertTrue("A resumed pane that is not top must not open a chooser",calls.isEmpty())
                             assertEquals(StillExportSession.Stage.READY,holder.session.stage)
@@ -294,7 +315,7 @@ class StillFilesRegistryTest {
                             assertEquals(StillExportSession.Stage.IDLE,holder.session.stage)
                         }
                         assertFalse("An app-owned modal must not be mistaken for another Activity",activity.hasWindowFocus())
-                        stage(holder,fresh)
+                        stage(holder,checkNotNull(activity.activeDocument),fresh)
                         launch.invoke(activity)
                         assertEquals(1,calls.size)
                         assertEquals(StillExportSession.Stage.IDLE,holder.session.stage)
@@ -370,7 +391,7 @@ class StillFilesRegistryTest {
                 scenario.onActivity {
                     original=it
                     holder=holderField.get(it) as StillExportRetainer
-                    oldToken=holder.beginAlternate(id,"old.png",StillFormat.PNG,StillDestination.SHARE)
+                    oldToken=holder.beginAlternate(checkNotNull(it.activeDocument),"old.png",StillFormat.PNG,StillDestination.SHARE)
                     assertTrue(holder.session.captured(oldToken))
                     holder.changed()
                 }
@@ -399,7 +420,7 @@ class StillFilesRegistryTest {
                 }
                 assertTrue("Returning must not replay the previous Share",calls.isEmpty())
                 scenario.onActivity {
-                    val token=holder.beginAlternate(id,"fresh.png",StillFormat.PNG,StillDestination.SHARE)
+                    val token=holder.beginAlternate(checkNotNull(it.activeDocument),"fresh.png",StillFormat.PNG,StillDestination.SHARE)
                     assertTrue(holder.session.captured(token))
                     assertTrue(holder.session.readyShare(token,fresh))
                     holder.changed()
@@ -416,7 +437,7 @@ class StillFilesRegistryTest {
                 var filesToken=0L
                 scenario.onActivity {
                     assertSame(original,it)
-                    filesToken=holder.beginAlternate(id,"files.png",StillFormat.PNG,StillDestination.DOCUMENT)
+                    filesToken=holder.beginAlternate(checkNotNull(it.activeDocument),"files.png",StillFormat.PNG,StillDestination.DOCUMENT)
                     assertTrue(holder.session.captured(filesToken))
                 }
                 scenario.moveToState(Lifecycle.State.CREATED)
@@ -444,7 +465,7 @@ class StillFilesRegistryTest {
 
     private fun prepared(value: Byte): Pair<StillExportSession,StillFilesRequest> {
         val session=StillExportSession()
-        val token=session.begin("mockup.png",sourceProjectId=source)
+        val token=session.begin("mockup.png",source=source)
         check(session.captured(token))
         check(session.ready(token,byteArrayOf(value)))
         return session to checkNotNull(session.launchPicker(source,false))

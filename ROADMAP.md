@@ -32,10 +32,12 @@ can recheck that same row and the attempted byte digest, without writing or
 deleting anything. Saving another copy requires a separate confirmation.
 The check is scoped to the current project; it is not a scan of the album.
 An encoded still retained across Activity recreation waits for its original
-project to reopen before Gallery, Files, or a Sharesheet can start. If Files
-returns a destination before the project finishes loading, its one scoped
-result stays in live memory until the original project matches. A different
-or missing project cannot publish it, and process death never keeps that
+scene, revision, and screen-image identity to reopen before Gallery, Files,
+or a Sharesheet can start. If Files returns a destination before loading
+finishes, its one scoped result stays in memory until the exact source
+matches. Reopening an edited scene under the same project name retires the
+old output, including any unshared private copy. A different or missing
+project cannot publish it, and process death never keeps that
 pending destination or its encoded bytes. In Android 10+ split-screen,
 direct Share also requires the top-resumed Studio at the handoff. Losing
 that status revokes an unfinished Share; returning to the pane requires a new

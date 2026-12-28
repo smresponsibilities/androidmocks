@@ -80,7 +80,7 @@ class GalleryStillCommitTest {
                     retained=holder(original)
                     original.lifecycle.addObserver(LifecycleEventObserver { _,event ->
                         if(event==Lifecycle.Event.ON_PAUSE && !staged.get()) {
-                            val token=retained.beginGallery(projectId,name,StillFormat.PNG)
+                            val token=retained.beginGallery(checkNotNull(original.activeDocument),name,StillFormat.PNG)
                             assertTrue(retained.session.captured(token))
                             assertTrue(retained.session.ready(token,bytes))
                             staged.set(true)
@@ -548,10 +548,10 @@ class GalleryStillCommitTest {
             assertSame(identity,receipt.identity)
             assertTrue(StillPng.canConfirmGalleryVisibility(resolver,created))
             instrumentation.runOnMainSync {
-                val token=holder.beginGallery(project,identity.name,identity.format)
+                val token=holder.beginGallery(ProjectDocument.empty(project),identity.name,identity.format)
                 assertTrue(holder.session.captured(token))
                 assertTrue(holder.session.ready(token,bytes))
-                assertSame(bytes,checkNotNull(holder.takeGallery(project,false)).bytes)
+                assertSame(bytes,checkNotNull(holder.takeGallery(ProjectDocument.empty(project),false)).bytes)
                 holder.stageGallery(token,attempt)
                 holder.finishGallery(token,receipt,R.string.still_gallery_publish_unconfirmed)
                 assertNull(holder.galleryCheckFor("other-project"))

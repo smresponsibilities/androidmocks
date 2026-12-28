@@ -32,7 +32,7 @@ internal class StillExportRetainer {
         return true
     }
 
-    fun takeDocument(project:String?,loading:Boolean):Triple<StillFilesRequest,Uri,ByteArray>? {
+    fun takeDocument(project:ProjectDocument?,loading:Boolean):Triple<StillFilesRequest,Uri,ByteArray>? {
         val pick=returnedDocument ?: return null
         val bytes=session.documentBytes(pick.request,project,loading) ?: return null
         returnedDocument=null
@@ -74,22 +74,24 @@ internal class StillExportRetainer {
         }
     }
 
-    fun beginGallery(id:String,name:String,format:StillFormat):Long {
+    fun beginGallery(source:ProjectDocument,name:String,format:StillFormat):Long {
+        val id=source.projectId
         val previous=galleryCheckFor(id)
         val requiresConfirmation=confirmAnotherGallerySave
-        val token=session.begin(name,format,StillDestination.GALLERY,id)
+        val token=session.begin(name,format,StillDestination.GALLERY,source)
         clearGalleryReview() // Revoke its preview/share ticket even though its identity can survive cancellation.
         galleryProject=id
         if(previous!=null) abortRecovery.arm(id,token,previous,requiresConfirmation)
         return token
     }
 
-    fun beginAlternate(id:String,name:String,format:StillFormat,destination:StillDestination,
+    fun beginAlternate(source:ProjectDocument,name:String,format:StillFormat,destination:StillDestination,
         directShareMultiWindow:Boolean=false):Long {
         require(destination!=StillDestination.GALLERY)
+        val id=source.projectId
         val previous=galleryCheckFor(id)
         val requiresConfirmation=confirmAnotherGallerySave
-        val token=session.begin(name,format,destination,id,directShareMultiWindow)
+        val token=session.begin(name,format,destination,source,directShareMultiWindow)
         clearGalleryReview()
         // Files and direct Share cannot replace a Gallery publication. Keep
         // only its same-project identity, hidden until this request finishes.
@@ -110,10 +112,10 @@ internal class StillExportRetainer {
         requireGalleryRecheck(previous.identity,previous.previousUnconfirmed)
     }
 
-    fun takeGallery(id:String?,projectLoading:Boolean):StillExportSession.GalleryHandoff.Publish? =
-        when(val next=session.takeGallery(id,projectLoading)) {
+    fun takeGallery(source:ProjectDocument?,projectLoading:Boolean):StillExportSession.GalleryHandoff.Publish? =
+        when(val next=session.takeGallery(source,projectLoading)) {
             is StillExportSession.GalleryHandoff.Publish -> next
-            StillExportSession.GalleryHandoff.DifferentProject -> {
+            StillExportSession.GalleryHandoff.DifferentSource -> {
                 clearGalleryReview()
                 message=R.string.still_gallery_original_project
                 changed()

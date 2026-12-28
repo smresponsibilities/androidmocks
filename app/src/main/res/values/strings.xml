@@ -9,6 +9,7 @@
     <string name="fixture_waiting">Waiting for 3D surface</string>
     <string name="fixture_ready">3D frame submitted</string>
     <string name="fixture_error">3D rendering unavailable</string>
+    <string name="fixture_retry_renderer">Retry 3D preview</string>
     <string name="fixture_help">Drag to orbit. Use the buttons to zoom or reset.</string>
     <string name="fixture_reset">Reset view</string>
     <string name="fixture_zoom_in">Zoom in</string>

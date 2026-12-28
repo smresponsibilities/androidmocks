@@ -1,6 +1,7 @@
 package com.androidmocks.app
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import com.google.android.filament.Texture
 import com.google.android.filament.TextureSampler
@@ -238,6 +239,8 @@ internal class FixtureViewport(
     private var active = false
     private var disposed = false
     private var ready = false
+    private var rendererFailed = false
+    private var rejectRedrawForTest = false
     private var scheduled = false
     private val redraw = DemandFrameBudget()
     internal var submittedFrameCount = 0L
@@ -245,7 +248,7 @@ internal class FixtureViewport(
     internal val redrawPending: Boolean get() = redraw.pending || scheduled
     // Numeric/lifecycle state only. No user content or shader internals.
     internal fun presentationState():String =
-        "view=${width}x$height buffer=${w}x$h active=$active disposed=$disposed " +
+        "view=${width}x$height buffer=${w}x$h active=$active disposed=$disposed rendererFailed=$rendererFailed " +
             "attached=$isAttachedToWindow surfaceValid=${holder.surface.isValid} sessionBound=$surfaceBound " +
             "engines=$engineOpenCount attaches=$surfaceAttachCount submitted=$submittedFrameCount " +
             "screenPreparing=$screenPreparationPending screenFailed=$screenPreparationFailed " +
@@ -264,7 +267,7 @@ internal class FixtureViewport(
                 val editing = studioScene
                 if (editing == null) current.cameraPose(pose.yaw, pose.pitch, pose.distance, w, h)
                 else current.studioCamera(editing.studioRig ?: editing.device.homeRig(), w, h)
-                val accepted = current.render(nanos)
+                val accepted = !rejectRedrawForTest && current.render(nanos)
                 val now = SystemClock.elapsedRealtimeNanos()
                 redraw.record(accepted, now)
                 if (accepted) Log.i(TAG, "Static redraw ${redraw.diagnostics(now)}")
@@ -317,36 +320,68 @@ internal class FixtureViewport(
         redraw.clear()
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        if (disposed) return
+    /** Only a debuggable instrumentation run can force the existing bounded
+     * redraw path to see beginFrame rejections. No production caller uses it. */
+    internal fun rejectNextRedrawUntilExhaustedForTest() {
+        check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        check(active && ready && surfaceBound && !disposed && !rendererFailed)
+        rejectRedrawForTest=true
+        requestRender()
+    }
+
+    /** After clean teardown, a user can retry this exact live surface. We keep
+     * its project scene and private screen pixels; no reopen or import occurs. */
+    fun retryRenderer():Boolean {
+        if(disposed || !active || !rendererFailed || !isAttachedToWindow ||
+            !holder.surface.isValid || w<=0 || h<=0) return false
+        check(session==null)
+        rendererFailed=false
         statusListener?.invoke(R.string.fixture_waiting)
         try {
-            check(!surfaceBound) { "Duplicate surface creation" }
-            val current = session ?: run {
-                Filament.init()
-                Gltfio.init()
-                val editing = studioScene
-                val probe = if (editing != null) context.assets.open("studio-reflections.amibl").use {
-                    it.readBytes()
-                } else null
-                RenderSession.open(readModel(editing?.device),probe).also {
-                    session = it
-                    loadedDevice = editing?.device
-                    editing?.let { scene ->
-                        it.studioDevice = scene.device
-                        it.background(scene.background,scene.customBackgroundRgb)
-                        it.lighting(scene.lighting)
-                        it.contactShadows(scene.contactShadows)
-                        it.focus(scene.focus)
-                        it.finish(scene.finish)
-                        it.glare(scene.glare)
-                        preparedScreen?.let(it::setScreen)
-                    }
-                    engineOpenCount++
+            val attached=attachRenderer(holder.surface)
+            attached.resize(w,h)
+            stillSurfaceListener?.invoke(StudioSurfaceSize(w,h))
+            if(photo!=null && preparedScreen==null) prepareScreen()
+            else publishScreenState(StillScreenPreparation.READY)
+            requestRender()
+        } catch(e:RuntimeException) { fail(e) }
+        catch(e:java.io.IOException) { fail(e) }
+        return true
+    }
+
+    private fun attachRenderer(surface:Surface):RenderSession {
+        check(!surfaceBound) { "Duplicate surface creation" }
+        val current=session ?: run {
+            Filament.init()
+            Gltfio.init()
+            val editing=studioScene
+            val probe=if(editing!=null) context.assets.open("studio-reflections.amibl").use { it.readBytes() } else null
+            RenderSession.open(readModel(editing?.device),probe).also {
+                session=it
+                loadedDevice=editing?.device
+                editing?.let { scene ->
+                    it.studioDevice=scene.device
+                    it.background(scene.background,scene.customBackgroundRgb)
+                    it.lighting(scene.lighting)
+                    it.contactShadows(scene.contactShadows)
+                    it.focus(scene.focus)
+                    it.finish(scene.finish)
+                    it.glare(scene.glare)
+                    preparedScreen?.let(it::setScreen)
                 }
+                engineOpenCount++
             }
-            current.attach(holder.surface)
-            surfaceAttachCount++
+        }
+        current.attach(surface)
+        surfaceAttachCount++
+        return current
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        if(disposed || rendererFailed) return
+        statusListener?.invoke(R.string.fixture_waiting)
+        try {
+            attachRenderer(holder.surface)
             requestRender()
         } catch (e: RuntimeException) {
             fail(e)
@@ -361,6 +396,7 @@ internal class FixtureViewport(
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         w = width
         h = height
+        if(rendererFailed) return
         try {
             if (width > 0 && height > 0) {
                 session?.resize(width, height)
@@ -384,7 +420,7 @@ internal class FixtureViewport(
         h = 0
         stillSurfaceListener?.invoke(null)
         session?.detach()
-        statusListener?.invoke(R.string.fixture_waiting)
+        if(!rendererFailed) statusListener?.invoke(R.string.fixture_waiting)
     }
 
     private fun applyPose(value: FixturePose) {
@@ -472,6 +508,8 @@ internal class FixtureViewport(
             cleanup.addSuppressed(error)
             throw cleanup
         }
+        rendererFailed=true
+        rejectRedrawForTest=false
         stillSurfaceListener?.invoke(null)
         statusListener?.invoke(R.string.fixture_error)
     }

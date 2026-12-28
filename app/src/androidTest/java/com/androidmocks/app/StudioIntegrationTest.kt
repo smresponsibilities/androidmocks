@@ -122,6 +122,109 @@ class StudioIntegrationTest {
         throw AssertionError("Studio frame was not accepted: $observations; last={$last}")
     }
 
+    @Test fun stalledRendererRetryKeepsTheExactPausedProjectAndScreen() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        val photo=Bitmap.createBitmap(240,480,Bitmap.Config.ARGB_8888)
+        val bytes=java.io.ByteArrayOutputStream().use { output ->
+            try {
+                val canvas=android.graphics.Canvas(photo)
+                val paint=android.graphics.Paint()
+                for((index,color) in listOf(Color.RED,Color.GREEN,Color.BLUE,Color.YELLOW).withIndex()) {
+                    paint.color=color
+                    val x=(index%2)*120f
+                    val y=(index/2)*240f
+                    canvas.drawRect(x,y,x+120f,y+240f,paint)
+                }
+                assertTrue(photo.compress(Bitmap.CompressFormat.PNG,100,output))
+                output.toByteArray()
+            } finally { photo.recycle() }
+        }
+        var id:String?=null
+        try {
+            launchProject().use { scenario ->
+                val baselineFrame=frame(scenario,0)
+                val imported=store.importPhotoStream { bytes.inputStream() }.get(10,TimeUnit.SECONDS)
+                lateinit var expected:ProjectDocument
+                lateinit var viewport:FixtureViewport
+                lateinit var paused:com.androidmocks.model.CameraRig
+                val at=380_019L
+                scenario.onActivity { activity ->
+                    id=checkNotNull(activity.activeDocument).projectId
+                    activity.acceptImported(imported)
+                    activity.appendMotionPreset(com.androidmocks.model.StudioMotionPreset.ORBIT_REVEAL)
+                    expected=checkNotNull(activity.activeDocument)
+                    paused=checkNotNull(expected.scene.motion).evaluate(at)
+                    assertNotEquals(expected.scene.studioRig,paused)
+                    activity.scrubMotion(at)
+                    viewport=checkNotNull(activity.studioViewport)
+                }
+                frame(scenario,baselineFrame)
+                val source=checkNotNull(id)
+                store.flush(source).get(15,TimeUnit.SECONDS).getOrThrow()
+                val manifest=java.io.File(context.filesDir,"studio/projects/$source/project.json")
+                val saved=manifest.readBytes()
+
+                fun stillMask():BooleanArray {
+                    val done=CountDownLatch(1)
+                    val result=java.util.concurrent.atomic.AtomicReference<BooleanArray>()
+                    scenario.onActivity {
+                        assertSame(expected,it.activeDocument)
+                        assertEquals(paused,viewport.displayedStudioRig)
+                        assertTrue(viewport.captureStill(true,exact=com.androidmocks.model.StillSize(256,256),onFailure=done::countDown) { size,rgba ->
+                            try { result.set(BooleanArray(size.width*size.height) { (rgba.get(it*4+3).toInt() and 255)>127 }) }
+                            finally { done.countDown() }
+                        })
+                    }
+                    assertTrue(done.await(15,TimeUnit.SECONDS))
+                    return checkNotNull(result.get()).also { m ->
+                        assertTrue(m.count { it }>100 && m.count { !it }>100)
+                    }
+                }
+
+                val realBefore=stillMask()
+                var lastFrame=0L
+                scenario.onActivity {
+                    assertEquals(1,viewport.engineOpenCount)
+                    lastFrame=viewport.submittedFrameCount
+                    viewport.rejectNextRedrawUntilExhaustedForTest()
+                }
+                verifiedStudioAction(R.string.fixture_retry_renderer,StudioActionId.RETRY_RENDERER,tap=false)
+                scenario.onActivity {
+                    assertSame(expected,it.activeDocument)
+                    assertEquals(lastFrame,viewport.submittedFrameCount)
+                    assertEquals(1,viewport.engineOpenCount)
+                    assertFalse("Failed surface must not capture even before the sheet checks its authority",
+                        viewport.captureStill(true,256) { _,_-> error("A failed preview must not emit bytes") })
+                }
+                verifiedStudioAction(R.string.studio_export,StudioActionId.EXPORT)
+                clickStudioText(R.string.fixture_error,performClick=false,visibleTextOnly=true,fresh=true)
+                verifiedStudioWindow { it.assertDisabled(R.string.still_save_to_files,StudioActionId.SAVE_FILES) }
+                dismissStudioExport(scenario,"failed native preview")
+                scenario.onActivity {
+                    assertEquals("Leaving Export must not restart the failed engine",1,viewport.engineOpenCount)
+                    assertEquals(lastFrame,viewport.submittedFrameCount)
+                }
+                verifiedStudioAction(R.string.fixture_retry_renderer,StudioActionId.RETRY_RENDERER)
+                frame(scenario,lastFrame)
+                scenario.onActivity {
+                    assertSame(viewport,it.studioViewport)
+                    assertSame(expected,it.activeDocument)
+                    assertEquals(paused,viewport.displayedStudioRig)
+                    assertEquals("An explicit retry may open exactly one replacement engine",2,viewport.engineOpenCount)
+                }
+                val realAfter=stillMask()
+                assertTrue("The retried transparent still must keep the exact paused silhouette",
+                    realBefore.indices.count { realBefore[it]!=realAfter[it] }<=8)
+                assertArrayEquals(saved,manifest.readBytes())
+                val owned=java.io.File(context.filesDir,"studio/media/${imported.media.sha256}.bin")
+                assertArrayEquals(bytes,owned.readBytes())
+                android.util.Log.i("AndroidMocksRendererRetry",
+                    "enginesBefore=1 enginesAfter=2 exportBlocked=true exactPausedCamera=true exactScreenBytes=true")
+            }
+        } finally { id?.let { store.delete(it).get(15,TimeUnit.SECONDS) } }
+    }
+
     @Test fun boundedPhotoDecodeFitAndLiveReplacement() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val jsonRoot=java.io.File(context.cacheDir,"project-json-"+java.util.UUID.randomUUID())

@@ -11,6 +11,7 @@ SUITES = {
     "studio": {
         "StudioIntegrationTest": (
             "boundedPhotoDecodeFitAndLiveReplacement",
+            "stalledRendererRetryKeepsTheExactPausedProjectAndScreen",
             "animatedScreenSelectionPreservesAuthoredSceneAndAllowsAnExplicitStaticRetry",
             "undoRemoveScreenRestoresExactImageWithoutRevertingTheSceneOrFollowingTheProjectSwitch",
             "transparentStillHasAlphaAndPreservesViewport",

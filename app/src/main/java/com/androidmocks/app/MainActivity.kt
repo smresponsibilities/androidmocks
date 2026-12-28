@@ -1184,6 +1184,9 @@ class MainActivity : ComponentActivity() {
                 val source=document
                 val selected=motionIndex
                 val renderedTime=motionPreviewUs
+                val failedViewport=studioViewport?.takeIf { status==R.string.fixture_error }
+                val retryRenderer=if(source!=null && failedViewport!=null)
+                    ({ retryRendererPreview(source,failedViewport) }) else null
                 val poseScope=remember(writer,source,editor.scene,selected) { captureMotionPoseScope() }
                 val savedRecovery=failedEditAtOpen?.takeIf {
                     it.resolve(source,writer,editor.scene,motionIndex)!=null
@@ -1223,7 +1226,13 @@ class MainActivity : ComponentActivity() {
                     },galleryPanel),
                 ProjectTools(projectSaveFailed,projectRecovered,missingMedia,projectActionFailed,{saveEditor(immediate=true)},
                     { openRecoveryCopy(source,writer) },savedRecovery?.let { ticket -> { openFailedEditCopy(ticket) } },
-                    ::listProjects,::undo,::redo)) } } }
+                    retryRenderer,::listProjects,::undo,::redo)) } } }
+    }
+
+    private fun retryRendererPreview(source:ProjectDocument,viewport:FixtureViewport) {
+        if(document!==source || studioViewport!==viewport || status!=R.string.fixture_error ||
+            projectLoading || exportingOrImporting() || editor.activeGestureId!=null) return
+        viewport.retryRenderer()
     }
 
     private fun retryScreenPreview(source:ProjectDocument) {
@@ -1830,7 +1839,8 @@ private data class OutputTools(val exportBusy:Boolean,val exportMessage:Int,val 
     val changeRecipe:(StillExportRecipe)->Unit,val exportStill:(Boolean,StillDestination,StillAspect,Int,StillFormat)->Unit,
     val reviewGallery:GalleryExportReviewAction?,val galleryPanel:GalleryReviewPanel?)
 private data class ProjectTools(val projectSaveFailed:Boolean,val projectRecovered:Boolean,val missingMedia:Boolean,
-    val projectActionFailed:Boolean,val retrySave:()->Unit,val recoveryCopy:()->Unit,val priorFailedCopy:(()->Unit)?,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
+    val projectActionFailed:Boolean,val retrySave:()->Unit,val recoveryCopy:()->Unit,val priorFailedCopy:(()->Unit)?,
+    val retryRenderer:(()->Unit)?,val projects:()->Unit,val undo:()->Unit,val redo:()->Unit)
 
 private fun StillPublication.Result.message(): Int = when (this) {
     StillPublication.Result.VERIFIED -> R.string.still_saved
@@ -1864,7 +1874,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing && !device.photoPickerWaiting && !device.screenChangeBusy,
         {motion.pausePreview(); showExport=true},viewport,longEdge,
         project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave,project.recoveryCopy,project.priorFailedCopy,
-        primaryTools={ pinned ->
+        project.retryRenderer,primaryTools={ pinned ->
             if(tab.intValue==MOTION_INSPECTOR_TAB) state.scene.motion?.let { timeline ->
                 MotionTransport(timeline,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.poseScope,
                     !output.exportBusy,state.activeGestureId==null,motion.review,motion.toggleMotion,

@@ -69,6 +69,10 @@ original untouched. A damaged or obsolete recovery record itself is ignored.
 Project and range-copy dialogs keep Save, Cancel, and Open saved copy out
 of the scrolling form and above the onscreen keyboard. The keyboard’s
 Done action only closes the keyboard; it never creates or opens a project.
+If the 3D renderer exhausts its redraw attempts and shuts down cleanly,
+Studio offers **Retry 3D preview** on the same live surface. It retains
+the exact paused pose and owned screen, never reopens the project or picker,
+and blocks export until a fresh frame. A failed native teardown cannot retry.
 The minimum-SDK suite
 checks the native chooser boundary; the API 36 suite also requires genuine
 multi-resume in two nonoverlapping Android tasks, focus transfer by touch,

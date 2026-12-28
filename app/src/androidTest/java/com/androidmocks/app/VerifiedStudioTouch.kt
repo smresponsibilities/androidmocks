@@ -89,6 +89,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
     }
 
     fun assertActionable(id:Int,tag:String) { target(id,tag) }
+    fun assertDisabled(id:Int,tag:String) { target(id,tag,expectEnabled=false) }
 
     /** Used only after a positive, fresh assertion established this window. */
     fun assertAbsent(tag:String) {

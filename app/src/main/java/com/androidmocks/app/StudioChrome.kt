@@ -43,7 +43,7 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
     status: Int, canUndo: Boolean, canRedo: Boolean, undo:()->Unit, redo:()->Unit,
     projects:()->Unit, enabled:Boolean, export:()->Unit, viewport:()->FixtureViewport, longEdge:Int,
     saveFailed:Boolean,recovered:Boolean,missing:Boolean,actionFailed:Boolean,retry:()->Unit,recoveryCopy:()->Unit,priorFailedCopy:(()->Unit)?,
-    primaryTools:@Composable (Boolean)->Unit,tools:@Composable ColumnScope.()->Unit) {
+    retryRenderer:(()->Unit)?,primaryTools:@Composable (Boolean)->Unit,tools:@Composable ColumnScope.()->Unit) {
     val tabs=listOf(R.string.studio_device,R.string.studio_camera,R.string.studio_lighting,R.string.studio_background,R.string.studio_motion)
     val aspectLabel=stringResource(AspectLabels[aspect.ordinal])
     val fontScale=LocalDensity.current.fontScale
@@ -116,6 +116,12 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
                     shape=RoundedCornerShape(10.dp),color=StudioDock.copy(alpha=.94f)) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp)) {
                         if(status!=R.string.fixture_ready) Text(stringResource(status),style=MaterialTheme.typography.bodySmall)
+                        retryRenderer?.let { retryPreview ->
+                            TextButton(onClick=retryPreview,enabled=enabled && !dragging,
+                                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.RETRY_RENDERER)) {
+                                Text(stringResource(R.string.fixture_retry_renderer))
+                            }
+                        }
                         if(saveFailed) {
                             Text(stringResource(R.string.project_save_failed))
                             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {

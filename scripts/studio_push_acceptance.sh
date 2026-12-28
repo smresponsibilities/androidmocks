@@ -67,7 +67,7 @@ run_gallery_process_death() {
   local writer="$out/gallery-process-writer.log" stopped="$out/gallery-process-stopped.txt"
   local resumed="$out/gallery-process-restarted.txt" pid="" current="" job cutoff name rc=0
   local images="$out/recovered-gallery"
-  local names=(recovered-gallery-full.png recovered-gallery-layout.png)
+  local names=(recovered-gallery-full.png recovered-gallery-retry.png recovered-gallery-layout.png)
   adb_cmd shell am force-stop "$package" || return 1
   adb_cmd shell run-as "$package" rm -f "$path" cache/gallery-process-restarted.txt \
     "${names[@]/#/cache/}" || return 1

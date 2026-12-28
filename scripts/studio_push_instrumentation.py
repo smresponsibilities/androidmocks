@@ -229,14 +229,16 @@ def verify_gallery_process_death(stopped: str, resumed: str, directory: Path) ->
                          "failedStudioEditRecoveredAsSeparateExactCopy=true\nnewFailedScreenKeptExactOwnedBytes=true\n"
                          r"damagedScreenLayoutRenderedWithoutOriginalImage=true\n"
                          r"fullRecoveryGalleryPng=([1-9][0-9]{0,3})x([1-9][0-9]{0,3}):([0-9a-f]{64})\n"
+                         r"retryRecoveryGalleryPng=([1-9][0-9]{0,3})x([1-9][0-9]{0,3}):([0-9a-f]{64})\n"
+                         r"recoveredGalleryCancelPreservedFirst=true\n"
                          r"layoutRecoveryGalleryPng=([1-9][0-9]{0,3})x([1-9][0-9]{0,3}):([0-9a-f]{64})\n", resumed)
     if not pid or not fresh or pid[1] != fresh[1] or fresh[1] == fresh[2]:
         raise ValueError("missing exact Gallery recovery across a verified process replacement")
     exports = {}
-    names = {f"recovered-gallery-{kind}.png" for kind in ("full", "layout")}
+    names = {f"recovered-gallery-{kind}.png" for kind in ("full", "retry", "layout")}
     if {file.name for file in directory.iterdir()} != names:
-        raise ValueError("expected exactly the full and layout recovery Gallery images")
-    for kind, offset in (("full", 3), ("layout", 6)):
+        raise ValueError("expected exactly the full, retry, and layout recovery Gallery images")
+    for kind, offset in (("full", 3), ("retry", 6), ("layout", 9)):
         name = f"recovered-gallery-{kind}.png"
         path = directory / name
         if path.is_symlink() or not path.is_file():
@@ -252,12 +254,15 @@ def verify_gallery_process_death(stopped: str, resumed: str, directory: Path) ->
                 or struct.unpack(">II", data[16:24]) != size or digest != fresh[offset + 2]):
             raise ValueError(f"recovered {kind} Gallery PNG differs from the native row receipt")
         exports[kind] = {"width": size[0], "height": size[1], "sha256": digest, "bytes": len(data)}
-    if exports["full"]["sha256"] == exports["layout"]["sha256"]:
+    if (exports["full"]["width"], exports["full"]["height"]) != (exports["retry"]["width"], exports["retry"]["height"]):
+        raise ValueError("the fresh retry did not keep the recovered framing")
+    if exports["layout"]["sha256"] in (exports["full"]["sha256"], exports["retry"]["sha256"]):
         raise ValueError("the recovered image and image-free layout cannot export identical pixels")
     return {"stoppedPid": int(fresh[1]), "restartedPid": int(fresh[2]), "actions": 2,
             "sameProjectOnly": True, "projectsWithExactBytes": 2, "noDuplicate": True, "syntheticCleanup": True,
             "failedStudioEditRecoveredAsSeparateExactCopy": True, "newFailedScreenKeptExactOwnedBytes": True,
-            "damagedScreenLayoutRenderedWithoutOriginalImage": True, "recoveredGalleryExports": exports}
+            "damagedScreenLayoutRenderedWithoutOriginalImage": True, "recoveredGalleryCancelPreservedFirst": True,
+            "recoveredGalleryExports": exports}
 
 
 

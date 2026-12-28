@@ -117,7 +117,10 @@ internal object StillPng {
             attempt.sealUnpublished()
             return GalleryStillWrite(StillPublication.Result.CANCELLED)
         }
-        val uri=try { resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values) }
+        // Insert into a concrete volume, not Android's merged external view.
+        // Use only the provider's returned item URI for the complete transaction.
+        val collection=MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri=try { resolver.insert(collection,values) }
             catch (_:Exception) { null }
         if(uri==null) {
             // Without the exact returned URI we cannot prove what the provider

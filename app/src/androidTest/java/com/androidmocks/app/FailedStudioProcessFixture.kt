@@ -109,21 +109,34 @@ internal object FailedStudioProcessFixture {
         return mask
     }
 
-    private data class StillSample(val size:StillSize,val marks:IntArray) {
+    private data class StillSample(val size:StillSize,val pixels:IntArray) {
+        val marks=IntArray(pixels.size) { i ->
+            val color=pixels[i]
+            when {
+                Color.alpha(color)<128 -> 0
+                Color.green(color)>120 && Color.green(color)>Color.red(color)*1.5 &&
+                    Color.green(color)>Color.blue(color)*1.5 -> 2
+                else -> 1
+            }
+        }
         fun outlineDifference(other:StillSample):Int {
             assertEquals(size,other.size)
             return marks.indices.count { (marks[it]==0)!=(other.marks[it]==0) }
         }
+        fun visibleColorDifference(other:StillSample):Int {
+            assertEquals(size,other.size)
+            return pixels.indices.count { i ->
+                val a=pixels[i]; val b=other.pixels[i]
+                marks[i]!=0 && other.marks[i]!=0 && maxOf(
+                    kotlin.math.abs(Color.red(a)-Color.red(b)),
+                    kotlin.math.abs(Color.green(a)-Color.green(b)),
+                    kotlin.math.abs(Color.blue(a)-Color.blue(b)))>16
+            }
+        }
     }
 
     private fun sample(size:StillSize,pixel:(Int,Int)->Int) = StillSample(size,IntArray(64*64) { i ->
-        val color=pixel((2*(i%64)+1)*size.width/128,(2*(i/64)+1)*size.height/128)
-        when {
-            Color.alpha(color)<128 -> 0
-            Color.green(color)>120 && Color.green(color)>Color.red(color)*1.5 &&
-                Color.green(color)>Color.blue(color)*1.5 -> 2
-            else -> 1
-        }
+        pixel((2*(i%64)+1)*size.width/128,(2*(i/64)+1)*size.height/128)
     })
 
     private fun reference(scenario:ActivityScenario<MainActivity>,document:ProjectDocument):StillSample {
@@ -169,24 +182,26 @@ internal object FailedStudioProcessFixture {
         val separation=original.outlineDifference(target)
         assertTrue("The recovered camera must differ from its source",separation>=12)
         val marked=target.marks.count { it==2 }
-        if(probe.damaged) assertEquals("A layout-only copy must not display the missing screenshot",0,marked)
+        if(probe.damaged) assertNull(expected.screenMedia)
         else assertTrue("Recovered image must appear in the native frame",marked>=12)
 
         val before=ownedPngs()
+        val registered=linkedMapOf<Uri,GalleryStillCheckpoint.Entry>()
         assertNull(checkpoint.forProject(probe.copy))
         assertNull(checkpoint.forProject(probe.source))
-        try {
-            touch.tap(R.string.studio_export,StudioActionId.EXPORT)
-            touch.assertAbsent(StudioActionId.REVIEW_GALLERY)
-            val save=touch.tapInWindow(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
+
+        fun savedAttempt(save:VerifiedStudioTouch.TouchReceipt,prior:Set<Uri>):Pair<GalleryStillIdentity,ByteArray> {
             touch.awaitVisibleLabel(StudioActionId.EXPORT_STATUS,context.getString(R.string.still_saved),save.windowId)
-            val created=ownedPngs()-before
+            val created=ownedPngs()-before-prior
             assertEquals("Exactly one new Gallery row",1,created.size)
             val saved=checkNotNull(checkpoint.forProject(probe.copy))
             assertNull("The original may not inherit the copy's receipt",checkpoint.forProject(probe.source))
-            assertEquals(setOf(saved.uri.toUri()),created)
+            val uri=saved.uri.toUri()
+            assertEquals(MediaStore.VOLUME_EXTERNAL_PRIMARY,MediaStore.getVolumeName(uri))
+            assertEquals(setOf(uri),created)
+            registered[uri]=saved
             assertEquals(StillFormat.PNG,saved.format)
-            val identity=GalleryStillIdentity(saved.uri.toUri(),saved.name,saved.format,saved.proof)
+            val identity=GalleryStillIdentity(uri,saved.name,saved.format,saved.proof)
             val bytes=checkNotNull(StillPng.readPublishedGallery(resolver,identity))
             assertTrue(bytes.size in 1..(6*1024*1024))
             val image=checkNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
@@ -196,31 +211,96 @@ internal object FailedStudioProcessFixture {
             assertTrue("Gallery exported the wrong project or camera",
                 actual.outlineDifference(target)<=maxOf(4,separation/4) &&
                     actual.outlineDifference(original)>=separation/2)
-            if(probe.damaged) assertEquals(0,actual.marks.count { it==2 })
-            else assertTrue("Gallery lost the recovered screen",
+            // The bundled default screen also has a green patch. Compare
+            // visible colors to the actual layout/screen at this exact pose.
+            val colorDifference=actual.visibleColorDifference(target)
+            assertTrue("Gallery used a different device screen: $colorDifference sampled pixels differ",
+                colorDifference<=maxOf(6,target.marks.count { it!=0 }/50))
+            if(!probe.damaged) assertTrue("Gallery lost the recovered screen",
                 actual.marks.indices.count { actual.marks[it]==2 && target.marks[it]==2 }>=marked*3/4)
-
-            touch.tapInWindow(R.string.still_gallery_review,StudioActionId.REVIEW_GALLERY,save.windowId)
-            touch.awaitVisibleLabel(StudioActionId.REVIEW_DIMENSIONS,
-                context.getString(R.string.still_gallery_review_size,actual.size.width,actual.size.height),save.windowId)
-            touch.awaitVisibleLabel(StudioActionId.REVIEW_IMAGE,
-                context.getString(R.string.still_gallery_review_preview),save.windowId)
-            assertArrayEquals(bytes,StillPng.readPublishedGallery(resolver,identity))
-            assertEquals(created,ownedPngs()-before)
             scenario.onActivity { assertEquals(expected,it.activeDocument) }
-            val kind=if(probe.damaged) "layout" else "full"
+            return identity to bytes
+        }
+
+        fun review(label:Int,windowId:Int,identity:GalleryStillIdentity,bytes:ByteArray) {
+            touch.tapInWindow(label,StudioActionId.REVIEW_GALLERY,windowId)
+            touch.awaitVisibleLabel(StudioActionId.REVIEW_DIMENSIONS,
+                context.getString(R.string.still_gallery_review_size,target.size.width,target.size.height),windowId)
+            touch.awaitVisibleLabel(StudioActionId.REVIEW_IMAGE,
+                context.getString(R.string.still_gallery_review_preview),windowId)
+            assertArrayEquals(bytes,StillPng.readPublishedGallery(resolver,identity))
+            assertEquals(registered.keys,ownedPngs()-before)
+            touch.tapInWindow(R.string.still_gallery_review_close,StudioActionId.CLOSE_REVIEW,windowId)
+        }
+
+        fun receipt(kind:String,identity:GalleryStillIdentity,bytes:ByteArray):String {
             File(context.cacheDir,"recovered-gallery-$kind.png").writeBytes(bytes)
-            return "${kind}RecoveryGalleryPng=${actual.size.width}x${actual.size.height}:${saved.proof.checkpointDigest()}\n"
-        } finally {
-            checkpoint.forProject(probe.copy)?.let { saved ->
-                val owned=ownedPngs()-before
-                val uri=saved.uri.toUri()
-                if(owned==setOf(uri)) {
-                    checkpoint.forgetIfCurrent(saved)
-                    assertEquals(1,resolver.delete(uri,null,null))
+            return "${kind}RecoveryGalleryPng=${target.size.width}x${target.size.height}:${identity.proof.checkpointDigest()}\n"
+        }
+
+        var primary:Throwable?=null
+        try {
+            touch.tap(R.string.studio_export,StudioActionId.EXPORT)
+            touch.assertAbsent(StudioActionId.REVIEW_GALLERY)
+            val save=touch.tapInWindow(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
+            val (first,bytes)=savedAttempt(save,emptySet())
+            review(R.string.still_gallery_review,save.windowId,first,bytes)
+            if(probe.damaged) return receipt("layout",first,bytes)
+
+            // Delay only the still worker, not Android touch, renderer, or MediaStore.
+            // Cancel must win before the destination is opened.
+            val entered=CountDownLatch(1)
+            val unblock=CountDownLatch(1)
+            val holder=MainActivity::class.java.getDeclaredField("exportHolder").apply { isAccessible=true }
+            scenario.onActivity { activity ->
+                (holder.get(activity) as StillExportRetainer).worker.execute {
+                    entered.countDown()
+                    unblock.await(45,TimeUnit.SECONDS)
                 }
             }
-            assertTrue("Only the new synthetic Gallery row may be removed",(ownedPngs()-before).isEmpty())
+            val cancel=try {
+                assertTrue("The second save must be queued",entered.await(8,TimeUnit.SECONDS))
+                touch.tap(R.string.studio_export,StudioActionId.EXPORT)
+                val again=touch.tapInWindow(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
+                touch.assertAbsent(StudioActionId.REVIEW_GALLERY)
+                touch.tapInWindow(R.string.still_cancel_preparation,StudioActionId.CANCEL_EXPORT,again.windowId)
+            } finally { unblock.countDown() }
+            touch.awaitVisibleLabel(StudioActionId.EXPORT_STATUS,context.getString(R.string.still_cancelled),cancel.windowId)
+            assertEquals(setOf(first.uri),ownedPngs()-before)
+            assertEquals(first.uri,checkNotNull(checkpoint.forProject(probe.copy)).uri.toUri())
+            review(R.string.still_gallery_check_previous,cancel.windowId,first,bytes)
+
+            touch.tap(R.string.studio_export,StudioActionId.EXPORT)
+            val retryTap=touch.tapInWindow(R.string.still_gallery,StudioActionId.SAVE_GALLERY)
+            val (retry,retryBytes)=savedAttempt(retryTap,setOf(first.uri))
+            assertNotEquals(first.uri,retry.uri)
+            review(R.string.still_gallery_review,retryTap.windowId,retry,retryBytes)
+            assertArrayEquals("Retry cannot replace the first saved image",bytes,StillPng.readPublishedGallery(resolver,first))
+            scenario.onActivity { assertEquals(expected,it.activeDocument) }
+            return receipt("full",first,bytes)+receipt("retry",retry,retryBytes)+
+                "recoveredGalleryCancelPreservedFirst=true\n"
+        } catch(failure:Throwable) {
+            primary=failure
+            throw failure
+        } finally {
+            // Never cleanup a row by name or the newest ID. Cleanup must not mask
+            // the first camera, review, or transaction assertion in the archive.
+            try {
+                val owned=ownedPngs()-before
+                val current=checkpoint.forProject(probe.copy)
+                current?.let { saved ->
+                    val uri=saved.uri.toUri()
+                    if(uri in owned) registered[uri]=saved
+                }
+                for((uri,saved) in registered) if(uri in owned) {
+                    assertEquals(1,resolver.delete(uri,null,null))
+                    checkpoint.forgetIfCurrent(saved)
+                }
+                assertTrue("Unexpected synthetic Gallery rows remain",(ownedPngs()-before).isEmpty())
+            } catch(cleanup:Throwable) {
+                val failure=primary
+                if(failure==null) throw cleanup else failure.addSuppressed(cleanup)
+            }
         }
     }
 

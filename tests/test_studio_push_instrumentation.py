@@ -184,7 +184,8 @@ class GalleryProcessDeathTest(unittest.TestCase):
     def images(self, directory: Path) -> tuple[str, dict]:
         exports = {}
         suffix = ""
-        for kind, color in (("full", b"\x14\xef\x45\xff"), ("layout", b"\x48\x48\x48\xff")):
+        for kind, color in (("full", b"\x14\xef\x45\xff"), ("retry", b"\x14\xef\x45\xff"),
+                            ("layout", b"\x48\x48\x48\xff")):
             def chunk(tag: bytes, data: bytes) -> bytes:
                 return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
             png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1080, 1440, 8, 6, 0, 0, 0))
@@ -193,6 +194,8 @@ class GalleryProcessDeathTest(unittest.TestCase):
             digest = hashlib.sha256(png).hexdigest()
             exports[kind] = {"width": 1080, "height": 1440, "sha256": digest, "bytes": len(png)}
             suffix += f"{kind}RecoveryGalleryPng=1080x1440:{digest}\n"
+            if kind == "retry":
+                suffix += "recoveredGalleryCancelPreservedFirst=true\n"
         return self.GOOD + suffix, exports
 
     def test_exact_killed_writer_and_fresh_ui_receipts_agree(self):
@@ -202,7 +205,8 @@ class GalleryProcessDeathTest(unittest.TestCase):
             self.assertEqual({"stoppedPid": 1044, "restartedPid": 2135, "actions": 2,
                               "sameProjectOnly": True, "projectsWithExactBytes": 2, "noDuplicate": True, "syntheticCleanup": True,
                               "failedStudioEditRecoveredAsSeparateExactCopy": True, "newFailedScreenKeptExactOwnedBytes": True,
-                              "damagedScreenLayoutRenderedWithoutOriginalImage": True, "recoveredGalleryExports": exports},
+                              "damagedScreenLayoutRenderedWithoutOriginalImage": True, "recoveredGalleryCancelPreservedFirst": True,
+                              "recoveredGalleryExports": exports},
                              verify_gallery_process_death("1044\n", receipt, directory))
 
     def test_reject_same_process_wrong_writer_and_missing_user_or_cleanup_evidence(self):
@@ -220,6 +224,7 @@ class GalleryProcessDeathTest(unittest.TestCase):
                 ("1044\n", receipt.replace("newFailedScreenKeptExactOwnedBytes=true\n", "")),
                 ("1044\n", receipt.replace("damagedScreenLayoutRenderedWithoutOriginalImage=true\n", "")),
                 ("1044\n", self.GOOD),
+                ("1044\n", receipt.replace("recoveredGalleryCancelPreservedFirst=true\n", "")),
                 ("1044\n", receipt.replace("1080x1440", "1440x1080")),
             ]:
                 with self.subTest(stopped=stopped, result=result), self.assertRaises(ValueError):
@@ -231,7 +236,7 @@ class GalleryProcessDeathTest(unittest.TestCase):
             receipt, exports = self.images(directory)
             full = directory / "recovered-gallery-full.png"
             layout = directory / "recovered-gallery-layout.png"
-            with self.assertRaisesRegex(ValueError, "exactly the full and layout"):
+            with self.assertRaisesRegex(ValueError, "exactly the full, retry, and layout"):
                 extra = directory / "extra"
                 extra.touch()
                 verify_gallery_process_death("1044\n", receipt, directory)
@@ -240,11 +245,19 @@ class GalleryProcessDeathTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "full Gallery PNG differs"):
                 verify_gallery_process_death("1044\n", receipt, directory)
             with self.assertRaisesRegex(ValueError, "cannot export identical"):
-                duplicate = receipt.replace(exports["full"]["sha256"], exports["layout"]["sha256"])
+                duplicate = receipt.replace("fullRecoveryGalleryPng=1080x1440:"+exports["full"]["sha256"],
+                                            "fullRecoveryGalleryPng=1080x1440:"+exports["layout"]["sha256"])
                 verify_gallery_process_death("1044\n", duplicate, directory)
             layout.unlink()
             with self.assertRaises(ValueError):
                 verify_gallery_process_death("1044\n", receipt, directory)
+
+    def test_native_proof_requires_the_real_primary_volume_and_retry_artifact(self):
+        source = Path("app/src/main/java/com/androidmocks/app/StillPng.kt").read_text()
+        self.assertIn("getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)", source)
+        self.assertNotIn("resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI", source)
+        source = Path("scripts/studio_push_acceptance.sh").read_text()
+        self.assertIn("recovered-gallery-full.png recovered-gallery-retry.png recovered-gallery-layout.png", source)
 
     def test_min_sdk_does_not_execute_api29_media_store(self):
         source = Path("scripts/studio_push_acceptance.sh").read_text()

@@ -68,7 +68,9 @@ authored scene and motion, never substitutes another image, and leaves the
 original untouched. A damaged or obsolete recovery record itself is ignored.
 The isolated API 36 restart gate exercises both copies through the same
 **Export → Save to Gallery → Review** route and checks the stored PNG against
-the recovered camera, expected screen, and exact destination receipt. This
+the recovered camera, expected screen, and exact primary-volume destination.
+Cancelling the recovered scene’s second export must add no Gallery row; an
+explicit retry gets its own row without altering the first published PNG. This
 does not certify Gallery on Oreo or any physical device.
 Project and range-copy dialogs keep Save, Cancel, and Open saved copy out
 of the scrolling form and above the onscreen keyboard. The keyboard’s

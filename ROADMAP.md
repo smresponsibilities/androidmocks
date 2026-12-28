@@ -106,7 +106,12 @@ keeps Range, Trim range and Save copy above the inspector scroll when the dock
 has enough room. Short split panes keep all controls scrollable. Trim and copy
 require separate confirmations. A trimmed playhead outside the range enters
 at the in-point; a separate copy always opens statically at its own in-point.
-The source project is not changed. Trim history is session-only.
+The source project is not changed. Undo and Redo keep the same history across
+rotation and immediate Activity recreation in one task, after the exact
+document and screen reopen. This includes the old timeline, in/out points,
+paused playhead and pose selection. Opening a different source, recovering a
+backup, or starting a fresh task does not inherit that history. History is
+not serialized to disk.
 Removing an available screen image offers an explicit Undo in the same Studio
 session. A private lease keeps only that exact original recoverable, including
 after other scene edits; an image replacement, project change or session close

@@ -31,6 +31,8 @@ internal object StudioActionId {
     const val SCREEN_IMAGE_ERROR="studio_screen_image_error"
     const val REMOVE_SCREEN_IMAGE="studio_remove_screen_image"
     const val UNDO_REMOVE_SCREEN_IMAGE="studio_undo_remove_screen_image"
+    const val UNDO_SCENE="studio_undo_scene"
+    const val REDO_SCENE="studio_redo_scene"
     const val EXPORT="studio_action_export"
     const val SAVE_GALLERY="studio_action_save_gallery"
     const val SAVE_FILES="studio_action_save_files"

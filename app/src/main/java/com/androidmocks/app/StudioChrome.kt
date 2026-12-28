@@ -141,17 +141,17 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
                             DropdownMenuItem(text={Text(stringResource(R.string.project_list))},enabled=enabled,
                                 onClick={actionsOpen=false;projects()},modifier=Modifier.heightIn(min=48.dp))
                             DropdownMenuItem(text={Text(stringResource(R.string.studio_undo))},enabled=canUndo,
-                                onClick={actionsOpen=false;undo()},modifier=Modifier.heightIn(min=48.dp))
+                                onClick={actionsOpen=false;undo()},modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.UNDO_SCENE))
                             DropdownMenuItem(text={Text(stringResource(R.string.studio_redo))},enabled=canRedo,
-                                onClick={actionsOpen=false;redo()},modifier=Modifier.heightIn(min=48.dp))
+                                onClick={actionsOpen=false;redo()},modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.REDO_SCENE))
                             DropdownMenuItem(text={Text(aspectLabel)},enabled=enabled,
                                 onClick={actionsOpen=false;export()},modifier=Modifier.heightIn(min=48.dp))
                         }
                     }
                 } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick=projects,enabled=enabled,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.project_list))}
-                TextButton(onClick=undo,enabled=canUndo,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.studio_undo))}
-                TextButton(onClick=redo,enabled=canRedo,modifier=Modifier.heightIn(min=48.dp)){Text(stringResource(R.string.studio_redo))}
+                TextButton(onClick=undo,enabled=canUndo,modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.UNDO_SCENE)){Text(stringResource(R.string.studio_undo))}
+                TextButton(onClick=redo,enabled=canRedo,modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.REDO_SCENE)){Text(stringResource(R.string.studio_redo))}
                 OutlinedButton(onClick=export,modifier=Modifier.heightIn(min=48.dp)){Text(aspectLabel,maxLines=1)}
                 }
                 val exportLabel=stringResource(R.string.studio_export)

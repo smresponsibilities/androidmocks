@@ -33,6 +33,11 @@ class EditorState private constructor(
         }
     }
 
+    /** Rebind to an independently reloaded scene, with the same immutable
+     * history but no one-shot result from an earlier Undo/Redo. */
+    fun resumeEquivalentScene(reopened:Scene):EditorState? =
+        if(gesture==null && reopened==scene) next(scene=reopened) else null
+
     private fun next(
         scene: Scene = this.scene,
         past: List<Snapshot> = this.past,

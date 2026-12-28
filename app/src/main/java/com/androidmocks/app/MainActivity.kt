@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private var motionReviewRepeat by mutableStateOf(false)
     private var motionReuse by mutableStateOf<MotionReuseUi?>(null)
     private var initialMotionReview:MotionReviewResume?=null
+    private var initialEditorHistory:EditorHistoryResume?=null
     private var motionPlayback: MotionPlayback? = null
     private val motionClock = Choreographer.getInstance()
     private val motionFrame = object : Choreographer.FrameCallback {
@@ -362,6 +363,7 @@ class MainActivity : ComponentActivity() {
         // This ticket can survive another configuration change while the
         // first load is pending, but only one live startup attempt can claim it.
         val resumeReview=initialMotionReview
+        val resumeHistory=initialEditorHistory.takeIf { prior==null && request==startupRequest }
         if (prior != null) {
             exportHolder.clearGalleryReview()
             pauseMotion(); touch.cancel(); saveEditor(immediate=true)
@@ -407,6 +409,8 @@ class MainActivity : ComponentActivity() {
                 photoImportCancelled=false
                 val value = result.document
                 initialEditResume=null
+                initialEditorHistory=null
+                val history=resumeHistory?.restore(value,!result.recovered && !result.missingMedia)
                 if(result.resumedUnsaved) exportHolder.retireUnsavedRecreation()
                 exportHolder.keepGalleryFor(value.projectId)
                 savedStill?.let {
@@ -430,7 +434,8 @@ class MainActivity : ComponentActivity() {
                 projectId = value.projectId
                 projectEditorSession = result.editorSession
                 document = value
-                editor = EditorState.create(value.scene)
+                editor = history?.editor ?: EditorState.create(value.scene)
+                history?.let { gestureId=it.gestureSerial }
                 motionIndex = value.motionIndex
                 motionPreviewUs = review?.timeUs
                 motionReviewScope = review?.scope ?: MotionReviewScope.WHOLE
@@ -1046,6 +1051,7 @@ class MainActivity : ComponentActivity() {
             freshRecordingRequest=retained.freshRecordingRequest
             initialMotionReview=retained.motionReview
             initialEditResume=retained.unsavedEdit
+            initialEditorHistory=retained.editorHistory
         }
         if(savedInstanceState?.getBoolean("studio.interruptedRecordingReview")==true && !recordingPickerWaiting)
             recordingNotice=R.string.recording_picker_reselect
@@ -1500,7 +1506,8 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     private class RetainedStudioTasks(val stills:StillExportRetainer,val recordingPicker:RecordingPickerRoute<Uri>,
-        val freshRecordingRequest:Boolean,val motionReview:MotionReviewResume?,val unsavedEdit:ProjectRecreationDraft?)
+        val freshRecordingRequest:Boolean,val motionReview:MotionReviewResume?,val unsavedEdit:ProjectRecreationDraft?,
+        val editorHistory:EditorHistoryResume?)
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onRetainCustomNonConfigurationInstance(): Any {
         val review=if(document==null && openingProject) initialMotionReview else
@@ -1513,7 +1520,11 @@ class MainActivity : ComponentActivity() {
                 ProjectRecreationDraft(source,owner)
             else null
         }
-        return RetainedStudioTasks(exportHolder,recordingRoute,freshRecordingRequest,review,draft)
+        val history=if(document==null && openingProject) initialEditorHistory else
+            document?.takeUnless { projectLoading || projectRecovered || missingMedia }?.let {
+                EditorHistoryResume.capture(it,editor,motionIndex,gestureId)
+            }
+        return RetainedStudioTasks(exportHolder,recordingRoute,freshRecordingRequest,review,draft,history)
     }
 
     private fun motionReviewDocument()=document?.takeIf {

@@ -484,13 +484,13 @@ class StudioIntegrationTest {
                 scenario.onActivity { it.openProject(ProjectOpenRequest.Existing(otherId)) }
                 awaitDocument { it.projectId==otherId }
                 verifiedStudioWindow {
-                    it.awaitVisibleLabel(studioInspectorTabTag(R.string.studio_device),context.getString(R.string.studio_device))
+                    it.assertActionable(R.string.studio_device,studioInspectorTabTag(R.string.studio_device))
                     it.assertAbsent(StudioActionId.UNDO_REMOVE_SCREEN_IMAGE)
                 }
                 scenario.onActivity { it.openProject(ProjectOpenRequest.Existing(id)) }
                 awaitDocument { it.projectId==id && it.screenMedia==null }
                 verifiedStudioWindow {
-                    it.awaitVisibleLabel(studioInspectorTabTag(R.string.studio_device),context.getString(R.string.studio_device))
+                    it.assertActionable(R.string.studio_device,studioInspectorTabTag(R.string.studio_device))
                     it.assertAbsent(StudioActionId.UNDO_REMOVE_SCREEN_IMAGE)
                 }
             }
@@ -1420,10 +1420,18 @@ class StudioIntegrationTest {
                 assertEquals(clip.evaluate(trimUs),viewportRig())
                 val trimmedMask=mask()
 
+                store.flush(trimmed.projectId).get(15,TimeUnit.SECONDS).getOrThrow()
+                scenario.recreate()
+                frame(scenario,0)
+                scenario.onActivity { assertEquals(trimmed,it.activeDocument) }
+                assertEquals(clip.evaluate(trimUs),viewportRig())
+                verifiedStudioAction(R.string.studio_undo,StudioActionId.UNDO_SCENE)
+                lateinit var undone:ProjectDocument
                 scenario.onActivity { studio ->
-                    studio.undo()
-                    assertEquals(original.scene,studio.activeDocument?.scene)
-                    assertEquals(1,studio.activeDocument?.motionIndex)
+                    undone=checkNotNull(studio.activeDocument)
+                    assertEquals(trimmed.revision+1,undone.revision)
+                    assertEquals(original.scene,undone.scene)
+                    assertEquals(1,undone.motionIndex)
                 }
                 assertEquals(timing.evaluate(reviewedUs),viewportRig())
                 verifiedStudioAction(R.string.studio_lighting,studioInspectorTabTag(R.string.studio_lighting))
@@ -1435,10 +1443,16 @@ class StudioIntegrationTest {
                 val distinct=difference(originalMask,inMask)
                 assertTrue("The reviewed still and in-point must be distinguishable: $distinct",distinct>80)
                 assertTrue("Trim still must match the reviewed pose",difference(trimmedMask,originalMask)<=distinct/8)
+                store.flush(undone.projectId).get(15,TimeUnit.SECONDS).getOrThrow()
+                scenario.recreate()
+                frame(scenario,0)
+                scenario.onActivity { assertEquals(undone,it.activeDocument) }
+                assertEquals("The recreated original must still be paused at its chosen In",timing.evaluate(inUs),viewportRig())
+                verifiedStudioAction(R.string.studio_redo,StudioActionId.REDO_SCENE)
                 lateinit var redone:ProjectDocument
                 scenario.onActivity {
-                    it.redo()
                     redone=checkNotNull(it.activeDocument)
+                    assertEquals(undone.revision+1,redone.revision)
                     assertEquals(trimmed.scene,redone.scene)
                     assertEquals(0,redone.motionIndex)
                 }
@@ -1448,7 +1462,13 @@ class StudioIntegrationTest {
                 assertEquals(redone,(store.load(redone.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
                 scenario.onActivity { it.openProject(ProjectOpenRequest.Existing(copyId)) }
                 frame(scenario,0)
-                scenario.onActivity { assertEquals(copied,it.activeDocument) }
+                scenario.onActivity {
+                    val reopened=checkNotNull(it.activeDocument)
+                    assertEquals(copied,reopened)
+                    it.undo()
+                    it.redo()
+                    assertSame("A copy must not inherit source undo or redo",reopened,it.activeDocument)
+                }
                 assertEquals(timing.evaluate(inUs),viewportRig())
                 assertTrue("Reopening the copy must render the exact in-point, not the original edit camera",
                     difference(mask(),inMask)<=distinct/8)

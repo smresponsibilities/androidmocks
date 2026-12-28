@@ -61,7 +61,9 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         self.assertNotIn("7 tests", product_block)
         all_cases = SUITES["studio"]
         studio = all_cases["StudioIntegrationTest"]
-        before_renderer_retry = tuple(case for case in studio
+        before_pending_recovery = tuple(case for case in studio
+                                        if case != "recoveryCopyConfirmedBeforeRotationStaysReviewableWhileItsWriteIsPending")
+        before_renderer_retry = tuple(case for case in before_pending_recovery
                                       if case != "stalledRendererRetryKeepsTheExactPausedProjectAndScreen")
         before_recovery_handoff = tuple(case for case in before_renderer_retry
                                         if case != "explicitRecoveryCopyOpensFromTheRealReceiptWithoutSavingTheBlockedSource")
@@ -93,10 +95,12 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         self.assertEqual(19, len(before_unsaved_recovery))
         self.assertEqual(20, len(before_recovery_handoff))
         self.assertEqual(21, len(before_renderer_retry))
-        self.assertEqual(22, len(verify_instrumentation(record(all_cases), all_cases)))
+        self.assertEqual(22, len(before_pending_recovery))
+        self.assertEqual(23, len(verify_instrumentation(record(all_cases), all_cases)))
         for old in (studio[:7], prior_device_gate, previous, prior_selection_gate,
                     before_stale_controls, before_look_review, before_trim_recovery, before_screen_recovery,
-                    before_animated_rejection, before_unsaved_recovery, before_recovery_handoff, before_renderer_retry):
+                    before_animated_rejection, before_unsaved_recovery, before_recovery_handoff, before_renderer_retry,
+                    before_pending_recovery):
             with self.assertRaises(ValueError):
                 verify_instrumentation(record({"StudioIntegrationTest": old}), all_cases)
 

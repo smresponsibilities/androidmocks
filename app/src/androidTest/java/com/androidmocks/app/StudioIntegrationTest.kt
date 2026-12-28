@@ -1491,6 +1491,64 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun recoveryCopyConfirmedBeforeRotationStaysReviewableWhileItsWriteIsPending() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        val sourceId="rotating-copy-"+java.util.UUID.randomUUID()
+        val copyId="queued-copy-"+java.util.UUID.randomUUID()
+        val root=java.io.File(context.filesDir,"studio/projects")
+        val primary=java.io.File(root,"$sourceId/project.json")
+        val backup=java.io.File(root,"$sourceId/project.json.bak")
+        val copyFile=java.io.File(root,"$copyId/project.json")
+        try {
+            launchProject(sourceId).use { scenario ->
+                frame(scenario,0)
+                val originalBytes=primary.readBytes()
+                assertTrue(backup.mkdir())
+                val obstruction=java.io.File(backup,"keep").apply { writeText("original still blocked") }
+                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
+                verifiedStudioAction(R.string.motion_add,StudioActionId.ADD_FIRST_POSE)
+                lateinit var authored:ProjectDocument
+                scenario.onActivity { authored=checkNotNull(it.activeDocument) }
+                assertEquals(1,authored.scene.motion?.keyframes?.size)
+                assertTrue(store.flush(sourceId).get(15,TimeUnit.SECONDS).isFailure)
+                verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
+                verifiedStudioWindow { it.enterProjectName(copyId) }
+                verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,tap=false)
+                withProjectLoadBlocked(store) {
+                    verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
+                    verifiedStudioWindow {
+                        it.assertDisabled(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
+                        it.assertAbsent(StudioActionId.PROJECT_COPY_SAVED)
+                    }
+                    assertFalse("The test must rotate before the durable fork",copyFile.exists())
+                    scenario.recreate()
+                    scenario.onActivity { assertNull(it.activeDocument) }
+                }
+                frame(scenario,0,expected=authored)
+                val saved=authored.fork(copyId,false)
+                assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
+                assertArrayEquals(originalBytes,primary.readBytes())
+                verifiedStudioWindow {
+                    it.awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,context.getString(R.string.project_review_saved_copy))
+                    it.assertAbsent(StudioActionId.OPEN_SAVED_COPY)
+                }
+                verifiedStudioAction(R.string.project_review_saved_copy,StudioActionId.PROJECT_RECOVERY_COPY)
+                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
+                    context.getString(R.string.project_copy_saved,copyId)) }
+                verifiedStudioAction(R.string.project_copy_open,StudioActionId.OPEN_SAVED_COPY)
+                frame(scenario,0,expected=saved)
+                assertArrayEquals(originalBytes,primary.readBytes())
+                assertEquals("original still blocked",obstruction.readText())
+                assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
+            }
+        } finally {
+            backup.deleteRecursively()
+            store.delete(sourceId).get(15,TimeUnit.SECONDS)
+            store.delete(copyId).get(15,TimeUnit.SECONDS)
+        }
+    }
+
     @Test fun freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt() {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val store=ProjectStore.get(context)

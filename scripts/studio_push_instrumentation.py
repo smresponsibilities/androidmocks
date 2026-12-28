@@ -27,6 +27,7 @@ SUITES = {
             "freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt",
             "visibleMotionEditSurvivesRecreateWhenAutosaveFailsAndRetriesItsExactBytes",
             "explicitRecoveryCopyOpensFromTheRealReceiptWithoutSavingTheBlockedSource",
+            "recoveryCopyConfirmedBeforeRotationStaysReviewableWhileItsWriteIsPending",
             "motionTrimCancelUndoAndRedoKeepTheReviewedStillAndOriginalInPoint",
             "pausedMotionLookEditsAndHistoryKeepTheExactExportedPose",
             "screenCropAndStillFramingUndoTogetherWithoutLosingThePausedPose",

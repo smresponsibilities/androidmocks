@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
     private var projectCreation by mutableStateOf(ProjectCreation.EMPTY)
     private var projectCopySaved by mutableStateOf<ProjectOpenRequest.SavedCopy?>(null)
     private var parkedRecoveryCopy by mutableStateOf<ProjectOpenRequest.SavedCopy?>(null)
+    private var pendingRecoveryCopy:PendingRecoveryCopy?=null
     private var projectForkRange by mutableStateOf<MotionReviewRange?>(null)
     private var projectRecoveryCopy by mutableStateOf<ProjectRecoveryCopy?>(null)
     private var failedEditAtOpen by mutableStateOf<ProjectRecoveryCopy?>(null)
@@ -581,18 +582,25 @@ class MainActivity : ComponentActivity() {
         projectsLoading = true
         projectActionFailed = false
         projectCopySaved = null
-        val future = projectStore.fork(source,projectName,includeImage,recovery?.failedBase)
+        val destinationId=projectName
+        val future = projectStore.fork(source,destinationId,includeImage,recovery?.failedBase)
+        val submitted=if(recovery!=null && recovery.failedBase==null && current==source &&
+            projectSaveFailed && includeImage==(source.screenMedia!=null)) {
+            PendingRecoveryCopy(source,owner,destinationId,future)
+        } else null
+        pendingRecoveryCopy=submitted
         photoWorker.execute {
             val saved = runCatching { future.get() }.getOrNull()
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 projectsLoading = false
+                if(pendingRecoveryCopy===submitted) pendingRecoveryCopy=null
                 if (saved == null) {
                     projectActionFailed = true
                 } else {
                     projectIds = (projectIds + saved.projectId).distinct().sorted()
-                    val receipt=ProjectOpenRequest.SavedCopy(saved,current,owner,
-                        exactLiveRecovery=recovery!=null && recovery.failedBase==null && saved==current.fork(saved.projectId,current.screenMedia!=null))
+                    val receipt=submitted?.completedReceipt()
+                        ?: ProjectOpenRequest.SavedCopy(saved,current,owner,exactLiveRecovery=false)
                     projectCopySaved=receipt
                     if(receipt.exactLiveRecovery) parkedRecoveryCopy=receipt
                     if(recovery!=null && failedEditAtOpen===recovery && saved.screenMedia==recovery.source.screenMedia)
@@ -1637,7 +1645,7 @@ class MainActivity : ComponentActivity() {
             val owner=projectEditorSession
             if(!projectLoading && source!=null && owner!=null && editor.activeGestureId==null &&
                 source.scene==editor.scene && source.motionIndex==motionIndex && owner.hasNewEdit(source))
-                ProjectRecreationDraft(source,owner,reviewableRecoveryCopy())
+                ProjectRecreationDraft(source,owner,reviewableRecoveryCopy(),pendingRecoveryCopy)
             else null
         }
         val history=if(document==null && openingProject) initialEditorHistory else

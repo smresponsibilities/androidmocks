@@ -57,8 +57,10 @@ named copy still has the exact saved scene and screen before switching. A full
 recovery copy can be opened while the original still cannot save; the original
 and its pending edit are left alone. If the dialog is closed, **Review saved
 copy** returns to the same receipt while that exact edit is still open. Rotation
-can keep it only if Android recreates the exact unsaved editor in the same task;
-it is never written to disk or restored into a different project or process. A layout-only copy never bypasses a
+can keep it only if Android recreates the exact unsaved editor in the same task.
+That also covers a confirmed full copy still writing when the screen rotates:
+its receipt is offered only after the exact fork succeeds, never auto-opened.
+The receipt is never written to disk or restored to another project or process. A layout-only copy never bypasses a
 blocked source save if that would drop its image. When autosave cannot write,
 Studio also tries to keep a bounded private recovery record. After process restart, an unchanged primary can offer an explicit copy
 of that edit; it never replays it into the original. An already promoted

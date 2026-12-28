@@ -22,6 +22,7 @@ internal object StudioActionId {
     const val PROJECT_NAME="studio_project_name"
     const val CREATE_PROJECT="studio_create_project"
     const val PROJECT_COPY_SAVED="studio_project_copy_saved"
+    const val OPEN_SAVED_COPY="studio_open_saved_copy"
     const val CLOSE_PROJECTS="studio_close_projects"
     const val CONFIRM_TRIM="motion_confirm_trim"
     const val CANCEL_TRIM="motion_cancel_trim"

@@ -63,7 +63,7 @@ class StudioIntegrationTest {
         }
     }
 
-    private fun frame(scenario: ActivityScenario<MainActivity>, after: Long): Long {
+    private fun frame(scenario: ActivityScenario<MainActivity>, after: Long, expected:ProjectDocument?=null): Long {
         val end = SystemClock.elapsedRealtime() + 15000
         val observations=linkedMapOf<String,Int>()
         var last="no observation"
@@ -78,6 +78,7 @@ class StudioIntegrationTest {
             scenario.onActivity { activity ->
                 val view = activity.studioViewport
                 val reason=when {
+                    expected!=null && activity.activeDocument!=expected -> "different-document"
                     view==null -> "no-viewport"
                     view.screenPreparationPending -> "screen-preparing"
                     view.screenPreparationFailed -> "screen-failed"
@@ -86,7 +87,7 @@ class StudioIntegrationTest {
                     else -> null
                 }
                 if (reason!=null) {
-                    observe(reason,"reason=$reason after=$after projectOpen=${activity.activeDocument!=null} state=${view?.presentationState()}")
+                    observe(reason,"reason=$reason after=$after document=${activity.activeDocument?.projectId} state=${view?.presentationState()}")
                     latch.countDown()
                 } else if (view!=null) {
                     count = view.submittedFrameCount
@@ -1297,6 +1298,64 @@ class StudioIntegrationTest {
         }
     }
 
+    @Test fun explicitRecoveryCopyOpensFromTheRealReceiptWithoutSavingTheBlockedSource() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val store=ProjectStore.get(context)
+        val sourceId="blocked-handoff-"+java.util.UUID.randomUUID()
+        val copyId="working-copy-"+java.util.UUID.randomUUID()
+        val root=java.io.File(context.filesDir,"studio/projects")
+        val primary=java.io.File(root,"$sourceId/project.json")
+        val backup=java.io.File(root,"$sourceId/project.json.bak")
+        val copyFile=java.io.File(root,"$copyId/project.json")
+        try {
+            launchProject(sourceId).use { scenario ->
+                frame(scenario,0)
+                val originalBytes=primary.readBytes()
+                assertTrue(backup.mkdir())
+                val obstacle=java.io.File(backup,"keep").apply { writeText("original still blocked") }
+                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
+                verifiedStudioAction(R.string.motion_add,StudioActionId.ADD_FIRST_POSE)
+                lateinit var draft:ProjectDocument
+                scenario.onActivity { draft=checkNotNull(it.activeDocument) }
+                assertEquals(1,draft.scene.motion?.keyframes?.size)
+                assertTrue(store.flush(sourceId).get(15,TimeUnit.SECONDS).isFailure)
+                verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
+                verifiedStudioWindow { it.enterProjectName(copyId) }
+                verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
+                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
+                    context.getString(R.string.project_copy_saved,copyId)) }
+                val expected=draft.fork(copyId,false)
+                val exact=ProjectJson.encode(expected)
+                assertArrayEquals(exact,copyFile.readBytes())
+                scenario.onActivity { assertEquals(draft,it.activeDocument) }
+
+                // A changed destination must not open or change the original. Replacing
+                // the exact test fixture again allows an explicit retry of the same receipt.
+                copyFile.writeBytes(ProjectJson.encode(expected.edit(screenFit="COVER")))
+                verifiedStudioAction(R.string.project_copy_open,StudioActionId.OPEN_SAVED_COPY)
+                clickStudioText(R.string.project_open_failed,performClick=false,visibleTextOnly=true,fresh=true)
+                scenario.onActivity { assertEquals(draft,it.activeDocument) }
+                assertArrayEquals(originalBytes,primary.readBytes())
+                copyFile.writeBytes(exact)
+                verifiedStudioAction(R.string.project_copy_open,StudioActionId.OPEN_SAVED_COPY)
+                frame(scenario,0,expected=expected)
+                scenario.onActivity {
+                    assertEquals(expected,it.activeDocument)
+                    assertEquals(expected.scene.studioRig,it.studioViewport?.displayedStudioRig)
+                    assertEquals(0L,it.activeDocument?.revision)
+                }
+                assertArrayEquals(originalBytes,primary.readBytes())
+                assertEquals("original still blocked",obstacle.readText())
+                assertArrayEquals(exact,copyFile.readBytes())
+                assertTrue(store.flush(sourceId).get(15,TimeUnit.SECONDS).isFailure)
+            }
+        } finally {
+            backup.deleteRecursively()
+            store.delete(sourceId).get(15,TimeUnit.SECONDS)
+            store.delete(copyId).get(15,TimeUnit.SECONDS)
+        }
+    }
+
     @Test fun freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt() {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val store=ProjectStore.get(context)
@@ -1503,7 +1562,9 @@ class StudioIntegrationTest {
                     difference(mask(),originalMask)<=distinct/8)
                 assertEquals(redone,(store.load(redone.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
                 scenario.onActivity { it.openProject(ProjectOpenRequest.Existing(copyId)) }
-                frame(scenario,0)
+                // The old project's surface stays visible while disk/media loads; a valid
+                // render from that surface is not proof the new copy has actually opened.
+                frame(scenario,0,expected=copied)
                 scenario.onActivity {
                     val reopened=checkNotNull(it.activeDocument)
                     assertEquals(copied,reopened)

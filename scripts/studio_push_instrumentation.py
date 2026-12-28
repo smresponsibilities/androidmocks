@@ -25,6 +25,7 @@ SUITES = {
             "exactPausedMotionReviewSurvivesRecreationAndCannotFollowAnotherProject",
             "freshStudioTaskRestoresTheExactPausedReviewAndReturnToEditClearsIt",
             "visibleMotionEditSurvivesRecreateWhenAutosaveFailsAndRetriesItsExactBytes",
+            "explicitRecoveryCopyOpensFromTheRealReceiptWithoutSavingTheBlockedSource",
             "motionTrimCancelUndoAndRedoKeepTheReviewedStillAndOriginalInPoint",
             "pausedMotionLookEditsAndHistoryKeepTheExactExportedPose",
             "screenCropAndStillFramingUndoTogetherWithoutLosingThePausedPose",

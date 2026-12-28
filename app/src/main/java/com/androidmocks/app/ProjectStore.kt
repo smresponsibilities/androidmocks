@@ -97,7 +97,21 @@ internal class ProjectStore(
     /** Flush pending work on the serialized lane, but never create on a Library open. */
     fun open(request: ProjectOpenRequest, previous: String? = null, remember: Boolean = false,
         restoreReview:Boolean=false,recreation:ProjectRecreationDraft?=null): Future<OpenProject> = io.submit(Callable {
-        previous?.let { saves.drain(it).getOrThrow() }
+        val handoff=request as? ProjectOpenRequest.SavedCopy
+        if(handoff!=null) {
+            val source=handoff.source
+            if(previous!=source.projectId || handoff.saved.projectId==source.projectId ||
+                editorSessions[source.projectId]!==handoff.owner)
+                throw IOException("The copy no longer belongs to the open editor")
+            if(handoff.exactLiveRecovery) {
+                // A saved full copy can open even if the original's manifest still cannot
+                // be written. Do not flush, reap, or transfer the original's pending edit.
+                val latest=saves.pendingValue(source.projectId) ?: saves.committedValue(source.projectId)
+                if(latest!=source || handoff.saved!=source.fork(handoff.saved.projectId,source.screenMedia!=null))
+                    throw IOException("The recovery copy no longer matches the unsaved edit")
+            }
+        }
+        if(handoff?.exactLiveRecovery!=true) previous?.let { saves.drain(it).getOrThrow() }
         var restoredSelection=false
         val plan = if (request == ProjectOpenRequest.Restore) {
             val selected = try { storage.selectedIdOrNull() } catch (_: IOException) {
@@ -139,6 +153,12 @@ internal class ProjectStore(
         }
         val opened = when (plan) {
             is ProjectOpenRequest.Existing -> openExisting(plan.id)
+            is ProjectOpenRequest.SavedCopy -> {
+                val saved=requireExisting(plan.saved.projectId)
+                if(saved.recovered || saved.value!=plan.saved || saves.pendingValue(plan.saved.projectId)!=null)
+                    throw IOException("The saved copy changed")
+                saved
+            }
             is ProjectOpenRequest.Create -> create(plan.id)
             is ProjectOpenRequest.DebugFixture -> {
                 if (storage.load(plan.id) == ProjectStorage.Loaded.Missing && recreation?.document?.projectId!=plan.id)
@@ -150,9 +170,17 @@ internal class ProjectStore(
         val document = opened.value
         // Don't require a redundant disk write to reopen an already-selected
         // durable project, even if storage no longer accepts writes.
-        if (remember && !restoredSelection && plan !is ProjectOpenRequest.DebugFixture) storage.rememberSelection(document.projectId)
         val bitmap = document.screenMedia?.let { media ->
             try { decodeVerified(media) } catch (_: Exception) { null }
+        }
+        if(handoff!=null && document.screenMedia!=null && bitmap==null)
+            throw IOException("The saved copy's screen could not be read")
+        try {
+            if(remember && !restoredSelection && plan !is ProjectOpenRequest.DebugFixture)
+                storage.rememberSelection(document.projectId)
+        } catch(failure:Exception) {
+            bitmap?.recycle()
+            throw failure
         }
         val durable=unsavedBase ?: document
         val floor=maxOf(durable.revision,saves.committedRevision(document.projectId) ?: 0L)

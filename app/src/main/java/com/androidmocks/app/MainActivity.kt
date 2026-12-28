@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
     private var cleanupUi by mutableStateOf<PrivateCleanupUi?>(null)
     private var projectName by mutableStateOf("")
     private var projectCreation by mutableStateOf(ProjectCreation.EMPTY)
-    private var projectCopySaved by mutableStateOf<String?>(null)
+    private var projectCopySaved by mutableStateOf<ProjectOpenRequest.SavedCopy?>(null)
     private var projectForkRange by mutableStateOf<MotionReviewRange?>(null)
     private var projectRecoveryCopy by mutableStateOf<ProjectRecoveryCopy?>(null)
     private var failedEditAtOpen by mutableStateOf<ProjectRecoveryCopy?>(null)
@@ -366,15 +366,20 @@ class MainActivity : ComponentActivity() {
 
     internal fun openProject(request: ProjectOpenRequest,resumeStartupReview:Boolean=false) {
         if (openingProject || projectsLoading || document != null && exportingOrImporting()) return
-        motionExportAuthority.invalidate()
         val prior = document
+        if(request is ProjectOpenRequest.SavedCopy &&
+            (projectCopySaved!==request || !projectsOpen || prior!=request.source ||
+                projectEditorSession!==request.owner || editor.scene!=request.source.scene ||
+                motionIndex!=request.source.motionIndex || editor.activeGestureId!=null)) return
+        motionExportAuthority.invalidate()
         // This ticket can survive another configuration change while the
         // first load is pending, but only one live startup attempt can claim it.
         val resumeReview=initialMotionReview
         val resumeHistory=initialEditorHistory.takeIf { prior==null && request==startupRequest }
         if (prior != null) {
             exportHolder.clearGalleryReview()
-            pauseMotion(); touch.cancel(); saveEditor(immediate=true)
+            pauseMotion(); touch.cancel()
+            if((request as? ProjectOpenRequest.SavedCopy)?.exactLiveRecovery!=true) saveEditor(immediate=true)
         }
         photoGeneration++
         openingProject = true
@@ -414,6 +419,7 @@ class MainActivity : ComponentActivity() {
                     return@runOnUiThread
                 }
                 projectsOpen = false
+                projectCopySaved = null
                 photoImportCancelled=false
                 val value = result.document
                 initialEditResume=null
@@ -490,6 +496,7 @@ class MainActivity : ComponentActivity() {
         projectDelete=null
         projectForkRange=null
         projectRecoveryCopy=null
+        projectCopySaved=null
     }
 
     private fun showProjects(clip: MotionReviewRange?,recovery:ProjectRecoveryCopy?=null) {
@@ -537,6 +544,7 @@ class MainActivity : ComponentActivity() {
         if (!projectsOpen || projectsLoading || projectLoading || exportingOrImporting() ||
             editor.activeGestureId != null || projectCreation == ProjectCreation.EMPTY) return
         val current = document ?: return
+        val owner = projectEditorSession ?: return
         val includeImage = projectCreation == ProjectCreation.WITH_IMAGE
         if (includeImage && !canCreateProject(ProjectCreation.WITH_IMAGE)) return
         val live = current.copy(scene=editor.scene,
@@ -562,7 +570,8 @@ class MainActivity : ComponentActivity() {
                     projectActionFailed = true
                 } else {
                     projectIds = (projectIds + saved.projectId).distinct().sorted()
-                    projectCopySaved = saved.projectId
+                    projectCopySaved = ProjectOpenRequest.SavedCopy(saved,current,owner,
+                        exactLiveRecovery=recovery!=null && recovery.failedBase==null && saved==current.fork(saved.projectId,current.screenMedia!=null))
                     if(recovery!=null && failedEditAtOpen===recovery) failedEditAtOpen=null
                     projectName = ""
                     if (clip!=null && projectForkRange===clip) {
@@ -622,9 +631,15 @@ class MainActivity : ComponentActivity() {
                 projectOpenMessage?.let { Text(stringResource(it),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
                 if (recovery!=null) Text(stringResource(R.string.project_recovery_copy_note,recovery.source.projectId))
                 if (projectForkRange!=null) Text(stringResource(R.string.motion_copy_review_note))
-                projectCopySaved?.let { Text(stringResource(R.string.project_copy_saved,it),
-                    modifier=Modifier.studioActionId(StudioActionId.PROJECT_COPY_SAVED)
-                        .semantics { liveRegion=LiveRegionMode.Polite }) }
+                projectCopySaved?.let { savedCopy ->
+                    Text(stringResource(R.string.project_copy_saved,savedCopy.saved.projectId),
+                        modifier=Modifier.studioActionId(StudioActionId.PROJECT_COPY_SAVED)
+                            .semantics { liveRegion=LiveRegionMode.Polite })
+                    TextButton(onClick={ openProject(savedCopy) },enabled=!busy,
+                        modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.OPEN_SAVED_COPY)) {
+                        Text(stringResource(R.string.project_copy_open))
+                    }
+                }
                 if (projectForkRange==null && recovery==null) {
                     if (!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
                     TextButton(onClick=::previewPrivateCleanup,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)) {

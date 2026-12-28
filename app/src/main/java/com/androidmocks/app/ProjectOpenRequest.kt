@@ -6,6 +6,9 @@ import java.io.IOException
 internal sealed interface ProjectOpenRequest {
     data object Restore: ProjectOpenRequest
     data class Existing(val id: String): ProjectOpenRequest
+    // An explicit handoff from a named copy receipt, never an alias for a Library row.
+    data class SavedCopy(val saved:ProjectDocument,val source:ProjectDocument,
+        val owner:ProjectEditorSession,val exactLiveRecovery:Boolean):ProjectOpenRequest
     data class Create(val id: String): ProjectOpenRequest
     data class DebugFixture(val id: String): ProjectOpenRequest
 }

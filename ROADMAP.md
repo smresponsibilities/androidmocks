@@ -52,8 +52,12 @@ and Retry stay visible; the previous durable manifest is not displayed as
 that edit or rewritten in the background. Export waits until the recovered
 edit saves, and no staged output is replayed. If Retry cannot write the original,
 Save recovery copy saves the exact in-memory scene under a new name without
-changing the original or its backup. When autosave cannot write, Studio also tries to keep a bounded private recovery
-record. After process restart, an unchanged primary can offer an explicit copy
+changing the original or its backup. **Open saved copy** verifies that the
+named copy still has the exact saved scene and screen before switching. A full
+recovery copy can be opened while the original still cannot save; the original
+and its pending edit are left alone. A layout-only copy never bypasses a
+blocked source save if that would drop its image. When autosave cannot write,
+Studio also tries to keep a bounded private recovery record. After process restart, an unchanged primary can offer an explicit copy
 of that edit; it never replays it into the original. This works for layouts and
 screens still verified in the committed project, not newly imported media that
 only lived in memory. A corrupt or obsolete record is ignored. If storage

@@ -322,6 +322,7 @@
     <string name="project_copy_image_help">Create an independent project that uses the same local screen image. The original stays open.</string>
     <string name="project_create_copy">Make copy</string>
     <string name="project_copy_saved">Copy “%1$s” saved. Your original is still open.</string>
+    <string name="project_copy_open">Open saved copy</string>
     <string name="project_delete">Delete project</string>
     <string name="finish_titanium">Titanium</string>
     <string name="finish_obsidian">Obsidian</string>

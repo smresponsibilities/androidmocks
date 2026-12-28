@@ -67,7 +67,9 @@ run_gallery_process_death() {
   local writer="$out/gallery-process-writer.log" stopped="$out/gallery-process-stopped.txt"
   local resumed="$out/gallery-process-restarted.txt" pid="" current="" job cutoff name rc=0
   local images="$out/recovered-gallery"
+  local journey="$out/gallery-process-death-journey.json" verified
   local names=(recovered-gallery-full.png recovered-gallery-retry.png recovered-gallery-layout.png)
+  rm -f "$journey" || return 1
   adb_cmd shell am force-stop "$package" || return 1
   adb_cmd shell run-as "$package" rm -f "$path" cache/gallery-process-restarted.txt \
     "${names[@]/#/cache/}" || return 1
@@ -109,8 +111,9 @@ run_gallery_process_death() {
   fi
   adb_cmd shell run-as "$package" rm -f "${names[@]/#/cache/}" || rc=1
   (( rc == 0 )) || return "$rc"
-  python3 -m scripts.studio_push_instrumentation gallery-process-death --gallery-process "$stopped" "$resumed" "$images" \
-    | tee "$out/gallery-process-death-journey.json"
+  verified="$(python3 -m scripts.studio_push_instrumentation gallery-process-death \
+    --gallery-process "$stopped" "$resumed" "$images")" || return 1
+  printf '%s\n' "$verified" | tee "$journey"
 }
 
 verify_crashes() {

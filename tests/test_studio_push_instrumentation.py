@@ -2,6 +2,8 @@ import hashlib
 import json
 import re
 import struct
+import subprocess
+import sys
 import tempfile
 import zlib
 import unittest
@@ -258,6 +260,37 @@ class GalleryProcessDeathTest(unittest.TestCase):
         self.assertNotIn("resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI", source)
         source = Path("scripts/studio_push_acceptance.sh").read_text()
         self.assertIn("recovered-gallery-full.png recovered-gallery-retry.png recovered-gallery-layout.png", source)
+
+    def test_the_native_writer_includes_gallery_proof_and_cli_refuses_legacy_footer(self):
+        guest = Path("app/src/androidTest/java/com/androidmocks/app/GalleryStillProcessDeathTest.kt").read_text()
+        self.assertIn("recoveryGallery=FailedStudioProcessFixture.verify(context,touch)", guest)
+        # Checking the receipt producer as well as the parser catches a producer
+        # that collects the proof but never includes it in its host-facing file.
+        write = guest.split("File(context.cacheDir,GalleryProcessFixture.VERIFIED).writeText(", 1)[1]
+        self.assertRegex(write, r'(?s)damagedScreenLayoutRenderedWithoutOriginalImage=true\\n"\s*\+\s*recoveryGallery\)')
+        shell = Path("scripts/studio_push_acceptance.sh").read_text()
+        self.assertRegex(shell, r'(?m)^  verified="\$\(python3 -m scripts\.studio_push_instrumentation gallery-process-death')
+        self.assertIn('printf \'%s\\n\' "$verified" | tee "$journey"', shell)
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            images = root / "gallery"
+            images.mkdir()
+            receipt, digests = self.images(images)
+            stopped = root / "stopped.txt"
+            restarted = root / "restarted.txt"
+            stopped.write_text("1044\n")
+            command = [sys.executable, "-m", "scripts.studio_push_instrumentation",
+                       "gallery-process-death", "--gallery-process", str(stopped), str(restarted), str(images)]
+            restarted.write_text(self.GOOD)
+            failed = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertNotEqual(0, failed.returncode)
+            self.assertFalse(failed.stdout)
+            self.assertIn("missing exact Gallery recovery", failed.stderr)
+            restarted.write_text(receipt)
+            passed = subprocess.run(command, capture_output=True, text=True, check=True)
+            self.assertEqual(digests, json.loads(passed.stdout)["recoveredGalleryExports"])
+            self.assertTrue(json.loads(passed.stdout)["recoveredGalleryCancelPreservedFirst"])
 
     def test_min_sdk_does_not_execute_api29_media_store(self):
         source = Path("scripts/studio_push_acceptance.sh").read_text()

@@ -5,6 +5,7 @@ import com.androidmocks.model.MotionReviewRange
 import com.androidmocks.model.MotionTimeline
 import com.androidmocks.model.StudioDevice
 import com.androidmocks.model.StudioLookPreset
+import com.androidmocks.model.withStudioRig
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -12,7 +13,7 @@ class ProjectForkTest {
     private val home = StudioDevice.PHONE.homeRig()
     private val source = ProjectDocument.empty("source").edit(
         scene=StudioLookPreset.NIGHT.applyTo(ProjectDocument.empty("source").scene).copy(
-            motion=MotionTimeline(listOf(MotionKeyframe(home,250_001),MotionKeyframe(home.orbit(45.0,5.0),80_004)))),
+            motion=MotionTimeline(listOf(MotionKeyframe(home,80_001,170_000),MotionKeyframe(home.orbit(45.0,5.0),80_004)))),
         screenMedia=ProjectMedia("b".repeat(64),"image/png",360,800,12003),
         screenFit="COVER",motionIndex=1,
     )
@@ -44,15 +45,18 @@ class ProjectForkTest {
     }
     @Test fun reviewVariantZeroBasesItsOwnMotionAndPreservesOriginalLookMediaTimingAndRevision() {
         val timeline=checkNotNull(source.scene.motion)
+        val editing=source.edit(scene=source.scene.withStudioRig(home.orbit(-30.0,12.0)))
         val end=timeline.durationUs-22_119
         val review=checkNotNull(MotionReviewRange.create(timeline,110_011,end))
-        val variant=checkNotNull(source.motionVariant(review))
+        val variant=checkNotNull(editing.motionVariant(review))
         val fork=variant.fork("short-reveal",includeImage=true)
         val shorter=checkNotNull(fork.scene.motion)
 
         assertEquals(0L,fork.revision)
         assertEquals(0,fork.motionIndex)
-        assertEquals(source.scene,fork.scene.copy(motion=timeline))
+        assertNotEquals(editing.scene.studioRig,timeline.evaluate(110_011))
+        assertEquals(timeline.evaluate(110_011),fork.scene.studioRig)
+        assertEquals(editing.scene,fork.scene.copy(motion=timeline).withStudioRig(checkNotNull(editing.scene.studioRig)))
         assertEquals(source.stillExport,fork.stillExport)
         assertEquals("COVER",fork.screenFit)
         assertSame(source.screenMedia,fork.screenMedia)

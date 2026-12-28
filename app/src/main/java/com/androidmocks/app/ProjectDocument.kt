@@ -44,9 +44,11 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
         return if (next == this) this else next.copy(revision = Math.addExact(revision, 1))
     }
 
-    /** Snapshot for a separate fork. Do not enqueue this snapshot on the source writer. */
+    /** A separate fork opens statically at its own in-point, without changing the source. */
     fun motionVariant(range: MotionReviewRange): ProjectDocument? =
-        MotionTrim.edit(scene,range)?.let { copy(scene=it,motionIndex=0) }
+        MotionTrim.edit(scene,range)?.let { clip ->
+            copy(scene=clip.withStudioRig(checkNotNull(clip.motion).evaluate(0)),motionIndex=0)
+        }
 
     /** A fresh project identity; sharing a validated internal image hash never copies the blob. */
     fun fork(newId: String,includeImage: Boolean): ProjectDocument {

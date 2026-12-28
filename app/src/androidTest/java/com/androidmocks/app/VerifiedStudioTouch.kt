@@ -124,6 +124,31 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         throw AssertionError("Compact Studio state '$tag' did not expose the expected visible label: $last")
     }
 
+    /** Enter a synthetic name through Android's actual editable virtual node. */
+    fun enterProjectName(value:String) {
+        val tag=StudioActionId.PROJECT_NAME
+        val action=AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT.id
+        val arguments=android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
+        }
+        val deadline=SystemClock.elapsedRealtime()+8_000L
+        do {
+            val owner=foregroundStudioRoots().singleOrNull()
+            val field=owner?.let { root -> nodesIn(listOf(root)).singleOrNull {
+                it.viewIdResourceName?.substringAfterLast('/')==tag
+            } }
+            if(owner!=null && field!=null && field.refresh() && field.isVisibleToUser && field.isEnabled &&
+                field.isEditable && field.windowId==owner.windowId && field.packageName?.toString()==studioPackage &&
+                field.viewIdResourceName?.substringAfterLast('/')==tag && field.actionList.any { it.id==action }) {
+                assertTrue("Project name did not accept the real accessibility input",field.performAction(action,arguments))
+                awaitVisibleLabel(tag,value,windowId=owner.windowId)
+                return
+            }
+            SystemClock.sleep(100L)
+        } while(SystemClock.elapsedRealtime()<deadline)
+        throw AssertionError("No editable name in the foreground Studio project form")
+    }
+
     fun tap(id:Int,tag:String):Long=tapInWindow(id,tag).atMs
 
     fun tapInWindow(id:Int,tag:String,windowId:Int?=null):TouchReceipt {

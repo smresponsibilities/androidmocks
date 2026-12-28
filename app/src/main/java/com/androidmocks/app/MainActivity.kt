@@ -561,7 +561,8 @@ class MainActivity : ComponentActivity() {
                 else {
                     if (!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
                     projectCopySaved?.let { Text(stringResource(R.string.project_copy_saved,it),
-                        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
+                        modifier=Modifier.studioActionId(StudioActionId.PROJECT_COPY_SAVED)
+                            .semantics { liveRegion=LiveRegionMode.Polite }) }
                     TextButton(onClick=::previewPrivateCleanup,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)) {
                         Text(stringResource(R.string.project_storage_review))
                     }
@@ -572,7 +573,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
-                    enabled=!busy,singleLine=true,label={ Text(stringResource(R.string.project_name)) })
+                    enabled=!busy,singleLine=true,modifier=Modifier.studioActionId(StudioActionId.PROJECT_NAME),
+                    label={ Text(stringResource(R.string.project_name)) })
                 Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     ProjectCreation.entries.filter { projectForkRange==null || it!=ProjectCreation.EMPTY }.forEach { mode ->
@@ -588,13 +590,17 @@ class MainActivity : ComponentActivity() {
             } },confirmButton={
                 TextButton(onClick={ if (projectCreation == ProjectCreation.EMPTY)
                     openProject(ProjectOpenRequest.Create(projectName)) else forkProject() },
+                    modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CREATE_PROJECT),
                     enabled=!projectLoading && !projectsLoading && canCreateProject(projectCreation) &&
                         projectName.matches(Regex("[A-Za-z0-9_-]{1,64}")) && projectName !in projectIds) {
                     Text(stringResource(if (projectCreation == ProjectCreation.EMPTY)
                         R.string.project_create else R.string.project_create_copy))
                 }
             },
-            dismissButton={ TextButton(onClick={projectsOpen=false},enabled=!projectLoading) { Text(stringResource(android.R.string.cancel)) } })
+            dismissButton={ TextButton(onClick={projectsOpen=false},enabled=!projectLoading,
+                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_PROJECTS)) {
+                Text(stringResource(android.R.string.cancel))
+            } })
         projectDelete?.let { id -> AlertDialog(onDismissRequest={projectDelete=null},
             title={Text(stringResource(R.string.project_delete))},text={Text(id)},
             confirmButton={TextButton(onClick={deleteProject(id)}){Text(stringResource(R.string.project_delete))}},
@@ -1649,7 +1655,14 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     }, aspect, state.activeGestureId != null, status, state.canUndo, state.canRedo,
         project.undo,project.redo,project.projects,!output.exportBusy && !device.importing && !device.photoPickerWaiting,
         {motion.pausePreview(); showExport=true},viewport,longEdge,
-        project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave) {
+        project.projectSaveFailed,project.projectRecovered,project.missingMedia,project.projectActionFailed,project.retrySave,
+        primaryTools={ pinned ->
+            if(tab.intValue==MOTION_INSPECTOR_TAB) state.scene.motion?.let { timeline ->
+                MotionTransport(timeline,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.poseScope,
+                    !output.exportBusy,state.activeGestureId==null,motion.review,motion.toggleMotion,
+                    if(pinned) Modifier.padding(start=14.dp,end=14.dp,top=8.dp) else Modifier)
+            }
+        }) {
             when (tab.intValue) {
                     0 -> {
                         val labels = listOf(R.string.studio_phone, R.string.studio_tablet, R.string.studio_slab)
@@ -1781,7 +1794,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                     }
                     else -> VisualTimeline(state.scene.motion,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.motionError,
                         motion.poseScope,!output.exportBusy,motion.addPose,motion.selectPose,motion.replacePose,motion.removePose,motion.updateSegment,motion.appendPreset,
-                        motion.scrubMotion,motion.toggleMotion,motion.exitPreview,motion.movePose,motion.insertPose,motion.organize,motion.retime,motion.seekExact,motion.takePreviewCamera,
+                        motion.scrubMotion,motion.exitPreview,motion.movePose,motion.insertPose,motion.organize,motion.retime,motion.seekExact,motion.takePreviewCamera,
                         state.activeGestureId==null,motion.review,motion.reuseMotion)
             }
     }

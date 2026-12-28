@@ -46,11 +46,49 @@ internal data class MotionReviewOptions(val scope: MotionReviewScope,val custom:
     val chooseScope:(MotionReviewScope)->Unit,val setRange:(MotionTimeline,Long,Long)->Unit,val chooseRepeat:(Boolean)->Unit,
     val trimRange:(MotionReviewRange)->Unit,val copyRange:(MotionReviewRange)->Unit)
 
+/** Keep Range outside the inspector's scrolling body wherever the dock can fit it. */
+@Composable
+internal fun MotionTransport(timeline:MotionTimeline,time:Long?,playing:Boolean,index:Int,
+    poseScope:MotionPoseEditScope?,enabled:Boolean,organizeReady:Boolean,review:MotionReviewOptions,
+    toggle:()->Unit,modifier:Modifier=Modifier) {
+    val duration=timeline.durationUs
+    val window=remember(timeline,index,review.scope,review.custom) {
+        review.scope.window(timeline,index,review.custom)
+    }
+    val rangeEnabled=enabled && !playing && duration>0 && organizeReady && poseScope!=null
+    val configuredRange=review.custom?.forTimeline(timeline)
+    var editingRange by remember(poseScope,timeline,review.custom,rangeEnabled) { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            if(duration>0) TextButton(onClick={editingRange=true},enabled=rangeEnabled,
+                modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).studioActionId(StudioActionId.EDIT_REVIEW_RANGE)) {
+                Text(stringResource(R.string.motion_review_range_action))
+            }
+            Text(stringResource(R.string.motion_time,MotionSeconds.format(time ?: 0L),MotionSeconds.format(duration)),
+                modifier=Modifier.weight(1f).studioActionId(StudioActionId.DISPLAYED_PLAYHEAD))
+            Button(onClick=toggle,enabled=enabled && (playing || window!=null),
+                contentPadding=PaddingValues(horizontal=16.dp),
+                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.PLAYBACK)) {
+                Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
+            }
+        }
+        val custom=review.custom
+        if(rangeEnabled && review.scope==MotionReviewScope.CUSTOM && custom!=null && window!=null) {
+            TrimReviewedMotion(timeline,custom,window,poseScope,review.trimRange,review.copyRange)
+        }
+    }
+    if (editingRange && rangeEnabled) ReviewRangeDialog(timeline,time,configuredRange,{editingRange=false}) { bounds ->
+        review.setRange(timeline,bounds.startUs,bounds.endUs)
+        editingRange=false
+    }
+}
+
 @Composable
 internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boolean, index: Int,
     error: Boolean, poseScope:MotionPoseEditScope?,enabled: Boolean, add: () -> Unit, select: (Int) -> Unit, replace: () -> Unit,
     remove: () -> Unit, update: (Long,Long,MotionEase) -> Unit, preset: (StudioMotionPreset) -> Unit,
-    scrub: (Long) -> Unit, toggle: () -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit,
+    scrub: (Long) -> Unit, exit: () -> Unit, move:(Int,Long)->Unit,insert:()->Unit,
     organize:(MotionStoryboard.Command)->Unit,retime:(MotionTimeline,Long)->Unit,seekExact:(MotionTimeline,Long)->Unit,
     takePreviewCamera:(MotionTimeline,Long)->Unit,organizeReady:Boolean,review:MotionReviewOptions,reuseMotion:()->Unit) {
     val keys = timeline?.keyframes.orEmpty()
@@ -71,28 +109,6 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     } else {
         val cursor = time ?: 0L
         val seek = enabled && !playing && duration>0
-        val rangeEnabled=seek && organizeReady && poseScope!=null
-        val configuredRange=review.custom?.forTimeline(timeline)
-        var editingRange by remember(poseScope,timeline,review.custom,rangeEnabled) { mutableStateOf(false) }
-        val rangeAction:@Composable ()->Unit = {
-            TextButton(onClick={editingRange=true},enabled=rangeEnabled,
-                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.EDIT_REVIEW_RANGE)) {
-                Text(stringResource(R.string.motion_review_range_action))
-            }
-        }
-        // At the top of the authored editor, before anything that can wrap a
-        // whole row at enlarged text, keep the exact review controls reachable.
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-            horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.motion_time,MotionSeconds.format(cursor),MotionSeconds.format(duration)),
-                modifier=Modifier.weight(1f).studioActionId(StudioActionId.DISPLAYED_PLAYHEAD))
-            Button(onClick=toggle,enabled=enabled && (playing || reviewWindow!=null),
-                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.PLAYBACK)) {
-                Text(stringResource(if (playing) R.string.motion_pause else R.string.motion_play))
-            }
-        }
-        // Keep the authored review and its final actions together. A compact dock
-        // should not require scrolling past the timeline just to keep or copy it.
         val custom=review.custom?.takeIf { review.scope==MotionReviewScope.CUSTOM && scopedRange!=null }
         if (seek && custom!=null && scopedRange!=null) {
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -104,9 +120,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                     modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.JUMP_REVIEW_OUT)) {
                     Text(stringResource(R.string.motion_review_jump_out))
                 }
-                rangeAction()
             }
-            TrimReviewedMotion(timeline,custom,scopedRange,rangeEnabled,review.trimRange,review.copyRange)
         }
         if (duration>0) {
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -120,12 +134,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
                     modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.NEXT_FRAME)) {
                     Text(stringResource(R.string.motion_next_frame))
                 }
-                if (custom==null) rangeAction()
             }
-        }
-        if (editingRange && rangeEnabled) ReviewRangeDialog(timeline,time,configuredRange,{editingRange=false}) { bounds ->
-            review.setRange(timeline,bounds.startUs,bounds.endUs)
-            editingRange=false
         }
         if (duration>0 && time!=null) {
             // Inserting the reviewed frame belongs with seeking. Keep its full
@@ -336,10 +345,11 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
 }
 
 @Composable private fun TrimReviewedMotion(timeline: MotionTimeline,range: MotionReviewRange,window: MotionPreviewWindow,
-    enabled: Boolean,apply:(MotionReviewRange)->Unit,copy:(MotionReviewRange)->Unit) {
+    poseScope:MotionPoseEditScope?,apply:(MotionReviewRange)->Unit,copy:(MotionReviewRange)->Unit) {
     if (window.startUs==0L && window.endUs==timeline.durationUs) return
     val result=remember(timeline,range) { MotionTrim.keep(timeline,window.startUs,window.endUs) }
-    var confirm by remember(timeline,range,enabled) { mutableStateOf(false) }
+    val enabled=poseScope!=null
+    var confirm by remember(timeline,range,poseScope) { mutableStateOf(false) }
     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick={confirm=true},enabled=enabled && result!=null,
             modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.OPEN_TRIM)) {

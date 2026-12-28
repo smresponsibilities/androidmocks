@@ -43,7 +43,7 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
     status: Int, canUndo: Boolean, canRedo: Boolean, undo:()->Unit, redo:()->Unit,
     projects:()->Unit, enabled:Boolean, export:()->Unit, viewport:()->FixtureViewport, longEdge:Int,
     saveFailed:Boolean,recovered:Boolean,missing:Boolean,actionFailed:Boolean,retry:()->Unit,
-    tools:@Composable ColumnScope.()->Unit) {
+    primaryTools:@Composable (Boolean)->Unit,tools:@Composable ColumnScope.()->Unit) {
     val tabs=listOf(R.string.studio_device,R.string.studio_camera,R.string.studio_lighting,R.string.studio_background,R.string.studio_motion)
     val aspectLabel=stringResource(AspectLabels[aspect.ordinal])
     val fontScale=LocalDensity.current.fontScale
@@ -53,10 +53,21 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
         Surface(modifier.alpha(if(dragging) .2f else 1f),color=StudioDock) {
             Column(Modifier.fillMaxSize()) {
                 val scroll=key(tab.intValue) { rememberScrollState() }
-                Column(Modifier.weight(1f).fillMaxWidth()
-                    .semantics { testTagsAsResourceId=true }.testTag(STUDIO_INSPECTOR_CONTENT)
-                    .verticalScroll(scroll).padding(14.dp),
-                    verticalArrangement=Arrangement.spacedBy(10.dp),content=tools)
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    // Keep the transport independent of inspector scroll on compact phones.
+                    // At very short or enlarged-text sizes, keep every action scrollable.
+                    val pinned=maxHeight >= (if(largeText) 260.dp else 160.dp)
+                    Column(Modifier.fillMaxSize()) {
+                        if(pinned) primaryTools(true)
+                        Column(Modifier.weight(1f).fillMaxWidth()
+                            .semantics { testTagsAsResourceId=true }.testTag(STUDIO_INSPECTOR_CONTENT)
+                            .verticalScroll(scroll).padding(14.dp),
+                            verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                            if(!pinned) primaryTools(false)
+                            tools()
+                        }
+                    }
+                }
                 HorizontalDivider(color=StudioStroke)
                 BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min=56.dp)) {
                     // Keep all five mode switches visible at ordinary text size on 320dp

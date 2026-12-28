@@ -1017,6 +1017,7 @@ class StudioIntegrationTest {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val store=ProjectStore.get(context)
         var id:String?=null
+        val copyId="clip-"+java.util.UUID.randomUUID().toString()
         try {
             launchProject().use { scenario ->
                 frame(scenario,0)
@@ -1053,7 +1054,6 @@ class StudioIntegrationTest {
                     assertEquals(left.size,right.size)
                     return left.indices.count { left[it]!=right[it] }
                 }
-                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
                 scenario.onActivity { studio ->
                     id=checkNotNull(studio.activeDocument).projectId
                     studio.addMotionPose()
@@ -1066,6 +1066,10 @@ class StudioIntegrationTest {
                     original=checkNotNull(studio.activeDocument)
                     timing=checkNotNull(original.scene.motion)
                 }
+                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
+                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.DISPLAYED_PLAYHEAD,
+                    context.getString(R.string.motion_time,com.androidmocks.model.MotionSeconds.format(0),
+                        com.androidmocks.model.MotionSeconds.format(timing.durationUs))) }
                 // Real compact touches prove Range, Trim and Save copy are not hidden in the scroll body.
                 verifiedStudioAction(R.string.motion_review_range_action,StudioActionId.EDIT_REVIEW_RANGE)
                 clickStudioText(R.string.motion_review_set_range,performClick=false,visibleTextOnly=true,fresh=true)
@@ -1077,7 +1081,26 @@ class StudioIntegrationTest {
                 }
                 assertEquals(timing.evaluate(reviewedUs),viewportRig())
                 val originalMask=mask()
-                verifiedStudioAction(R.string.motion_review_copy_action,StudioActionId.OPEN_COPY_RANGE,tap=false)
+                // The copy has its own confirmation. Cancel writes nothing, and a successful
+                // copy preserves this original while giving the new project the exact in camera.
+                verifiedStudioAction(R.string.motion_review_copy_action,StudioActionId.OPEN_COPY_RANGE)
+                clickStudioText(R.string.motion_copy_review,performClick=false,visibleTextOnly=true,fresh=true)
+                verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
+                assertEquals(ProjectStorage.Loaded.Missing,store.load(copyId).get(15,TimeUnit.SECONDS))
+                verifiedStudioAction(R.string.motion_review_copy_action,StudioActionId.OPEN_COPY_RANGE)
+                verifiedStudioWindow { it.enterProjectName(copyId) }
+                verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
+                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
+                    context.getString(R.string.project_copy_saved,copyId)) }
+                val copied=(store.load(copyId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value
+                assertEquals(timing.evaluate(inUs),copied.scene.studioRig)
+                assertEquals(0L,copied.revision)
+                assertEquals(0,copied.motionIndex)
+                assertEquals(outUs-inUs,copied.scene.motion?.durationUs)
+                assertEquals(original,(store.load(original.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
+                scenario.onActivity { assertSame(original,it.activeDocument) }
+                assertEquals(timing.evaluate(reviewedUs),viewportRig())
                 verifiedStudioAction(R.string.motion_review_trim_action,StudioActionId.OPEN_TRIM)
                 verifiedStudioAction(android.R.string.cancel,StudioActionId.CANCEL_TRIM)
                 scenario.onActivity { assertSame("Cancel must not create a revision",original,it.activeDocument) }
@@ -1121,8 +1144,17 @@ class StudioIntegrationTest {
                 assertTrue("Redo must render the same trimmed preview, even after Jump to In",
                     difference(mask(),originalMask)<=distinct/8)
                 assertEquals(redone,(store.load(redone.projectId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                scenario.onActivity { it.openProject(ProjectOpenRequest.Existing(copyId)) }
+                frame(scenario,0)
+                scenario.onActivity { assertEquals(copied,it.activeDocument) }
+                assertEquals(timing.evaluate(inUs),viewportRig())
+                assertTrue("Reopening the copy must render the exact in-point, not the original edit camera",
+                    difference(mask(),inMask)<=distinct/8)
             }
-        } finally { id?.let { store.delete(it).get(15,TimeUnit.SECONDS) } }
+        } finally {
+            store.delete(copyId).get(15,TimeUnit.SECONDS)
+            id?.let { store.delete(it).get(15,TimeUnit.SECONDS) }
+        }
     }
 
     @Test fun pausedMotionLookEditsAndHistoryKeepTheExactExportedPose() {
@@ -1504,7 +1536,15 @@ class StudioIntegrationTest {
         java.io.File(java.io.File(context.cacheDir,"studio-visual").apply { mkdirs() },name).writeBytes(bytes)
     }
 
-    private fun verifiedStudioAction(id:Int,tag:String,tap:Boolean=true) {
+    private fun verifiedStudioAction(id:Int,tag:String,tap:Boolean=true) =
+        verifiedStudioWindow { action ->
+            if(tap) {
+                action.tap(id,tag)
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            } else action.assertActionable(id,tag)
+        }
+
+    private fun verifiedStudioWindow(block:(VerifiedStudioTouch)->Unit) {
         val instrument=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val ui=instrument.uiAutomation
         val service=requireNotNull(ui.serviceInfo)
@@ -1513,9 +1553,7 @@ class StudioIntegrationTest {
             android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         ui.serviceInfo=service
         try {
-            val action=VerifiedStudioTouch(ui,instrument.targetContext)
-            if(tap) { action.tap(id,tag); instrument.waitForIdleSync() }
-            else action.assertActionable(id,tag)
+            block(VerifiedStudioTouch(ui,instrument.targetContext))
         } finally {
             service.flags=oldFlags
             ui.serviceInfo=service

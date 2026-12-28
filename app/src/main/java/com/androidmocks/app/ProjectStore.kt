@@ -249,8 +249,12 @@ internal class ProjectStore(
         var staged: ProjectStorage.Imported? = null
         val inspect:(File)->Unit = { file ->
             read.checkActive()
-            mime = mimeType(file)
-            if (expected!=null) require(mime==expected.mimeType) { "Original image type does not match" }
+            val format=mimeType(file)
+            mime=format
+            // Validate newly selected media only. Do not change the behavior of
+            // an existing remembered source or an exact restore of its bytes.
+            if(expected==null) StaticScreenImage.check(file,format)
+            else require(format==expected.mimeType) { "Original image type does not match" }
             val image=PhotoImport.decode(file)
             preview=image
             if (expected!=null) require(image.width==expected.width && image.height==expected.height) {

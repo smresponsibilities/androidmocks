@@ -225,6 +225,7 @@
     <string name="photo_remove_undo">Undo remove image</string>
     <string name="photo_remove_failed">Couldn’t keep an undo copy. The screen image was not removed.</string>
     <string name="photo_remove_undo_failed">Couldn’t restore the screen image. Your other edits are unchanged.</string>
+    <string name="photo_animated_rejected">This image is animated. Choose a still image, or use Frame from recording for a video.</string>
     <string name="photo_error">Could not open this image. Try a JPEG, PNG or WebP under 50 MiB.</string>
     <string name="photo_relink_action">Restore original image</string>
     <string name="photo_relink_help">Choose the same file to keep your artwork and crop. To use a different file, choose Replace photo.</string>

@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
     private var importing by mutableStateOf(false)
     private var activePhotoRead:ProviderPhotoRead<ProjectStore.ImportedPhoto>?=null
     private var photoImportCancelled by mutableStateOf(false)
-    private var photoError by mutableStateOf(false)
+    private var photoError by mutableStateOf<Int?>(null)
     private var screenChangeBusy by mutableStateOf(false)
     private var removedScreen by mutableStateOf<RemovedScreenImage?>(null)
     private var screenChangeNotice by mutableStateOf<Int?>(null)
@@ -254,11 +254,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         importing=true
-        photoError=false
+        photoError=null
         photoImportCancelled=false
         val future=projectStore.importPhoto(checkNotNull(uri))
         activePhotoRead=future
-        future.whenComplete { result,_ ->
+        future.whenComplete { result,failure ->
             runOnUiThread {
                 if (activePhotoRead!==future || isDestroyed) {
                     result?.let(projectStore::release)
@@ -269,7 +269,9 @@ class MainActivity : ComponentActivity() {
                 if (!photoPickTransaction.finish(attempt,projectEditorSession,document)) {
                     result?.let(projectStore::release)
                     photoPickerRetry=true
-                } else if (result==null) photoError=true else acceptImported(result)
+                } else if (result==null) {
+                    photoError=if(failure is AnimatedScreenImage) R.string.photo_animated_rejected else R.string.photo_error
+                } else acceptImported(result)
             }
         }
     }
@@ -287,7 +289,7 @@ class MainActivity : ComponentActivity() {
         else photoImportCancelled=true
         restoringOriginal=false
         importing=false
-        photoError=false
+        photoError=null
     }
 
     internal fun acceptImported(result: ProjectStore.ImportedPhoto) {
@@ -302,7 +304,7 @@ class MainActivity : ComponentActivity() {
         document = next
         hasPhoto = true
         missingMedia = false
-        photoError = false
+        photoError = null
         // Transfer the pin to the serialized save queue before transferring the bitmap.
         if (next!=current) enqueueProject(next,result,immediate=true) else projectStore.release(result)
         viewport().showPhoto(bitmap,screenFit)
@@ -433,7 +435,7 @@ class MainActivity : ComponentActivity() {
                 hasPhoto = value.screenMedia != null
                 photoPalette = result.palette
                 missingMedia = result.missingMedia
-                photoError = false // Missing media has its own recovery status and actions.
+                photoError = null // Missing media has its own recovery status and actions.
                 originalRestoreMessage = null
                 projectRecovered = result.recovered
                 projectSaveFailed = false
@@ -659,7 +661,7 @@ class MainActivity : ComponentActivity() {
         motionExportAuthority.invalidate()
         restoringOriginal=true
         importing=true
-        photoError=false
+        photoError=null
         originalRestoreMessage=R.string.photo_relink_running
         val generation=++photoGeneration
         val future=projectStore.restoreOriginalPhoto(request,uri)
@@ -914,7 +916,7 @@ class MainActivity : ComponentActivity() {
         val attempt=photoPickTransaction.begin(projectEditorSession,document) ?: return
         originalRestoreMessage=null
         photoPickerRetry=false
-        photoError=false
+        photoError=null
         photoImportCancelled=false
         photoPickerWaiting=true
         pauseMotion()
@@ -981,7 +983,7 @@ class MainActivity : ComponentActivity() {
         removedScreen=ticket
         originalRestoreMessage=null
         photoGeneration++
-        photoError=false
+        photoError=null
         photoPickerRetry=false
         hasPhoto=false
         photoPalette=emptyList()
@@ -1120,7 +1122,10 @@ class MainActivity : ComponentActivity() {
         statusListener = { status = it }
         studioTouch = { event -> touch.handle(event) }
         showStudioScene(displayScene())
-        screenStatusListener = { ok -> photoError = !ok }
+        screenStatusListener = { ok ->
+            if(!ok && photoError==null) photoError=R.string.photo_error
+            else if(ok && photoError==R.string.photo_error) photoError=null
+        }
         stillScreenListener = { stillScreenPreparation=it }
         stillSurfaceListener = { stillSurface=it }
         changeScreenFit(screenFit)
@@ -1671,7 +1676,7 @@ private enum class ProjectCreation(val label: Int) {
 
 // UI state and actions are grouped by inspector domain rather than passed as a flat screen signature.
 private data class DeviceTools(val chooseDevice:(StudioDevice)->Unit,val chooseFinish:(StudioFinish)->Unit,
-    val hasPhoto:Boolean,val importing:Boolean,val photoError:Boolean,val photoPickerWaiting:Boolean,val photoPickerRetry:Boolean,val fit:ScreenFit,
+    val hasPhoto:Boolean,val importing:Boolean,val photoError:Int?,val photoPickerWaiting:Boolean,val photoPickerRetry:Boolean,val fit:ScreenFit,
     val pickPhoto:()->Unit,val pickRecording:()->Unit,val clearPhoto:()->Unit,val changeFit:(ScreenFit)->Unit,
     val cancelPhotoRead:()->Unit,val photoImportCancelled:Boolean,
     val screenChangeBusy:Boolean,val screenChangeNotice:Int?,val undoScreenRemoval:(()->Unit)?,
@@ -1749,12 +1754,13 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         }
                         if(largeText) {
                             Button(onClick=device.pickPhoto,enabled=photoToolsReady,
-                                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).studioActionId(StudioActionId.PICK_SCREEN_IMAGE)) {
                                 Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
                             }
                             clear()
                         } else Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            Button(onClick=device.pickPhoto,enabled=photoToolsReady) {
+                            Button(onClick=device.pickPhoto,enabled=photoToolsReady,
+                                modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.PICK_SCREEN_IMAGE)) {
                                 Text(stringResource(if(device.hasPhoto) R.string.photo_replace else R.string.photo_import))
                             }
                             clear()
@@ -1769,6 +1775,10 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                             modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
                         device.screenChangeNotice?.let { note ->
                             Text(stringResource(note),modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                        }
+                        device.photoError?.let { note ->
+                            Text(stringResource(note),modifier=Modifier.studioActionId(StudioActionId.SCREEN_IMAGE_ERROR)
+                                .semantics { liveRegion=LiveRegionMode.Polite })
                         }
                         // Keep screen sources and recovery near the start of the compact Device inspector.
                         OutlinedButton(onClick=device.pickRecording,enabled=photoToolsReady,
@@ -1798,7 +1808,6 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         }
                         if (device.photoImportCancelled) Text(stringResource(R.string.photo_read_cancelled),
                             modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
-                        if (device.photoError) Text(stringResource(R.string.photo_error))
                         if (device.hasPhoto) {
                             val enabled=!device.importing && !device.photoPickerWaiting && !device.recordingPickerWaiting &&
                                 !device.originalBusy && !output.exportBusy && state.activeGestureId==null

@@ -106,6 +106,10 @@ Removing an available screen image offers an explicit Undo in the same Studio
 session. A private lease keeps only that exact original recoverable, including
 after other scene edits; an image replacement, project change or session close
 retires it. Recovery reads local bytes without revisiting the photo provider.
+New screenshot imports reject animated PNG and WebP consistently instead of
+letting a platform decoder silently choose a fallback frame. Studio leaves the
+previous screen and its authored motion in place, and offers the recording-frame
+route separately for video. Existing saved image identities are not rewritten.
 Screenshot and original-image providers read into bounded private staging
 without holding the project-save lane. Cancelling a queued read leaves existing
 edits untouched even if the external provider is unresponsive.

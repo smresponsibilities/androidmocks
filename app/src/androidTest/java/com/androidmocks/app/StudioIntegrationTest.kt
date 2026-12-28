@@ -452,6 +452,109 @@ class StudioIntegrationTest {
         }
     }
 
+    @Suppress("DEPRECATION")
+    @Test fun animatedScreenSelectionPreservesAuthoredSceneAndAllowsAnExplicitStaticRetry() {
+        val instrument=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrument.targetContext
+        val store=ProjectStore.get(context)
+        val apng=android.util.Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAABAAAAAgCAIAAACU62+bAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAQAAAAIAAAAAAAAAAAAAEACgAAr+Fu9AAAAB5JREFUeJxjZPjPQBJgIk35qIZRDaMaRjWMahiaGgDiXAE/l33FKQAAABpmY1RMAAAAAQAAABAAAAAgAAAAAAAAAAAAAQAKAAA0koQgAAAAI2ZkQVQAAAACeJxjZGD4z0AKYCJJ9aiGUQ2jGkY1jGoYohoA4V0BP7YbTdYAAAAASUVORK5CYII=",0)
+        val webp=android.util.Base64.decode(
+            "UklGRoQAAABXRUJQVlA4WAoAAAACAAAADwAAHwAAQU5JTQYAAAAAAAAAAABBTk1GKAAAAAAAAAAAAA8AAB8AAGQAAAJWUDhMDwAAAC8PwAcAB9D/iP4HIqL/AQBBTk1GKAAAAAAAAAAAAA8AAB8AAGQAAABWUDhMDwAAAC8PwAcABxDR//4HIqL/AQA=",0)
+        fun still(color:Int):ByteArray {
+            val bitmap=Bitmap.createBitmap(16,32,Bitmap.Config.ARGB_8888)
+            return java.io.ByteArrayOutputStream().use {
+                try { bitmap.eraseColor(color); assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)); it.toByteArray() }
+                finally { bitmap.recycle() }
+            }
+        }
+        val retry=still(Color.BLUE)
+        val cache=StillShareCache(context.cacheDir)
+        val staged=mutableListOf<java.io.File>()
+        fun localContent(bytes:ByteArray):android.net.Uri {
+            val file=cache.stage(StillFormat.PNG,bytes,System.currentTimeMillis()).also(staged::add)
+            return androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".still-shares",file)
+        }
+        val contract=androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+        val request=androidx.activity.result.PickVisualMediaRequest(
+            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)
+        val target=contract.createIntent(context,request)
+        val choice=java.util.concurrent.atomic.AtomicReference<android.net.Uri?>()
+        val starts=java.util.concurrent.atomic.AtomicInteger()
+        val simulatedPicker=object:android.app.Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent:android.content.Intent):android.app.Instrumentation.ActivityResult? {
+                if(intent.action!=target.action || intent.type!=target.type || intent.component!=target.component) return null
+                val uri=checkNotNull(choice.getAndSet(null))
+                starts.incrementAndGet()
+                // The real button and ActivityResult callback run. Only the OS
+                // selection is supplied here; the app reads a sealed local fixture.
+                return android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK,android.content.Intent().setData(uri))
+            }
+        }
+        var project:String?=null
+        instrument.addMonitor(simulatedPicker)
+        try {
+            val animated=localContent(apng)
+            val blue=localContent(retry)
+            launchProject().use { scenario ->
+                frame(scenario,0)
+                val original=store.importPhotoStream { still(Color.RED).inputStream() }.get(10,TimeUnit.SECONDS)
+                lateinit var before:ProjectDocument
+                scenario.onActivity { studio ->
+                    project=checkNotNull(studio.activeDocument).projectId
+                    studio.acceptImported(original)
+                    studio.addMotionPose()
+                    studio.selectComposition(StudioComposition.SIDE)
+                    studio.addMotionPose()
+                    before=checkNotNull(studio.activeDocument)
+                }
+                val id=checkNotNull(project)
+                assertNotNull(before.scene.motion)
+                assertEquals(original.media,before.screenMedia)
+                val incorrectWebP=assertThrows(java.util.concurrent.ExecutionException::class.java) {
+                    store.importPhotoStream { webp.inputStream() }.get(10,TimeUnit.SECONDS)
+                }
+                assertTrue(incorrectWebP.cause is AnimatedScreenImage)
+                choice.set(animated)
+                verifiedStudioAction(R.string.photo_replace,StudioActionId.PICK_SCREEN_IMAGE)
+                verifiedStudioWindow {
+                    it.awaitVisibleLabel(StudioActionId.SCREEN_IMAGE_ERROR,context.getString(R.string.photo_animated_rejected))
+                }
+                assertEquals(1,starts.get())
+                scenario.onActivity { assertEquals(before,it.activeDocument) }
+                assertEquals(before,(store.load(id).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                fun digest(bytes:ByteArray)=java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it.toInt() and 255) }
+                for(rejected in listOf(apng,webp)) {
+                    assertFalse(java.io.File(context.filesDir,"studio/media/${digest(rejected)}.bin").exists())
+                }
+                choice.set(blue)
+                verifiedStudioAction(R.string.photo_replace,StudioActionId.PICK_SCREEN_IMAGE)
+                val expected=digest(retry)
+                val deadline=SystemClock.elapsedRealtime()+15_000
+                var result:ProjectDocument?=null
+                do {
+                    scenario.onActivity { result=it.activeDocument?.takeIf { doc -> doc.screenMedia?.sha256==expected } }
+                    if(result!=null) break
+                    SystemClock.sleep(80)
+                } while(SystemClock.elapsedRealtime()<deadline)
+                val after=checkNotNull(result) { "Static retry was not installed" }
+                assertEquals(2,starts.get())
+                assertEquals(before.revision+1,after.revision)
+                assertEquals(before.scene,after.scene)
+                assertEquals(before.motionIndex,after.motionIndex)
+                assertEquals(after,(store.load(id).get(10,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
+                verifiedStudioWindow { it.assertAbsent(StudioActionId.SCREEN_IMAGE_ERROR) }
+                val decoded=store.decodePhoto(checkNotNull(after.screenMedia)).get(10,TimeUnit.SECONDS)
+                try { assertEquals(Color.BLUE,decoded.getPixel(8,16)) } finally { decoded.recycle() }
+            }
+        } finally {
+            instrument.removeMonitor(simulatedPicker)
+            staged.forEach(cache::discard)
+            project?.let { store.delete(it).get(10,TimeUnit.SECONDS) }
+        }
+    }
+
     @Test fun transparentStillHasAlphaAndPreservesViewport() {
         verifyOpaqueJpegCodec()
         verifyPngAlphaRamp()

@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -121,58 +122,97 @@ class FixedStageEditorUiTest {
                 return sum
             }
         }
+        data class Markers(val primary:Int,val companion:Int,val wrongLeft:Int,val wrongRight:Int,
+            val previousRight:Int) {
+            fun assertCorrect(source:String) {
+                assertTrue("$source slot markers: $this",
+                    primary>=96 && companion>=96 && wrongLeft<24 && wrongRight<24)
+            }
+        }
+        fun markers(bitmap:Bitmap,wanted:Int):Markers {
+            var primary=0
+            var companion=0
+            var wrongLeft=0
+            var wrongRight=0
+            var previousRight=0
+            for(y in 0 until bitmap.height) for(x in 0 until bitmap.width) {
+                val pixel=bitmap.getPixel(x,y)
+                val r=Color.red(pixel)
+                val g=Color.green(pixel)
+                val b=Color.blue(pixel)
+                val magenta=r>=105 && b>=105 && g+30<minOf(r,b)
+                val cyan=g>=105 && b>=105 && r+30<minOf(g,b)
+                val green=g>=105 && maxOf(r,b)+30<g
+                val other=if(wanted==Color.GREEN) green else cyan
+                if(x<bitmap.width/2) {
+                    if(magenta) primary++
+                    if(other) wrongLeft++
+                } else {
+                    if(other) companion++
+                    if(magenta) wrongRight++
+                    if(if(wanted==Color.GREEN) cyan else green) previousRight++
+                }
+            }
+            return Markers(primary,companion,wrongLeft,wrongRight,previousRight)
+        }
+        var lastPresented:Pair<FixedStageActivity,Long>?=null
         fun preview(wanted:Int,ratio:Double?=null):StageFrame {
             actions.scrollToTop()
             val label=context.getString(R.string.stage_preview_description)
             val owner=checkNotNull(active.get()) { "No resumed stage Activity" }
+            val revision=FixedStageRevision.of(loadStage())
             val idleAction=context.getString(R.string.stage_back_projects)
-            actions.waitFor("the newly rendered stage preview in the Activity that owns input") {
-                owner.hasWindowFocus() && actions.label(label)?.isVisibleToUser==true &&
-                    actions.label(idleAction)?.isEnabled==true
+            val receipt=AtomicReference<FixedStageDraw?>()
+            actions.waitFor("a committed preview for the exact saved stage revision and its real visible bounds") {
+                val image=actions.label(label) ?: return@waitFor false
+                if(actions.label(idleAction)?.isEnabled!=true) return@waitFor false
+                val screen=Rect().also(image::getBoundsInScreen)
+                instrument.runOnMainSync {
+                    val shown=owner.currentPreviewDraw()
+                    if(shown!=null && active.get()===owner && owner.hasWindowFocus() &&
+                        shown.frame.revision==revision) {
+                        val decor=owner.window.decorView
+                        val screenOrigin=IntArray(2)
+                        decor.getLocationOnScreen(screenOrigin)
+                        val native=Rect(shown.boundsInWindow).apply { offset(screenOrigin[0],screenOrigin[1]) }
+                        val visible=Rect()
+                        if(decor.getGlobalVisibleRect(visible) && visible.contains(native) &&
+                            native==screen && native.width()>=100 && native.height()>=72) receipt.set(shown)
+                    }
+                }
+                receipt.get()!=null
             }
-            val image=checkNotNull(actions.label(label))
-            val screen=Rect().also(image::getBoundsInScreen)
-            assertTrue("Preview has drawable bounds: $screen",screen.width()>=100 && screen.height()>=72)
-            if(ratio!=null) assertEquals("Rendered stage preview aspect",ratio,
-                screen.width().toDouble()/screen.height(),0.06)
+            val shown=checkNotNull(receipt.get())
+            lastPresented?.let { (previous,generation) ->
+                if(previous===owner) assertTrue("A previous Stage render generation was reused",
+                    shown.frame.generation>generation)
+            }
+            lastPresented=owner to shown.frame.generation
+            if(Build.VERSION.SDK_INT>=29) assertTrue("API 29+ must witness an actual queued Window frame",shown.queued)
+            val crop=shown.boundsInWindow
+            if(ratio!=null) assertEquals("Rendered stage preview aspect",ratio,crop.width().toDouble()/crop.height(),0.06)
+
+            // Independently verify what actually came back from the editor's offscreen Filament
+            // readback. The Window capture below must still prove the same slot colors on-screen.
+            val raw=Bitmap.createScaledBitmap(shown.frame.bitmap,256,160,true)
+            val sourceMarkers=try { markers(raw,wanted) } finally { if(raw!==shown.frame.bitmap) raw.recycle() }
+            sourceMarkers.assertCorrect("Offscreen render generation ${shown.frame.generation}")
             val bitmap=Bitmap.createBitmap(256,160,Bitmap.Config.ARGB_8888)
             val delivered=CountDownLatch(1)
             val status=AtomicInteger(-1)
             try {
                 instrument.runOnMainSync {
-                    val screenOrigin=IntArray(2)
-                    owner.window.decorView.getLocationOnScreen(screenOrigin)
-                    val inWindow=Rect(screen).apply { offset(-screenOrigin[0],-screenOrigin[1]) }
-                    require(inWindow.left>=0 && inWindow.top>=0 &&
-                        inWindow.right<=owner.window.decorView.width && inWindow.bottom<=owner.window.decorView.height)
-                    PixelCopy.request(owner.window,inWindow,bitmap,{ value -> status.set(value); delivered.countDown() },
+                    check(active.get()===owner && owner.hasWindowFocus() && owner.currentPreviewDraw()===shown) {
+                        "Stage draw changed before PixelCopy"
+                    }
+                    require(crop.left>=0 && crop.top>=0 &&
+                        crop.right<=owner.window.decorView.width && crop.bottom<=owner.window.decorView.height)
+                    PixelCopy.request(owner.window,Rect(crop),bitmap,{ value -> status.set(value); delivered.countDown() },
                         Handler(Looper.getMainLooper()))
                 }
                 assertTrue("Window PixelCopy did not return",delivered.await(12,TimeUnit.SECONDS))
                 assertEquals(PixelCopy.SUCCESS,status.get())
-                var primary=0
-                var companion=0
-                var wrongLeft=0
-                var wrongRight=0
-                for(y in 0 until bitmap.height) for(x in 0 until bitmap.width) {
-                    val pixel=bitmap.getPixel(x,y)
-                    val r=Color.red(pixel)
-                    val g=Color.green(pixel)
-                    val b=Color.blue(pixel)
-                    val magenta=r>=105 && b>=105 && g+30<minOf(r,b)
-                    val cyan=g>=105 && b>=105 && r+30<minOf(g,b)
-                    val green=g>=105 && maxOf(r,b)+30<g
-                    val other=if(wanted==Color.GREEN) green else cyan
-                    if(x<bitmap.width/2) {
-                        if(magenta) primary++
-                        if(other) wrongLeft++
-                    } else {
-                        if(other) companion++
-                        if(magenta) wrongRight++
-                    }
-                }
-                assertTrue("PixelCopy slot markers: primary=$primary companion=$companion crossed=$wrongLeft/$wrongRight",
-                    primary>=96 && companion>=96 && wrongLeft<24 && wrongRight<24)
+                markers(bitmap,wanted).assertCorrect("Window PixelCopy generation ${shown.frame.generation}; crop=$crop source=$sourceMarkers")
                 val pixels=IntArray(bitmap.width*bitmap.height)
                 bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
                 return StageFrame(pixels,bitmap.width,bitmap.height)

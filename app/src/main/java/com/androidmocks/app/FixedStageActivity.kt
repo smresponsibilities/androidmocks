@@ -1,7 +1,9 @@
 package com.androidmocks.app
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.asImageBitmap
@@ -32,6 +37,7 @@ import com.androidmocks.model.StudioLighting
 import com.androidmocks.model.StillPixels
 import com.androidmocks.model.StudioDevice
 import java.util.concurrent.Future
+import kotlin.math.roundToInt
 
 /** Small, isolated v8 still-preview workflow. It never opens or exports through the v7 editor. */
 class FixedStageActivity:ComponentActivity() {
@@ -40,7 +46,17 @@ class FixedStageActivity:ComponentActivity() {
     private var listing by mutableStateOf(emptyList<String>())
     private var listingLoaded by mutableStateOf(false)
     private var document by mutableStateOf<ProjectDocument?>(null)
-    private var preview by mutableStateOf<Bitmap?>(null)
+    private var preview by mutableStateOf<FixedStageFrame?>(null)
+    private var previewAspect by mutableFloatStateOf(0f)
+    private val presentation=FixedStagePresentation<FixedStageDraw>()
+
+    internal fun currentPreviewDraw():FixedStageDraw?=presentation.committed
+
+    private fun clearPreview(resetAspect:Boolean=false) {
+        presentation.target(null)
+        preview=null
+        if(resetAspect) previewAspect=0f
+    }
     private var busy by mutableStateOf(false)
     private var pending by mutableStateOf<Pick?>(null)
     private var issue by mutableIntStateOf(0)
@@ -98,7 +114,7 @@ class FixedStageActivity:ComponentActivity() {
         epoch++
         openedId=null
         document=null
-        preview=null
+        clearPreview(resetAspect=true)
         issue=0
         listingLoaded=false
         busy=true
@@ -107,20 +123,22 @@ class FixedStageActivity:ComponentActivity() {
 
     private fun open(id:String) {
         val expected=++epoch
-        if(openedId!=id) { document=null; preview=null }
+        if(openedId!=id) document=null
+        clearPreview(resetAspect=openedId!=id)
         openedId=id
         issue=0
         busy=true
         await(store.loadFixedStageSnapshot(id)) { snapshot ->
             if(openedId!=id) return@await
             document=snapshot.document
-            preview=null
             if(previewAborted) {
                 busy=false
                 issue=R.string.stage_preview_error
                 return@await
             }
             val frame=FixedStagePreview.frameSize(snapshot.document.stillExport.aspect)
+            val revision=FixedStageRevision.of(snapshot.document)
+            previewAspect=frame.width.toFloat()/frame.height
             val handler=Handler(Looper.getMainLooper())
             val timedOut=Runnable {
                 if(available() && epoch==expected && busy) {
@@ -141,7 +159,7 @@ class FixedStageActivity:ComponentActivity() {
                                 StillPixels.rowToStraightArgb(rgba,frame,y,row)
                                 bitmap.setPixels(row,0,frame.width,0,y,frame.width,1)
                             }
-                            preview=bitmap
+                            preview=FixedStageFrame(expected,revision,bitmap)
                         } catch (_:RuntimeException) { issue=R.string.stage_preview_error }
                         busy=false
                     }
@@ -257,8 +275,9 @@ class FixedStageActivity:ComponentActivity() {
                             PickScreen(source,FixedStageSlot.COMPANION,active() && issue!=R.string.stage_not_saved)
                         }
                     }
-                    preview?.let { Image(it.asImageBitmap(),stringResource(R.string.stage_preview_description),
-                        Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height)) }
+                    val frame=preview
+                    if(frame!=null) StagePreviewImage(frame)
+                    else if(previewAspect>0f) Spacer(Modifier.fillMaxWidth().aspectRatio(previewAspect))
                     if(issue!=0) TextButton({open(id)},enabled=active()) { Text(stringResource(R.string.stage_reopen)) }
                     if(source!=null && companion!=null) {
                         val ready=active() && issue!=R.string.stage_not_saved
@@ -282,6 +301,46 @@ class FixedStageActivity:ComponentActivity() {
                 }
             }
         }
+    }
+
+    @Composable private fun StagePreviewImage(frame:FixedStageFrame) {
+        val bitmap=remember(frame) { frame.bitmap.asImageBitmap() }
+        val placement=remember(frame) { Rect() }
+        val lastDraw=remember(frame) { arrayOfNulls<FixedStageDraw>(1) }
+        Image(bitmap,stringResource(R.string.stage_preview_description),Modifier.fillMaxWidth()
+            .aspectRatio(frame.bitmap.width.toFloat()/frame.bitmap.height)
+            .onGloballyPositioned { coordinates ->
+                val origin=coordinates.positionInWindow()
+                val x=origin.x.roundToInt()
+                val y=origin.y.roundToInt()
+                placement.set(x,y,x+coordinates.size.width,y+coordinates.size.height)
+            }.drawWithContent {
+                drawContent()
+                if(preview!==frame || placement.isEmpty) return@drawWithContent
+                if(lastDraw[0]?.boundsInWindow==placement) return@drawWithContent
+                val decor=window.decorView
+                val queuedProof=Build.VERSION.SDK_INT>=29 && decor.isHardwareAccelerated
+                val draw=FixedStageDraw(frame,Rect(placement),queuedProof)
+                lastDraw[0]=draw
+                presentation.target(draw)
+                if(queuedProof) {
+                    // PixelCopy needs the submitted Window buffer, not an updated semantics tree.
+                    decor.post {
+                        if(available() && preview===frame && lastDraw[0]===draw && decor.isAttachedToWindow) {
+                            decor.viewTreeObserver.registerFrameCommitCallback {
+                                if(available() && preview===frame) presentation.commit(draw)
+                            }
+                            // Registration after draw targets the next real Window buffer,
+                            // including when the editor would otherwise be completely idle.
+                            decor.postInvalidateOnAnimation()
+                        }
+                    }
+                } else {
+                    // Older devices have no frame-commit callback. Report the completed draw
+                    // separately and let the native PixelCopy check prove its actual pixels.
+                    decor.post { if(available() && preview===frame) presentation.commit(draw) }
+                }
+            })
     }
 
     @Composable private fun StageLook(source:ProjectDocument,enabled:Boolean) {

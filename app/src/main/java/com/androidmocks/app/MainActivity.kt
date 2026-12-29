@@ -498,13 +498,20 @@ class MainActivity : ComponentActivity() {
         showProjects(null,ticket)
     }
 
-    private fun closeProjectDialog() {
-        if(projectLoading || projectsLoading) return
-        projectsOpen=false
-        projectDelete=null
-        projectForkRange=null
-        projectRecoveryCopy=null
-        projectCopySaved=null
+    private fun closeProjectDialog(generation:Long, origin:ProjectDialogExit):Boolean {
+        val accepted=canCloseProjectDialog(projectsOpen,projectLoading || projectsLoading,
+            projectDialogGeneration.toLong(),generation)
+        if(accepted) {
+            projectsOpen=false
+            projectDelete=null
+            projectForkRange=null
+            projectRecoveryCopy=null
+            projectCopySaved=null
+        }
+        // Synthetic Studio tests only. Distinguish touch dispatch from a delivered
+        // callback without logging names, content, coordinates or identifiers.
+        if(testProject) android.util.Log.i("AndroidMocksRecovery","close origin=${origin.name} accepted=$accepted")
+        return accepted
     }
 
     private fun reviewableRecoveryCopy() = parkedRecoveryCopy?.takeIf {
@@ -659,14 +666,14 @@ class MainActivity : ComponentActivity() {
             // A recovery receipt addresses one exact copy. Reviewing it must not
             // reopen the draft name field or let lingering typing retarget Open.
             val reviewRecovery=saved!=null && recovery!=null
-            val dismiss:()->Unit={ if(!busy) closeProjectDialog() }
+            val generation=projectDialogGeneration.toLong()
             StudioProjectDialog(
                 title=stringResource(when {
                     recovery!=null -> R.string.project_recovery_copy
                     projectForkRange!=null -> R.string.motion_copy_review
                     else -> R.string.project_list
                 }),
-                onDismiss=dismiss,
+                onDismiss={ origin -> closeProjectDialog(generation,origin) },
                 status={
                     if(projectActionFailed) Text(stringResource(R.string.project_action_failed))
                     projectOpenMessage?.let { Text(stringResource(it),
@@ -715,8 +722,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 },
-                actions={ finishTyping ->
-                    TextButton(onClick={ finishTyping(); dismiss() },enabled=!busy,
+                actions={ finishTyping,cancel ->
+                    TextButton(onClick=cancel,enabled=!busy,
                         modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_PROJECTS)) {
                         Text(stringResource(android.R.string.cancel))
                     }

@@ -158,6 +158,21 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         throw AssertionError("Compact Studio state '$tag' did not expose the expected visible label: $last$witness")
     }
 
+    /** The activity is checked separately by ActivityScenario; an old dialog or
+     * a keyboard covering it must not attest the restored editor's input window. */
+    fun studioEditorWindowReady(closedDialogId:Int?):Boolean {
+        val active=ui.rootInActiveWindow ?: return false
+        if(active.packageName?.toString()!=studioPackage || keyboardBounds()!=null) return false
+        val windows=ui.windows
+        val owner=windows.singleOrNull { it.id==active.windowId && it.type==AccessibilityWindowInfo.TYPE_APPLICATION }
+            ?: return false
+        if(!owner.isActive || !owner.isFocused || closedDialogId!=null && windows.any { it.id==closedDialogId })
+            return false
+        return nodesIn(listOf(active)).none {
+            it.isVisibleToUser && it.viewIdResourceName?.substringAfterLast('/')==StudioActionId.PROJECT_NAME
+        }
+    }
+
     /** One failure snapshot. Only fixed field names, capped counts and booleans:
      * never serialize window/node text, descriptions, IDs, coordinates, or other app names. */
     fun recoveryWindowWitness(expectedWindowId:Int?=null):String {

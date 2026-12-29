@@ -29,22 +29,21 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 internal fun StudioProjectDialog(
     title:String,
-    onDismiss:()->Unit,
+    onDismiss:(ProjectDialogExit)->Boolean,
     status:@Composable ColumnScope.()->Unit,
     form:@Composable ColumnScope.(finishTyping:()->Unit)->Unit,
-    actions:@Composable FlowRowScope.(finishTyping:()->Unit)->Unit,
+    actions:@Composable FlowRowScope.(finishTyping:()->Unit,cancel:()->Unit)->Unit,
 ) {
     // The platform back path can dismiss the dialog too. Scope its cleanup to
     // the mounted dialog, exactly like its own Cancel, and drop it on disposal.
     val inputCleanup=remember { arrayOfNulls<()->Unit>(1) }
     val dismiss=rememberUpdatedState(onDismiss)
-    val close=remember {
-        {
-            inputCleanup[0]?.invoke()
-            dismiss.value()
+    val close:(ProjectDialogExit)->Unit=remember {
+        { origin ->
+            finishProjectDialogDismissal({ dismiss.value(origin) }) { inputCleanup[0]?.invoke() }
         }
     }
-    Dialog(onDismissRequest=close,properties=DialogProperties(
+    Dialog(onDismissRequest={ close(ProjectDialogExit.BACK) },properties=DialogProperties(
         usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
         // These belong to the dialog Window, not the editor Activity it covers.
         val focus=LocalFocusManager.current
@@ -53,7 +52,7 @@ internal fun StudioProjectDialog(
             {
                 // Hide against this dialog's token before clearing its editable
                 // focus. A late or unfocused dialog must not hide a successor's IME.
-                val owner=dialogView.windowToken.takeIf { dialogView.hasWindowFocus() }
+                val owner=dialogView.windowToken.takeIf { dialogView.isAttachedToWindow && dialogView.hasWindowFocus() }
                 if(owner!=null) dialogView.context.getSystemService(InputMethodManager::class.java)
                     ?.hideSoftInputFromWindow(owner,0)
                 focus.clearFocus(force=true)
@@ -65,7 +64,7 @@ internal fun StudioProjectDialog(
         }
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),contentAlignment=Alignment.Center) {
             Box(Modifier.matchParentSize().pointerInput(close) {
-                detectTapGestures { close() }
+                detectTapGestures { close(ProjectDialogExit.BACKDROP) }
             })
             Surface(
                 modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)
@@ -80,7 +79,7 @@ internal fun StudioProjectDialog(
                         verticalArrangement=Arrangement.spacedBy(6.dp)) { form(finishTyping) }
                     status()
                     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp,Alignment.End)) {
-                        actions(finishTyping)
+                        actions(finishTyping) { close(ProjectDialogExit.CANCEL_BUTTON) }
                     }
                 }
             }

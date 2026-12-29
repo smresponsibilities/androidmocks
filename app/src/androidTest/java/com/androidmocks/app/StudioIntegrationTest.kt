@@ -1381,13 +1381,14 @@ class StudioIntegrationTest {
                 dismissStudioExport(scenario,"unsaved recreation")
                 fun recovery() = verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
                 recovery()
+                var closedDialog:Int?=null
                 verifiedStudioWindow { touch ->
                     val window=touch.focusProjectNameWithKeyboard()
                     touch.enterProjectName(cancelledId,window)
-                    touch.tapAboveKeyboard(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS,window)
+                    closedDialog=touch.tapAboveKeyboard(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS,window).windowId
                 }
                 assertEquals(ProjectStorage.Loaded.Missing,store.load(cancelledId).get(15,TimeUnit.SECONDS))
-                awaitResumedStudioFocus(scenario)
+                awaitResumedStudioFocus(scenario,closedDialog=checkNotNull(closedDialog))
                 recovery()
                 verifiedStudioWindow { touch ->
                     val window=touch.focusProjectNameWithKeyboard()
@@ -1584,6 +1585,7 @@ class StudioIntegrationTest {
                 verifiedStudioWindow { it.awaitRecoveryLabel(context.getString(R.string.project_recovery_copy)) }
                 verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
                 var copyWindow=-1
+                lateinit var previousActivity:MainActivity
                 verifiedStudioWindow { touch ->
                     copyWindow=touch.focusProjectNameWithKeyboard()
                     touch.enterProjectName(copyId,copyWindow)
@@ -1596,16 +1598,17 @@ class StudioIntegrationTest {
                         touch.assertAbsent(StudioActionId.PROJECT_COPY_SAVED)
                     }
                     assertFalse("The test must rotate before the durable fork",copyFile.exists())
+                    scenario.onActivity { previousActivity=it }
                     scenario.recreate()
                     scenario.onActivity { assertNull(it.activeDocument) }
                 }
-                // First prove the replacement Activity has rebuilt the exact
-                // editor/surface. Then require real OS window focus before input.
+                // Attest the rebuilt scene and durable bytes independently of
+                // whether the new Activity has received real OS input focus.
                 frame(scenario,0,expected=authored)
-                awaitResumedStudioFocus(scenario)
                 val saved=authored.fork(copyId,false)
                 assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
                 assertArrayEquals(originalBytes,primary.readBytes())
+                awaitResumedStudioFocus(scenario,closedDialog=copyWindow,replacedActivity=previousActivity)
                 verifiedStudioWindow {
                     it.awaitRecoveryLabel(context.getString(R.string.project_review_saved_copy))
                     it.assertAbsent(StudioActionId.OPEN_SAVED_COPY)
@@ -2249,21 +2252,32 @@ class StudioIntegrationTest {
             } else action.assertActionable(id,tag)
         }
 
-    /** ActivityScenario.recreate() and dialog dismissal can finish before Android
-     * hands input focus to the Studio decor. Never substitute a background window. */
-    private fun awaitResumedStudioFocus(scenario:ActivityScenario<MainActivity>) {
-        val deadline=SystemClock.elapsedRealtime()+5_000L
-        do {
-            var focused=false
-            scenario.onActivity { activity ->
-                focused=!activity.isDestroyed && !activity.isFinishing && activity.hasWindowFocus()
-            }
-            if(focused) return
-            SystemClock.sleep(40L)
-        } while(SystemClock.elapsedRealtime()<deadline)
+    /** A restored surface is not input ownership. For the two recovery
+     * boundaries, observe the owned Activity and its native window together. */
+    private fun awaitResumedStudioFocus(scenario:ActivityScenario<MainActivity>,
+        closedDialog:Int?=null,replacedActivity:MainActivity?=null) {
+        val strict=closedDialog!=null || replacedActivity!=null
         verifiedStudioWindow { touch ->
-            fail("The resumed Studio did not own input focus after the recovery handoff: " +
-                "activityState=${scenario.state} ${touch.recoveryWindowWitness()}")
+            val deadline=SystemClock.elapsedRealtime()+5_000L
+            var viewWitness="not sampled"
+            do {
+                var ready=false
+                scenario.onActivity { activity ->
+                    val isReplacement=replacedActivity==null || activity!==replacedActivity
+                    val decor=activity.window.decorView
+                    val attached=decor.isAttachedToWindow
+                    val shown=decor.isShown
+                    val focused=activity.hasWindowFocus()
+                    ready=!activity.isDestroyed && !activity.isFinishing && isReplacement && focused &&
+                        (!strict || attached && shown)
+                    viewWitness="replacement=$isReplacement attached=$attached shown=$shown focus=$focused"
+                }
+                if(ready && (!strict || touch.studioEditorWindowReady(closedDialog))) return@verifiedStudioWindow
+                SystemClock.sleep(40L)
+            } while(SystemClock.elapsedRealtime()<deadline)
+            val boundary=if(replacedActivity!=null) "recreate" else if(closedDialog!=null) "cancel" else "handoff"
+            fail("Studio input handoff did not complete: boundary=$boundary state=${scenario.state} " +
+                "activity{$viewWitness} ${touch.recoveryWindowWitness(closedDialog)}")
         }
     }
 

@@ -10,7 +10,8 @@ class NativeSessionLifetimeTest {
         Slot.ENGINE, Slot.SYNCHRONIZE, Slot.RENDERER, Slot.SCENE, Slot.VIEW,
         Slot.CAMERA, Slot.SKYBOX, Slot.LIGHT, Slot.REFLECTION_TEXTURE, Slot.INDIRECT_LIGHT,
         Slot.MATERIALS, Slot.ASSET_LOADER,
-        Slot.RESOURCES, Slot.MODEL, Slot.SCREEN_TEXTURE, Slot.BACKDROP, Slot.SWAP_CHAIN,
+        Slot.RESOURCES, Slot.MODEL, Slot.COMPANION_MODEL, Slot.SCREEN_TEXTURE, Slot.COMPANION_SCREEN,
+        Slot.BACKDROP, Slot.SWAP_CHAIN,
     )
 
     @Test fun everyPartialAllocationPrefixUsesDependencyOrder() {
@@ -35,6 +36,10 @@ class NativeSessionLifetimeTest {
     }
 
     @Test fun everyCleanupFailureStopsLaterNativeCalls() {
+        assertEquals(Slot.entries.toSet(),creation.toSet())
+        assertTrue(Slot.SYNCHRONIZE.ordinal<Slot.COMPANION_MODEL.ordinal)
+        assertTrue(Slot.COMPANION_MODEL.ordinal<Slot.COMPANION_SCREEN.ordinal)
+        assertTrue(Slot.COMPANION_SCREEN.ordinal<Slot.MATERIALS.ordinal)
         for (bad in Slot.entries) {
             val life = NativeSessionLifetime()
             val called = mutableListOf<Slot>()

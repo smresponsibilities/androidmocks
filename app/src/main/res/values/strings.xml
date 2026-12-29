@@ -380,4 +380,20 @@
     <string name="still_cancelled">Export cancelled. No image was published.</string>
     <string name="still_gallery_pending">Checking image before Gallery publication…</string>
     <string name="still_finishing">Finishing save to the selected destination…</string>
+    <string name="stage_library">Two-device projects</string>
+    <string name="stage_devices">Side-by-side preview</string>
+    <string name="stage_create">Create two-device project</string>
+    <string name="stage_primary">Primary screen</string>
+    <string name="stage_companion">Second screen</string>
+    <string name="stage_preview_description">Preview of the two saved devices</string>
+    <string name="stage_no_projects">No two-device projects yet.</string>
+    <string name="stage_not_saved">Could not complete the change. Reopen the project before trying again.</string>
+    <string name="stage_preview_error">The preview could not render. Your saved project is unchanged.</string>
+    <string name="stage_image_error">That image could not be read. Neither screen was changed.</string>
+    <string name="stage_pick_primary">Choose primary image</string>
+    <string name="stage_pick_companion">Choose second image</string>
+    <string name="stage_clear_primary">Clear primary image</string>
+    <string name="stage_clear_companion">Clear second image</string>
+    <string name="stage_back_projects">Back to two-device projects</string>
+    <string name="stage_reopen">Reopen project</string>
 </resources>

@@ -30,12 +30,15 @@ Public official [App Store listing and version history](https://apps.apple.com/i
 ### B14 dual-device and B11 encoder release boundary
 
 The [private two-device manifest and rollback contract](PROJECT_FILE_FORMAT.md) is
-separate from the renderable stage. Next, load two glTF instances under separate
-transforms with a distinct screen texture per instance; bracket decode/upload
-memory and reject a second slot cleanly if the budget is exceeded. Compare
-different screen markers in preview and decoded stills across replacement and
-restart before exposing the controls. Multi-device motion, continuous lighting
-and custom photo backdrops are not certified by storage tests.
+the only input format for the fixed-stage preview candidate. The read-only loader
+verifies each slot's source and allocates two capped screen textures, without a
+writer lease or a selection change. The isolated Filament scene attaches two
+separate device assets, positions them side by side and uses a fixed front camera.
+The installed native `FixedStageNativeTest` checks both halves of a rendered
+frame after reopening a v8 document and after replacing the second screen. It
+also requires a missing second blob to fail without changing the manifest. These are exact-candidate test contracts. The separate still-preview editor
+below adds named projects and slot controls, not Gallery export, multi-device
+motion, or an MP4 release gate.
 
 The existing test-only AVC exporter uses an isolated Filament session bound
 directly to the MediaCodec input surface, sets integer frame presentation times,
@@ -336,3 +339,52 @@ An invalid edit cannot partially change the scene. A saved project or recovery
 copy uses the same stored curve for preview and rendering; this adds no new
 project format or video export permission. Native recovery, editor interaction
 and production motion export evidence are distinct gates.
+
+
+### Separate two-device still-preview editor (v8)
+
+**Projects → Two-device projects** opens a separate library. Create a named
+side-by-side stage, choose one image per labeled slot, switch the second device
+model, and set either image to Contain or Cover. Reopen the same name to read
+the saved screens and view the fixed-front Filament preview. The original
+single-device project, selection, motion, and export flow do not change.
+
+An image picker response belongs to its original slot and exact saved document;
+a changed or deleted project rejects the result. The project store uses a
+single serialized write lane and the existing v8 manifest/migration format.
+Only the fixed-front still preview is exposed in this slice. It does not add
+multi-device motion, arbitrary transforms, or Gallery/MP4 export.
+
+### Physical motion proof is separate from the Stage preview
+
+The two-device Stage previews still images only. A passing hosted emulator
+cannot establish safe public MP4 on a physical device. Keep the public
+control off. [Filament #10832](https://github.com/google/filament/pull/10832)
+fixed an upstream native-window timestamp issue; it is not an APK-specific
+hardware compatibility receipt.
+
+For an authorized physical proof session, install the exact debug APK and
+its matching instrumentation APK on an explicitly selected disposable
+handset. Preserve both SHA-256s together with the build fingerprint and
+Android version, omitting device serials from shared receipts. From the
+debug app, run the test-owned
+`NativeMotionCandidateTest#studioFullHdPortraitGalleryCancellationLeavesNoOutputAndFreshRetryKeepsExactMotion`
+pipeline against the actual Gallery provider; obtain only the test-owned
+`cache/studio-motion-full-hd-portrait/gallery.mp4` and `receipt.txt` via
+`adb exec-out run-as com.androidmocks.app cat`. Independently decode them:
+
+```sh
+python3 -m scripts.video_studio_motion gallery.mp4 \
+  --profile full-hd-portrait --gallery-receipt receipt.txt
+```
+
+That probe must validate 30/30 authored frames and exact timestamps,
+nonzero pending bytes before cancel, zero visibility requests on cancel,
+no pending row or scratch residue, and a fresh verified retry. Record the
+codec that actually started and
+[Android's classification for that codec](https://developer.android.com/reference/android/media/MediaCodecInfo#isHardwareAccelerated());
+the advertised candidate logged before starting it is not enough. A
+separate pre-existing, test-owned Gallery row must remain visible with
+identical bytes through both cancellation and retry. None of a software
+emulator codec, a codec-naming heuristic, hand-written test inputs, or this
+checklist substitutes for that evidence.

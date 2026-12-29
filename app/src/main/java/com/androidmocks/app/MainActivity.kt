@@ -538,7 +538,7 @@ class MainActivity : ComponentActivity() {
         projectCreation = if (clip==null && recovery==null) ProjectCreation.EMPTY
             else if (canCreateProject(ProjectCreation.WITH_IMAGE)) ProjectCreation.WITH_IMAGE else ProjectCreation.LAYOUT
         projectCopySaved = savedRecovery
-        val future = projectStore.listIds()
+        val future = projectStore.listSingleDeviceIds()
         photoWorker.execute {
             val ids = runCatching { future.get() }
             runOnUiThread {
@@ -712,6 +712,14 @@ class MainActivity : ComponentActivity() {
                             style=MaterialTheme.typography.bodySmall)
                     }
                     if(projectForkRange==null && recovery==null) {
+                        TextButton(onClick={
+                            if(finishProjectDialogDismissal(
+                                    { closeProjectDialog(generation,ProjectDialogExit.OPEN_STAGE_LIBRARY) },finishTyping)) {
+                                startActivity(Intent(this@MainActivity,FixedStageActivity::class.java))
+                            }
+                        },enabled=!busy,modifier=Modifier.heightIn(min=48.dp)) {
+                            Text(stringResource(R.string.stage_library))
+                        }
                         if(!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
                         TextButton(onClick={ finishTyping(); previewPrivateCleanup() },enabled=!busy,
                             modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.project_storage_review)) }

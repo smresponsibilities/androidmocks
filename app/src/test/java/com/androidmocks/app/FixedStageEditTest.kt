@@ -1,0 +1,66 @@
+package com.androidmocks.app
+
+import com.androidmocks.model.ScreenFit
+import com.androidmocks.model.StillAspect
+import com.androidmocks.model.StudioLighting
+import com.androidmocks.model.StudioBackground
+import com.androidmocks.model.StudioDevice
+import com.androidmocks.model.StudioFinish
+import org.junit.Assert.*
+import org.junit.Test
+
+class FixedStageEditTest {
+    private fun photo(key:Char)=ProjectMedia(key.toString().repeat(64),"image/png",48,48,127)
+    private fun stage()=ProjectDocument.empty("pair").copy(screenMedia=photo('a'),
+        stageCompanion=StageCompanion(StudioDevice.TABLET,StudioFinish.TITANIUM,ScreenFit.CONTAIN,photo('b')))
+
+    @Test fun primaryPhotoAndCompanionFitRemainIndependent() {
+        val initial=stage()
+        val primary=FixedStageEdit.Screen(FixedStageSlot.PRIMARY,photo('c')).apply(initial)
+        assertEquals(initial.stageCompanion,primary.stageCompanion)
+        assertEquals(photo('c'),primary.screenMedia)
+        val second=FixedStageEdit.Fit(FixedStageSlot.COMPANION,ScreenFit.COVER).apply(primary)
+        assertEquals(primary.scene,second.scene)
+        assertEquals(primary.screenMedia,second.screenMedia)
+        assertEquals(photo('b'),second.stageCompanion?.screenMedia)
+        assertEquals(ScreenFit.COVER,second.stageCompanion?.screenFit)
+    }
+
+    @Test fun clearingOneSharedReferenceNeverClearItsOtherSlot() {
+        val before=stage().let { it.copy(stageCompanion=it.stageCompanion?.copy(screenMedia=it.screenMedia)) }
+        val cleared=FixedStageEdit.Screen(FixedStageSlot.COMPANION,null).apply(before)
+        assertNull(cleared.stageCompanion?.screenMedia)
+        assertEquals(before.screenMedia,cleared.screenMedia)
+        assertEquals(setOf(photo('a').sha256),cleared.mediaHashes)
+        assertEquals(before.revision+1,cleared.revision)
+    }
+
+    @Test fun selectingTheAlreadySavedModelDoesNotAdvanceRevision() {
+        val before=stage()
+        assertSame(before,FixedStageEdit.CompanionDevice(StudioDevice.TABLET).apply(before))
+    }
+
+    @Test fun lookAndFramingPreserveBothOwnedScreensAndTheAuthoredCamera() {
+        val original=stage()
+        val lighter=FixedStageEdit.Light(StudioLighting.EDGE).apply(original)
+        val scene=FixedStageEdit.Backdrop(StudioBackground.GRADIENT_AMBER).apply(lighter)
+        val framed=FixedStageEdit.Framing(StillAspect.STORY).apply(scene)
+        assertEquals(StudioLighting.EDGE,framed.scene.lighting)
+        assertEquals(StudioBackground.GRADIENT_AMBER,framed.scene.background)
+        assertEquals(StillAspect.STORY,framed.stillExport.aspect)
+        assertEquals(original.stillExport.copy(aspect=StillAspect.STORY),framed.stillExport)
+        assertEquals(original.screenMedia,framed.screenMedia)
+        assertEquals(original.stageCompanion,framed.stageCompanion)
+        assertEquals(original.scene.studioRig,framed.scene.studioRig)
+        assertEquals(original.mediaHashes,framed.mediaHashes)
+        assertEquals(original.revision+3,framed.revision)
+        assertSame(framed,FixedStageEdit.Framing(StillAspect.STORY).apply(framed))
+    }
+
+    @Test fun v7IsNotAnEditableStage() {
+        val single=ProjectDocument.empty("single")
+        assertThrows(IllegalStateException::class.java) {
+            FixedStageEdit.Screen(FixedStageSlot.PRIMARY,photo('c')).apply(single)
+        }
+    }
+}

@@ -8,6 +8,10 @@ from pathlib import Path
 
 
 SUITES = {
+    "two-device-stage": {
+        "FixedStageEditorUiTest": ("projectsRouteTwoIndependentScreensThroughRotationAndReopen",),
+        "FixedStageNativeTest": ("v8ReloadRendersIndependentScreensAndReplacingSlotTwoPreservesSlotOne",),
+    },
     "studio": {
         "StudioIntegrationTest": (
             "boundedPhotoDecodeFitAndLiveReplacement",

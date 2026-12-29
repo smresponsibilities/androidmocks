@@ -25,6 +25,7 @@ ram_mib=''
 case "$suite" in
   studio-push) [[ "$api" == 36 ]]; accel=(-accel on) ;;
   studio-min-sdk) [[ "$api" == 26 ]]; accel=(-accel on) ;;
+  two-device-proof) [[ "$api" == 26 || "$api" == 36 ]]; accel=(-accel on) ;;
   full) ;;
   *) echo "Unknown emulator suite: $suite" >&2; exit 2 ;;
 esac
@@ -93,6 +94,11 @@ done
 [[ "$ready" == 1 ]]
 if [[ -n "${MOCKS_EMULATOR_PAGE_SIZE:-}" ]]; then
   bash scripts/verify_emulator_page_size.sh "$serial" "$MOCKS_EMULATOR_PAGE_SIZE" "$ram_mib" | tee "$out/page-size-runtime.txt"
+elif [[ "$suite" == two-device-proof && "$api" == 26 ]]; then
+  # Oreo guests may not ship getconf. Read an actual guest mapping before APK install.
+  adb_cmd shell head -n 15 /proc/self/smaps | tr -d '\r' > "$out/page-size-api26-smaps.txt"
+  grep -Eq '^KernelPageSize:[[:space:]]+4 kB$' "$out/page-size-api26-smaps.txt"
+  printf 'expectedPageSizeBytes=4096\nactualPageSizeBytes=4096\n' | tee "$out/page-size-runtime.txt"
 fi
 if [[ "$api" == 26 ]]; then
   bash scripts/install_api26_apk.sh "$serial" "$apk" app "$out/install.txt"
@@ -104,7 +110,7 @@ fi
 # clear operation on the main log buffer (fails on API 26).
 adb_cmd logcat -b crash -d -v brief > "$out/crashes-before.txt"
 python3 scripts/fixture_smoke.py crashes "$out/crashes-before.txt"
-if [[ "$suite" == studio-push || "$suite" == studio-min-sdk ]]; then
+if [[ "$suite" == studio-push || "$suite" == studio-min-sdk || "$suite" == two-device-proof ]]; then
   bash scripts/studio_push_acceptance.sh "$serial" "$out" "$test_apk" "$suite"
   kill -0 "$emu_pid"
   exit 0

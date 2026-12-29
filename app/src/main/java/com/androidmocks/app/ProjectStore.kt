@@ -380,6 +380,66 @@ internal class ProjectStore(
 
     fun decodePhoto(media: ProjectMedia): Future<Bitmap> = io.submit(Callable { decodeVerified(media) })
 
+    fun listSingleDeviceIds():Future<List<String>> = io.submit(Callable {
+        storage.listIds().filter { id ->
+            (storage.load(id) as? ProjectStorage.Loaded.Found)?.value?.stageCompanion==null
+        }
+    })
+
+    fun listFixedStageIds():Future<List<String>> = io.submit(Callable {
+        storage.listIds().filter { id ->
+            val found=storage.load(id) as? ProjectStorage.Loaded.Found
+            found!=null && !found.recovered && found.value.stageCompanion!=null
+        }
+    })
+
+    /** Dedicated v8 project; never upgrades or changes the selected single-device editor. */
+    fun createFixedStage(id:String):Future<ProjectDocument> = io.submit(Callable {
+        val value=ProjectDocument.empty(id).copy(stageCompanion=StageCompanion(
+            StudioDevice.TABLET,com.androidmocks.model.StudioFinish.TITANIUM,ScreenFit.CONTAIN,null))
+        storage.createNew(value)
+        value
+    })
+
+    fun editFixedStage(expected:FixedStageRevision,edit:FixedStageEdit):Future<ProjectDocument> =
+        io.submit(Callable {
+            // New media may only arrive with a still-live import lease.
+            require(edit !is FixedStageEdit.Screen || edit.media==null)
+            commitFixedStage(expected,edit)
+        })
+
+    /** Hold the verified app-owned blob until the exact targeted slot is durably saved. */
+    fun attachFixedStagePhoto(expected:FixedStageRevision,slot:FixedStageSlot,photo:ImportedPhoto):Future<ProjectDocument> =
+        io.submit(Callable { photo.use { commitFixedStage(expected,FixedStageEdit.Screen(slot,it.media)) } })
+
+    private fun commitFixedStage(expected:FixedStageRevision,edit:FixedStageEdit):ProjectDocument {
+        val loaded=requireExisting(expected.id)
+        val prior=loaded.value
+        if (loaded.recovered || prior.stageCompanion==null || saves.pendingValue(expected.id)!=null ||
+            FixedStageRevision.of(prior)!=expected) throw IOException("Two-device project changed; reopen it")
+        val next=edit.apply(prior)
+        if (next!=prior) storage.save(next,existingOnly=true)
+        return next
+    }
+
+    /** Read the actual v8 manifest on the project I/O lane. No writer, selection, or partial scene. */
+    fun loadFixedStageSnapshot(id:String):Future<FixedStageSnapshot> = io.submit(Callable {
+        val saved=requireExisting(id)
+        if(saved.recovered) throw IOException("Two-device preview requires the current manifest")
+        val document=saved.value
+        val companion=document.stageCompanion ?: throw IOException("Expected a two-device project")
+        fun prepare(media:ProjectMedia?,device:StudioDevice,fit:ScreenFit):ScreenPixels? = media?.let {
+            val image=decodeVerified(it)
+            try {
+                val pixels=screenPixels(image,device,fit)
+                pixels.copy(rgba=pixels.rgba.asReadOnlyBuffer())
+            } finally { image.recycle() }
+        }
+        FixedStageSnapshot(document,
+            prepare(document.screenMedia,document.scene.device,document.scene.screenFit),
+            prepare(companion.screenMedia,companion.device,companion.screenFit))
+    })
+
     /** Render pixels from the exact verified local original. No live texture, picker or provider. */
     fun prepareMotionScreen(media:ProjectMedia,device:StudioDevice,fit:ScreenFit):Future<ScreenPixels> = io.submit(Callable {
         val decoded=decodeVerified(media)

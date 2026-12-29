@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feat/studio-integration' || (github.event_name == 'push' && (github.ref == 'refs/heads/feat/studio-integration' || github.ref == 'refs/heads/feat/studio-s4-validation'))
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feat/studio-integration' || (github.event_name == 'push' && (github.ref == 'refs/heads/feat/studio-integration' || github.ref == 'refs/heads/feat/studio-s4-validation' || github.ref == 'refs/heads/feat/posekit-two-device'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -72,7 +72,7 @@ jobs:
             # The caller depends on the successful build job; use its uploaded
             # artifact, not a completed workflow search (this run is still active).
             case "$GITHUB_REF" in
-              refs/heads/feat/studio-integration|refs/heads/feat/studio-s4-validation) branch="${GITHUB_REF#refs/heads/}" ;;
+              refs/heads/feat/studio-integration|refs/heads/feat/studio-s4-validation|refs/heads/feat/posekit-two-device) branch="${GITHUB_REF#refs/heads/}" ;;
               *) exit 1 ;;
             esac
             [[ "$sha" == "$GITHUB_SHA" && "$FAST_ARTIFACT_ID" =~ ^[0-9]+$ ]]
@@ -192,15 +192,15 @@ jobs:
           API: ${{ matrix.api }}
           MOCKS_EMULATOR_PAGE_SIZE: ${{ matrix.api == 36 && matrix.page_size || '' }}
           MOCKS_EMULATOR_GPU: swangle
-          MOCKS_EMULATOR_SUITE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/studio-integration' && (matrix.api == 26 && 'studio-min-sdk' || 'studio-push') || 'full' }}
+          MOCKS_EMULATOR_SUITE: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/feat/posekit-two-device' && 'two-device-proof' || github.ref == 'refs/heads/feat/studio-integration' && (matrix.api == 26 && 'studio-min-sdk' || 'studio-push')) || 'full' }}
         run: bash scripts/bounded_emulator_smoke.sh app/build/outputs/apk/debug/app-debug.apk "$API" evidence "mocks-ci-$API" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Report classified FD trends
-        if: github.event_name != 'push' || github.ref != 'refs/heads/feat/studio-integration'
+        if: github.event_name != 'push' || (github.ref != 'refs/heads/feat/studio-integration' && github.ref != 'refs/heads/feat/posekit-two-device')
         run: |
           set -euo pipefail
           python3 -m scripts.analyze_fd_classes evidence/telemetry | tee evidence/telemetry/fd-class-analysis.txt
       - name: Report device descriptor subtypes and surface control
-        if: github.event_name != 'push' || github.ref != 'refs/heads/feat/studio-integration'
+        if: github.event_name != 'push' || (github.ref != 'refs/heads/feat/studio-integration' && github.ref != 'refs/heads/feat/posekit-two-device')
         run: |
           set -euo pipefail
           python3 -m scripts.analyze_device_fd evidence/telemetry | tee evidence/telemetry/device-fd-analysis.txt

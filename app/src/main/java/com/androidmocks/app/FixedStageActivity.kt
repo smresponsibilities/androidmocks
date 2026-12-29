@@ -72,6 +72,7 @@ class FixedStageActivity:ComponentActivity() {
     private var reading:ProviderPhotoRead<ProjectStore.ImportedPhoto>? by mutableStateOf(null)
     private var previewAborted by mutableStateOf(false)
     private var templateChoices by mutableStateOf<List<FixedStageLookSource>?>(null)
+    private var templateFailure by mutableStateOf(false)
     private var galleryRun:FixedStageGalleryRun? by mutableStateOf(null)
     private var galleryReceipt by mutableStateOf<FixedStageBatchProgress.State<GalleryStillIdentity>?>(null)
     private var galleryFrame by mutableIntStateOf(0)
@@ -112,14 +113,17 @@ class FixedStageActivity:ComponentActivity() {
 
     private fun available() = !isFinishing && !isDestroyed
     private fun active() = !busy && pending==null
-    private fun <T:Any> await(task:Future<T>,@StringRes error:Int=R.string.stage_not_saved,done:(T)->Unit) {
+    private fun <T:Any> await(task:Future<T>,@StringRes error:Int=R.string.stage_not_saved,
+        onFailure:(()->Unit)?=null,done:(T)->Unit) {
         val expected=epoch
         Thread({
             val value=try { task.get() } catch (_:Exception) { null }
             runOnUiThread {
                 if(available() && epoch==expected) {
-                    if(value==null) { busy=false; issue=error }
-                    else done(value)
+                    if(value==null) {
+                        busy=false
+                        if(onFailure!=null) onFailure() else issue=error
+                    } else done(value)
                 }
             }
         },"FixedStageResult").start()
@@ -196,27 +200,36 @@ class FixedStageActivity:ComponentActivity() {
     }
 
     private fun resetLookAndGallery() {
-        templateChoices=null
+        closeLooks()
         galleryReceipt=null
         galleryOpenFailed=false
+    }
+
+    private fun closeLooks() {
+        templateChoices=null
+        templateFailure=false
     }
 
     private fun listLooks(source:ProjectDocument) {
         if(!active() || document!=source) return
         issue=0
+        templateFailure=false
+        templateChoices=emptyList()
         busy=true
-        await(store.listFixedStageLooks(source.projectId),R.string.stage_look_unavailable) {
+        await(store.listFixedStageLooks(source.projectId),onFailure={templateFailure=true}) {
             templateChoices=it
             busy=false
         }
     }
 
     private fun useLook(target:ProjectDocument,source:FixedStageLookSource) {
-        if(!active() || document!=target) return
-        templateChoices=null
+        if(!active() || document!=target || templateFailure || templateChoices?.contains(source)!=true) return
         issue=0
         busy=true
-        await(store.applyFixedStageLook(FixedStageRevision.of(target),source),R.string.stage_look_unavailable) {
+        // Keep the choice surface open until completion. A stale revision must
+        // explain how to recover right where it was selected, not above the
+        // current scroll position in the underlying editor.
+        await(store.applyFixedStageLook(FixedStageRevision.of(target),source),onFailure={templateFailure=true}) {
             open(it.projectId)
         }
     }
@@ -402,6 +415,10 @@ class FixedStageActivity:ComponentActivity() {
                         TextButton({open(id)},enabled=active()) { Text(stringResource(R.string.stage_reopen)) }
                     if(source!=null && companion!=null) {
                         val ready=active() && issue!=R.string.stage_not_saved
+                        // The primary scene controls sit next to their preview; device
+                        // replacement and project reuse are secondary tasks.
+                        StageLook(source,ready)
+                        HorizontalDivider()
                         Slot(source,FixedStageSlot.PRIMARY,source.scene.screenFit,source.screenMedia!=null,ready)
                         HorizontalDivider()
                         DeviceSlot(source,FixedStageSlot.COMPANION,companion,ready)
@@ -409,8 +426,6 @@ class FixedStageActivity:ComponentActivity() {
                             HorizontalDivider()
                             DeviceSlot(source,FixedStageSlot.THIRD,third,ready)
                         } ?: TrioCopy(source,ready)
-                        HorizontalDivider()
-                        StageLook(source,ready)
                         HorizontalDivider()
                         StageGallery(source,ready)
                     }
@@ -477,25 +492,6 @@ class FixedStageActivity:ComponentActivity() {
             StillAspect.PORTRAIT to R.string.ratio_portrait,StillAspect.STORY to R.string.ratio_story,
             StillAspect.LANDSCAPE to R.string.ratio_landscape)
         Text(stringResource(R.string.stage_looks),style=MaterialTheme.typography.titleLarge)
-        StageChoices(R.string.stage_look_presets,FixedStageAppearance.of(source),stageDefaultLooks,enabled) {
-            update(source,FixedStageEdit.Appearance(it))
-        }
-        TextButton({listLooks(source)},Modifier.heightIn(min=48.dp),enabled=enabled) {
-            Text(stringResource(R.string.stage_look_reuse))
-        }
-        templateChoices?.let { choices ->
-            AlertDialog(onDismissRequest={templateChoices=null},
-                title={Text(stringResource(R.string.stage_look_reuse))},
-                text={
-                    Column(Modifier.heightIn(max=300.dp).verticalScroll(rememberScrollState())) {
-                        Text(stringResource(if(choices.isEmpty()) R.string.stage_look_empty else R.string.stage_look_explain))
-                        for(choice in choices) TextButton({useLook(source,choice)},Modifier.heightIn(min=48.dp)) {
-                            Text(choice.revision.id)
-                        }
-                    }
-                },
-                confirmButton={TextButton({templateChoices=null}) {Text(stringResource(android.R.string.cancel))}})
-        }
         StageChoices(R.string.studio_lighting,source.scene.lighting,lights,enabled) {
             update(source,FixedStageEdit.Light(it))
         }
@@ -505,6 +501,38 @@ class FixedStageActivity:ComponentActivity() {
         StageChoices(R.string.still_aspect,source.stillExport.aspect,frames,enabled) {
             update(source,FixedStageEdit.Framing(it))
         }
+        StageChoices(R.string.stage_look_presets,FixedStageAppearance.of(source),stageDefaultLooks,enabled) {
+            update(source,FixedStageEdit.Appearance(it))
+        }
+        TextButton({listLooks(source)},Modifier.heightIn(min=48.dp),enabled=enabled) {
+            Text(stringResource(R.string.stage_look_reuse))
+        }
+        templateChoices?.let { choices ->
+            AlertDialog(onDismissRequest={if(!busy) closeLooks()},
+                title={Text(stringResource(R.string.stage_look_reuse))},
+                text={
+                    Column(Modifier.heightIn(max=300.dp).verticalScroll(rememberScrollState())) {
+                        if(templateFailure) Text(stringResource(R.string.stage_look_unavailable),
+                            Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                        else {
+                            if(!busy || choices.isNotEmpty())
+                                Text(stringResource(if(choices.isEmpty()) R.string.stage_look_empty else R.string.stage_look_explain))
+                            for(choice in choices) TextButton({useLook(source,choice)},Modifier.heightIn(min=48.dp),
+                                enabled=!busy) { Text(choice.revision.id) }
+                        }
+                        if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                },
+                confirmButton={
+                    if(templateFailure) TextButton({listLooks(source)},Modifier.heightIn(min=48.dp),enabled=!busy) {
+                        Text(stringResource(R.string.stage_look_reload))
+                    } else TextButton(::closeLooks,enabled=!busy) {Text(stringResource(android.R.string.cancel))}
+                },
+                dismissButton={
+                    if(templateFailure) TextButton(::closeLooks,enabled=!busy) {Text(stringResource(android.R.string.cancel))}
+                })
+        }
+
     }
 
     @OptIn(ExperimentalLayoutApi::class)

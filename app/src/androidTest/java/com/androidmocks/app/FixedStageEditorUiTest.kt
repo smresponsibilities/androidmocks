@@ -382,8 +382,8 @@ class FixedStageEditorUiTest {
                 actions.click(templateId)
                 actions.waitForVisible(context.getString(R.string.stage_look_unavailable))
                 assertArrayEquals("A stale template must not change the destination",saved,manifest(stageId).readBytes())
-                actions.scrollToTop()
-                click(R.string.stage_look_reuse)
+                assertNull("A rejected chooser must not offer its stale choices again",actions.label(templateId))
+                click(R.string.stage_look_reload)
                 actions.click(templateId)
                 actions.waitFor("saved appearance copied to the selected project only") {
                     FixedStageAppearance.of(loadStage())==FixedStageAppearance.of(revisedTemplate)
@@ -474,7 +474,8 @@ class FixedStageEditorUiTest {
         val cache=StillShareCache(context.cacheDir)
         val bitmap=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888)
         val bytes=try {
-            bitmap.eraseColor(Color.YELLOW)
+            // No placeholder texture quadrant is saturated magenta.
+            bitmap.eraseColor(Color.MAGENTA)
             ByteArrayOutputStream().use { out ->
                 assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out))
                 out.toByteArray()
@@ -506,7 +507,42 @@ class FixedStageEditorUiTest {
                 click(R.string.stage_trio_copy_save)
                 actions.waitFor("a separately persisted three-device copy") { manifest(trioId).isFile }
                 assertNull(load(trioId).stageThird?.screenMedia)
-                actions.scrollToTop()
+
+                data class Presented(val draw:FixedStageDraw,val composed:IntArray)
+                fun presented(revision:FixedStageRevision):Presented {
+                    actions.scrollToTop()
+                    val witnessed=AtomicReference<FixedStageDraw>()
+                    actions.waitFor("an exact fully visible view of the three-device revision") {
+                        scenario.onActivity { activity ->
+                            val draw=activity.currentPreviewDraw()
+                            val decor=activity.window.decorView
+                            val bounds=draw?.boundsInWindow
+                            if(draw?.frame?.revision==revision && activity.hasWindowFocus() && bounds!=null &&
+                                bounds.left>=0 && bounds.top>=0 && bounds.right<=decor.width && bounds.bottom<=decor.height)
+                                witnessed.set(draw)
+                        }
+                        witnessed.get()!=null
+                    }
+                    val draw=checkNotNull(witnessed.get())
+                    val frame=draw.frame.bitmap
+                    val window=Bitmap.createBitmap(frame.width,frame.height,Bitmap.Config.ARGB_8888)
+                    val done=CountDownLatch(1)
+                    val status=AtomicInteger(-1)
+                    try {
+                        scenario.onActivity { activity ->
+                            check(activity.hasWindowFocus() && activity.currentPreviewDraw()===draw)
+                            PixelCopy.request(activity.window,Rect(draw.boundsInWindow),window,
+                                { code -> status.set(code); done.countDown() },Handler(Looper.getMainLooper()))
+                        }
+                        assertTrue("Three-device Window PixelCopy completed",done.await(12,TimeUnit.SECONDS))
+                        assertEquals(PixelCopy.SUCCESS,status.get())
+                        return Presented(draw,IntArray(window.width*window.height).also {
+                            window.getPixels(it,0,window.width,0,0,window.width,window.height)
+                        })
+                    } finally { window.recycle() }
+                }
+
+                val before=presented(FixedStageRevision.of(load(trioId)))
                 click(R.string.stage_pick_third)
                 actions.waitFor("only the third screen saves the selected photo") {
                     load(trioId).stageThird?.screenMedia?.sha256==digest
@@ -516,28 +552,33 @@ class FixedStageEditorUiTest {
                 assertNull(saved.stageCompanion?.screenMedia)
                 assertArrayEquals(original,manifest(pairId).readBytes())
                 assertEquals(1,picked.get())
-                val revision=FixedStageRevision.of(saved)
-                val presented=AtomicReference<FixedStageDraw>()
-                actions.waitFor("a committed preview of all three devices with the exact selected slot") {
-                    scenario.onActivity { activity ->
-                        activity.currentPreviewDraw()?.takeIf { it.frame.revision==revision && activity.hasWindowFocus() }
-                            ?.let(presented::set)
-                    }
-                    presented.get()!=null
+                val after=presented(FixedStageRevision.of(saved))
+                assertTrue(after.draw.frame.generation>before.draw.frame.generation)
+                val size=after.draw.frame.bitmap
+                assertEquals(before.draw.frame.bitmap.width,size.width)
+                assertEquals(before.draw.frame.bitmap.height,size.height)
+                var oldMagenta=0
+                var upperMagenta=0
+                var upperChanges=0
+                var newLowerMagenta=0
+                fun magenta(color:Int):Boolean =
+                    Color.red(color)>=105 && Color.blue(color)>=105 &&
+                        Color.green(color)+30<minOf(Color.red(color),Color.blue(color))
+                for(y in 0 until size.height) for(x in 0 until size.width) {
+                    val i=y*size.width+x
+                    val prior=before.composed[i]
+                    val next=after.composed[i]
+                    if(magenta(prior)) oldMagenta++
+                    if(y<size.height/2) {
+                        if(magenta(next)) upperMagenta++
+                        val delta=kotlin.math.abs(Color.red(prior)-Color.red(next))+
+                            kotlin.math.abs(Color.green(prior)-Color.green(next))+
+                            kotlin.math.abs(Color.blue(prior)-Color.blue(next))
+                        if(delta>=42) upperChanges++
+                    } else if(magenta(next) && !magenta(prior)) newLowerMagenta++
                 }
-                val frame=presented.get().frame.bitmap
-                // Reject the prior blank frame and verify markers in the lower lane only.
-                val lower=AtomicInteger()
-                val upper=AtomicInteger()
-                for(y in 0 until frame.height) for(x in 0 until frame.width) {
-                    val color=frame.getPixel(x,y)
-                    if(Color.red(color)>=105 && Color.green(color)>=105 &&
-                        Color.blue(color)+30<minOf(Color.red(color),Color.green(color))) {
-                        if(y>=frame.height/2) lower.incrementAndGet() else upper.incrementAndGet()
-                    }
-                }
-                assertTrue("Yellow must appear only in the third device lane: upper=${upper.get()} lower=${lower.get()}",
-                    lower.get()>180 && upper.get()<35)
+                assertTrue("Only the third lane may gain the selected screen; marker baseline=$oldMagenta upper=$upperMagenta upperChanges=$upperChanges bottom=$newLowerMagenta",
+                    oldMagenta<24 && upperMagenta<24 && upperChanges<35 && newLowerMagenta>180)
                 click(R.string.stage_back_projects)
                 actions.click(trioId)
                 actions.waitForVisible(context.getString(R.string.stage_pick_third))

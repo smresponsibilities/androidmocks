@@ -414,6 +414,7 @@
     <string name="stage_look_reuse">Use another project’s look</string>
     <string name="stage_look_empty">Create another Stage project to reuse its look.</string>
     <string name="stage_look_explain">Only the light, backdrop and framing are copied. Your devices and screen images stay as they are.</string>
+    <string name="stage_look_reload">Reload looks</string>
     <string name="stage_look_unavailable">That look changed or is unavailable. Choose it again; this project was not changed.</string>
     <string name="stage_gallery">Gallery PNGs</string>
     <string name="stage_gallery_unavailable">Saving two-device PNGs to Gallery requires Android 10 or later.</string>

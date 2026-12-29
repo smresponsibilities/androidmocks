@@ -73,6 +73,7 @@ class FixedStageActivity:ComponentActivity() {
     private var previewAborted by mutableStateOf(false)
     private var templateChoices by mutableStateOf<List<FixedStageLookSource>?>(null)
     private var templateFailure by mutableStateOf(false)
+    private var lookHandoff by mutableIntStateOf(0)
     private var galleryRun:FixedStageGalleryRun? by mutableStateOf(null)
     private var galleryReceipt by mutableStateOf<FixedStageBatchProgress.State<GalleryStillIdentity>?>(null)
     private var galleryFrame by mutableIntStateOf(0)
@@ -231,6 +232,9 @@ class FixedStageActivity:ComponentActivity() {
         // current scroll position in the underlying editor.
         await(store.applyFixedStageLook(FixedStageRevision.of(target),source),onFailure={templateFailure=true}) {
             open(it.projectId)
+            // The successful copy returns to its refreshed preview rather
+            // than leaving the user down at the dismissed look chooser.
+            lookHandoff++
         }
     }
 
@@ -362,7 +366,7 @@ class FixedStageActivity:ComponentActivity() {
     @OptIn(ExperimentalLayoutApi::class)
     @Composable private fun Screen() {
         val id=openedId
-        val scroll=key(id) { rememberScrollState() }
+        val scroll=key(id,lookHandoff) { rememberScrollState() }
         val focus=LocalFocusManager.current
         val keyboard=LocalSoftwareKeyboardController.current
         fun finishName() {

@@ -6,7 +6,7 @@ An independent, offline-first Android studio for turning screenshots and screen 
 
 ## Stage workflow
 
-In **Projects → Stage projects**, set up independent screen images and choose a Stage preset or copy the light, backdrop and framing from another saved Stage. Reusing a look never copies devices or images and leaves the source project untouched.
+In **Projects → Stage projects**, set up independent screen images and choose a Stage preset or copy the light, backdrop and framing from another saved Stage. A successful copy returns to the updated preview; if the source changed, reload the choices in the chooser. Reusing a look never copies devices or images and leaves the source project untouched.
 
 Create a three-device Stage directly, or in a two-device Stage choose **Make a three-device copy**. The copy starts with the two existing screens and a separate empty third screen. The original project and its backup stay untouched. New trio projects require format v9; older app versions cannot edit them.
 

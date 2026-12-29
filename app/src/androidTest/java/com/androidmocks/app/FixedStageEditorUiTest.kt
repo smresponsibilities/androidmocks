@@ -170,8 +170,8 @@ class FixedStageEditorUiTest {
             return Markers(primary,companion,wrongLeft,wrongRight,previousRight)
         }
         var lastPresented:Pair<FixedStageActivity,Long>?=null
-        fun preview(wanted:Int,ratio:Double?=null):StageFrame {
-            actions.scrollToTop()
+        fun preview(wanted:Int,ratio:Double?=null,scrollToPreview:Boolean=true):StageFrame {
+            if(scrollToPreview) actions.scrollToTop()
             val label=context.getString(R.string.stage_preview_description)
             val owner=checkNotNull(active.get()) { "No resumed stage Activity" }
             val revision=FixedStageRevision.of(loadStage())
@@ -189,7 +189,8 @@ class FixedStageEditorUiTest {
                         active.get()!==owner || !owner.hasWindowFocus() -> proof="owned-window-not-focused"
                         shown==null -> proof="draw-not-committed imageVisible=${image!=null} editorIdle=$idle"
                         shown.frame.revision!=revision -> proof="different-saved-revision"
-                        screen==null || !idle -> proof="committed-draw-awaiting-visible-image editorIdle=$idle"
+                        screen==null || !idle ->
+                            proof="committed-draw-awaiting-visible-image imageVisible=${screen!=null} backVisibleEnabled=$idle"
                         else -> {
                             val decor=owner.window.decorView
                             val screenOrigin=IntArray(2)
@@ -393,7 +394,10 @@ class FixedStageEditorUiTest {
                 assertEquals(withLook.stageCompanion,copied.stageCompanion)
                 assertEquals(withLook.scene.camera,copied.scene.camera)
                 assertArrayEquals(templateBytes,manifest(templateId).readBytes())
-                preview(Color.GREEN,16.0/9.0)
+                // The chooser may still have OS focus immediately after the store
+                // commits. Do not try to scroll that transient window. The app
+                // must return to its visible preview unassisted, then prove pixels.
+                preview(Color.GREEN,16.0/9.0,scrollToPreview=false)
                 val copiedBytes=manifest(stageId).readBytes()
                 if(Build.VERSION.SDK_INT>=29) {
                     click(R.string.stage_gallery_save)

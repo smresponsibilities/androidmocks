@@ -102,7 +102,26 @@ class FixedStageEditorUiTest {
             click(id)
             actions.waitFor("the actual picker callback") { choice.get()==null }
         }
-        fun preview(wanted:Int,ratio:Double?=null) {
+        data class StageFrame(val pixels:IntArray,val width:Int,val height:Int) {
+            fun changed(other:StageFrame,outer:Boolean):Int {
+                assertEquals(width,other.width)
+                assertEquals(height,other.height)
+                var sum=0
+                for(y in 0 until height) for(x in 0 until width) {
+                    val edge=x<width/8 || x>=width*7/8
+                    if(edge!=outer) continue
+                    val index=y*width+x
+                    val a=pixels[index]
+                    val b=other.pixels[index]
+                    val delta=kotlin.math.abs(Color.red(a)-Color.red(b))+
+                        kotlin.math.abs(Color.green(a)-Color.green(b))+
+                        kotlin.math.abs(Color.blue(a)-Color.blue(b))
+                    if(delta>=18) sum++
+                }
+                return sum
+            }
+        }
+        fun preview(wanted:Int,ratio:Double?=null):StageFrame {
             actions.scrollToTop()
             val label=context.getString(R.string.stage_preview_description)
             val owner=checkNotNull(active.get()) { "No resumed stage Activity" }
@@ -154,6 +173,9 @@ class FixedStageEditorUiTest {
                 }
                 assertTrue("PixelCopy slot markers: primary=$primary companion=$companion crossed=$wrongLeft/$wrongRight",
                     primary>=96 && companion>=96 && wrongLeft<24 && wrongRight<24)
+                val pixels=IntArray(bitmap.width*bitmap.height)
+                bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+                return StageFrame(pixels,bitmap.width,bitmap.height)
             } finally { bitmap.recycle() }
         }
 
@@ -175,6 +197,15 @@ class FixedStageEditorUiTest {
                 actions.waitFor("durable v8 named project") { manifest(stageId).isFile }
 
                 val blank=manifest(stageId).readBytes()
+                actions.waitFor("both pickers above the Stage preview without scrolling") {
+                    val primary=actions.label(context.getString(R.string.stage_pick_primary))
+                    val companion=actions.label(context.getString(R.string.stage_pick_companion))
+                    val preview=actions.label(context.getString(R.string.stage_preview_description))
+                    primary?.isVisibleToUser==true && companion?.isVisibleToUser==true && preview?.isVisibleToUser==true &&
+                        listOf(primary,companion).all { node ->
+                            Rect().also(node::getBoundsInScreen).bottom<=Rect().also(preview::getBoundsInScreen).top
+                        }
+                }
                 select(R.string.stage_pick_primary,null)
                 actions.waitFor("the primary picker action to be available again") {
                     actions.label(context.getString(R.string.stage_pick_primary))?.isEnabled==true
@@ -191,16 +222,22 @@ class FixedStageEditorUiTest {
                 select(R.string.stage_pick_companion,green)
                 actions.waitFor("companion-only replacement") { loadStage().stageCompanion?.screenMedia?.sha256==green.digest }
                 assertEquals(magenta.digest,loadStage().screenMedia?.sha256)
-                preview(Color.GREEN)
+                val beforePixels=preview(Color.GREEN)
                 val beforeLook=loadStage()
                 click(R.string.light_warm)
                 actions.waitFor("warm Stage light persisted") {
                     loadStage().scene.lighting==com.androidmocks.model.StudioLighting.WARM
                 }
+                val litPixels=preview(Color.GREEN)
+                assertTrue("A different lighting preset must change actual Studio pixels",
+                    beforePixels.changed(litPixels,outer=false)>=48)
                 click(R.string.gradient_slate)
                 actions.waitFor("Stage gradient persisted") {
                     loadStage().scene.background==com.androidmocks.model.StudioBackground.GRADIENT_SLATE
                 }
+                val backdropPixels=preview(Color.GREEN)
+                assertTrue("The selected backdrop must change real edge pixels",
+                    litPixels.changed(backdropPixels,outer=true)>=128)
                 click(R.string.ratio_landscape)
                 actions.waitFor("Stage landscape frame persisted") {
                     loadStage().stillExport.aspect==com.androidmocks.model.StillAspect.LANDSCAPE

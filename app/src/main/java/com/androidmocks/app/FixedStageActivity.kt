@@ -17,6 +17,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -206,8 +208,12 @@ class FixedStageActivity:ComponentActivity() {
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable private fun Screen() {
+        val id=openedId
+        val scroll=key(id) { rememberScrollState() }
+        val focus=LocalFocusManager.current
+        val keyboard=LocalSoftwareKeyboardController.current
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(scroll).padding(16.dp),
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.stage_library),style=MaterialTheme.typography.headlineMedium)
                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -216,7 +222,6 @@ class FixedStageActivity:ComponentActivity() {
                 }
                 if(issue!=0) Text(stringResource(issue),
                     modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
-                val id=openedId
                 val source=document
                 if(id==null) {
                     var name by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -224,6 +229,10 @@ class FixedStageActivity:ComponentActivity() {
                         label={Text(stringResource(R.string.project_name))},singleLine=true,enabled=active())
                     Button(enabled=active() && listingLoaded && name.matches(Regex("[A-Za-z0-9_-]{1,64}")),
                         onClick={
+                            // End only this Activity's name edit before showing
+                            // the independent project editor and its first actions.
+                            keyboard?.hide()
+                            focus.clearFocus(force=true)
                             epoch++
                             issue=0
                             busy=true
@@ -239,10 +248,18 @@ class FixedStageActivity:ComponentActivity() {
                     }
                     Text(id,style=MaterialTheme.typography.titleLarge)
                     Text(stringResource(R.string.stage_devices))
+                    val companion=source?.stageCompanion
+                    if(source!=null && companion!=null) {
+                        // Photo input belongs at the top of the editor. A tall
+                        // crop should not push either picker behind the fold.
+                        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            PickScreen(source,FixedStageSlot.PRIMARY,active() && issue!=R.string.stage_not_saved)
+                            PickScreen(source,FixedStageSlot.COMPANION,active() && issue!=R.string.stage_not_saved)
+                        }
+                    }
                     preview?.let { Image(it.asImageBitmap(),stringResource(R.string.stage_preview_description),
                         Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height)) }
                     if(issue!=0) TextButton({open(id)},enabled=active()) { Text(stringResource(R.string.stage_reopen)) }
-                    val companion=source?.stageCompanion
                     if(source!=null && companion!=null) {
                         val ready=active() && issue!=R.string.stage_not_saved
                         Slot(source,FixedStageSlot.PRIMARY,source.scene.screenFit,source.screenMedia!=null,ready)
@@ -300,13 +317,17 @@ class FixedStageActivity:ComponentActivity() {
         }
     }
 
+    @Composable private fun PickScreen(source:ProjectDocument,slot:FixedStageSlot,enabled:Boolean) {
+        val label=if(slot==FixedStageSlot.PRIMARY) R.string.stage_pick_primary else R.string.stage_pick_companion
+        Button({launchPicker(source,slot)},Modifier.heightIn(min=48.dp),enabled=enabled) {
+            Text(stringResource(label))
+        }
+    }
+
     @OptIn(ExperimentalLayoutApi::class)
     @Composable private fun Slot(source:ProjectDocument,slot:FixedStageSlot,fit:ScreenFit,hasImage:Boolean,enabled:Boolean) {
         val primary=slot==FixedStageSlot.PRIMARY
         if(primary) Text(stringResource(R.string.stage_primary),style=MaterialTheme.typography.titleMedium)
-        Button({launchPicker(source,slot)},Modifier.heightIn(min=48.dp),enabled=enabled) {
-            Text(stringResource(if(primary) R.string.stage_pick_primary else R.string.stage_pick_companion))
-        }
         if(hasImage) TextButton({update(source,FixedStageEdit.Screen(slot,null))},Modifier.heightIn(min=48.dp),
             enabled=enabled) {
             Text(stringResource(if(primary) R.string.stage_clear_primary else R.string.stage_clear_companion))

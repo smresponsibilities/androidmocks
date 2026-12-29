@@ -68,12 +68,16 @@ internal object FixedStagePreview {
         }
     }
 
-    fun render(context:Context,snapshot:FixedStageSnapshot,size:StillSize,done:(ByteBuffer)->Unit) {
+    fun capture(session:RenderSession,snapshot:FixedStageSnapshot,size:StillSize,done:(ByteBuffer)->Unit) {
         require(size.width in 128..1024 && size.height in 128..1024)
+        val rig=snapshot.placement.frontRig(size.width.toDouble()/size.height)
+        session.captureStill(rig,size.width,size.height,size,false,rig,done)
+    }
+
+    fun render(context:Context,snapshot:FixedStageSnapshot,size:StillSize,done:(ByteBuffer)->Unit) {
         val session=open(context,snapshot)
         try {
-            val rig=snapshot.placement.frontRig(size.width.toDouble()/size.height)
-            session.captureStill(rig,size.width,size.height,size,false,rig,done)
+            capture(session,snapshot,size,done)
         } catch(fatal:NativeCleanupFailure) {
             throw fatal
         } catch(failure:RuntimeException) {

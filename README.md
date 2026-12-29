@@ -4,6 +4,12 @@ An independent, offline-first Android studio for turning screenshots and screen 
 
 **Status: Studio integration candidate.** See [shipping plan](docs/STUDIO_SHIPPING_PLAN.md). No public release or supported-device certification yet.
 
+## Two-device Stage workflow
+
+In **Projects → Two-device projects**, set up both screen images and choose a Stage preset or copy the light, backdrop and framing from another saved Stage. Reusing a look never copies either device or image and leaves the source project untouched.
+
+On Android 10+, **Gallery PNGs** renders square (1024 × 1024), story (576 × 1024) and wide (1024 × 576) stills from the reviewed saved Stage. Select one or more to create separate Gallery files. Cancelling stops the remaining frames; previously verified PNGs stay in Gallery. **Retry unfinished PNGs** is available only if the last row is known not to have published. If visibility cannot be confirmed, inspect Gallery first. The short-lived batch receipt is not a process-death recovery receipt. This workflow does not enable public video export or change the project format.
+
 ## Start here
 
 - [Product specification](docs/PRODUCT_SPEC.md) and [feature parity](docs/FEATURE_PARITY.md)

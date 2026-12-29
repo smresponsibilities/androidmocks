@@ -18,8 +18,36 @@ internal data class FixedStageRevision(val id:String,val digest:String) {
     }
 }
 
+/** Copy only the Stage's appearance, never a device, screen, camera, or motion.
+ * Existing v8 projects can be reused as templates without changing their format. */
+internal data class FixedStageAppearance(
+    val lighting:StudioLighting,
+    val background:StudioBackground,
+    val customRgb:Int?,
+    val aspect:StillAspect,
+) {
+    companion object {
+        fun of(project:ProjectDocument):FixedStageAppearance {
+            checkNotNull(project.stageCompanion)
+            return FixedStageAppearance(project.scene.lighting,project.scene.background,
+                project.scene.customBackgroundRgb,project.stillExport.aspect)
+        }
+    }
+}
+
+internal data class FixedStageLookSource(val revision:FixedStageRevision,val appearance:FixedStageAppearance)
+
 internal sealed interface FixedStageEdit {
     fun apply(document:ProjectDocument):ProjectDocument
+
+    data class Appearance(val value:FixedStageAppearance):FixedStageEdit {
+        override fun apply(document:ProjectDocument):ProjectDocument {
+            checkNotNull(document.stageCompanion)
+            return document.edit(scene=document.scene.copy(lighting=value.lighting,
+                background=value.background,customBackgroundRgb=value.customRgb),
+                stillExport=document.stillExport.copy(aspect=value.aspect))
+        }
+    }
 
     data class CompanionDevice(val device:StudioDevice):FixedStageEdit {
         override fun apply(document:ProjectDocument) =

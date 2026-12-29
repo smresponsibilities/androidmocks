@@ -4,9 +4,12 @@ import android.app.Activity
 import android.app.Application
 import android.app.Instrumentation
 import android.app.UiAutomation
+import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
@@ -15,6 +18,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.view.PixelCopy
 import android.view.accessibility.AccessibilityNodeInfo
 import android.accessibilityservice.AccessibilityServiceInfo
@@ -49,6 +53,7 @@ class FixedStageEditorUiTest {
         val suffix=UUID.randomUUID().toString().take(10)
         val singleId="ui-single-$suffix"
         val stageId="ui-stage-$suffix"
+        val templateId="ui-look-$suffix"
         val root=File(context.filesDir,"studio/projects")
         fun manifest(id:String) = File(root,"$id/project.json")
         fun loadStage()=(store.load(stageId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value
@@ -80,6 +85,15 @@ class FixedStageEditorUiTest {
                     !(intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.contentEquals(mime) ?: false)) return null
                 starts.incrementAndGet()
                 return checkNotNull(choice.getAndSet(null)) { "Unexpected stage picker launch" }.result
+            }
+        }
+        val openedGallery=AtomicReference<Intent?>()
+        val galleryMonitor=object:Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent:Intent):Instrumentation.ActivityResult? {
+                if(intent.action!=Intent.ACTION_VIEW || intent.type!="image/png") return null
+                openedGallery.set(Intent(intent))
+                // The handset's third-party viewer is not under test.
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED,null)
             }
         }
         val active=AtomicReference<FixedStageActivity?>()
@@ -231,9 +245,45 @@ class FixedStageEditorUiTest {
 
         app.registerActivityLifecycleCallbacks(resumed)
         instrument.addMonitor(monitor)
+        instrument.addMonitor(galleryMonitor)
         val launch=Intent(context,MainActivity::class.java).putExtra("studio_test_project",singleId)
         var rotated=false
+        data class GalleryRow(val uri:Uri,val name:String,val pending:Boolean)
+        @Suppress("DEPRECATION") // MediaStore.setIncludePending is the Android 10 fallback.
+        fun galleryRows():Set<GalleryRow> {
+            if(Build.VERSION.SDK_INT<29) return emptySet()
+            val resolver=context.contentResolver
+            val collection=MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val id=MediaStore.Images.Media._ID
+            val name=MediaStore.Images.Media.DISPLAY_NAME
+            val pending=MediaStore.Images.Media.IS_PENDING
+            val columns=arrayOf(id,name,pending)
+            val selection="$name LIKE ?"
+            val args=arrayOf("AndroidMocks-Stage-%")
+            val cursor=if(Build.VERSION.SDK_INT>=30) {
+                val params=Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING,MediaStore.MATCH_INCLUDE)
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION,selection)
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,args)
+                }
+                resolver.query(collection,columns,params,null)
+            } else resolver.query(MediaStore.setIncludePending(collection),columns,selection,args,null)
+            return checkNotNull(cursor).use { rows ->
+                buildSet {
+                    while(rows.moveToNext()) add(GalleryRow(ContentUris.withAppendedId(collection,rows.getLong(0)),
+                        rows.getString(1),rows.getInt(2)!=0))
+                }
+            }
+        }
+        fun galleryBytes(row:GalleryRow):ByteArray =
+            checkNotNull(context.contentResolver.openInputStream(row.uri)).use { it.readBytes() }
+        val beforeGallery=galleryRows()
         try {
+            val begin=store.createFixedStage(templateId).get(15,TimeUnit.SECONDS)
+            val template=store.editFixedStage(FixedStageRevision.of(begin),
+                FixedStageEdit.Appearance(FixedStageAppearance(com.androidmocks.model.StudioLighting.EDGE,
+                    com.androidmocks.model.StudioBackground.GRADIENT_AMBER,null,
+                    com.androidmocks.model.StillAspect.LANDSCAPE))).get(15,TimeUnit.SECONDS)
             val magenta=photo(Color.MAGENTA)
             val cyan=photo(Color.CYAN)
             val green=photo(Color.GREEN)
@@ -323,17 +373,90 @@ class FixedStageEditorUiTest {
 
                 assertEquals("The real controls must launch exactly four picker requests",4,starts.get())
                 assertArrayEquals(saved,manifest(stageId).readBytes())
+                actions.scrollToTop()
+                click(R.string.stage_look_reuse)
+                actions.waitForVisible(templateId)
+                val revisedTemplate=store.editFixedStage(FixedStageRevision.of(template),
+                    FixedStageEdit.Light(com.androidmocks.model.StudioLighting.NEUTRAL)).get(15,TimeUnit.SECONDS)
+                val templateBytes=manifest(templateId).readBytes()
+                actions.click(templateId)
+                actions.waitForVisible(context.getString(R.string.stage_look_unavailable))
+                assertArrayEquals("A stale template must not change the destination",saved,manifest(stageId).readBytes())
+                actions.scrollToTop()
+                click(R.string.stage_look_reuse)
+                actions.click(templateId)
+                actions.waitFor("saved appearance copied to the selected project only") {
+                    FixedStageAppearance.of(loadStage())==FixedStageAppearance.of(revisedTemplate)
+                }
+                val copied=loadStage()
+                assertEquals(withLook.screenMedia,copied.screenMedia)
+                assertEquals(withLook.stageCompanion,copied.stageCompanion)
+                assertEquals(withLook.scene.camera,copied.scene.camera)
+                assertArrayEquals(templateBytes,manifest(templateId).readBytes())
+                preview(Color.GREEN,16.0/9.0)
+                val copiedBytes=manifest(stageId).readBytes()
+                if(Build.VERSION.SDK_INT>=29) {
+                    click(R.string.stage_gallery_save)
+                    actions.waitFor("three published Gallery files") {
+                        (galleryRows()-beforeGallery).count { !it.pending }==3
+                    }
+                    actions.waitForVisible(context.getString(R.string.stage_gallery_saved,3))
+                    val rows=galleryRows()-beforeGallery
+                    assertEquals("Only the three visible PNGs may remain",3,rows.size)
+                    val firstContents=rows.associateWith(::galleryBytes)
+                    for(choice in FixedStageStillFrame.entries) {
+                        val row=rows.single { it.name.endsWith("-${choice.name.lowercase(java.util.Locale.ROOT)}.png") }
+                        assertFalse("Published image is still pending",row.pending)
+                        val png=firstContents.getValue(row)
+                        val bitmap=checkNotNull(BitmapFactory.decodeByteArray(png,0,png.size))
+                        try {
+                            assertEquals(choice.size.width,bitmap.width)
+                            assertEquals(choice.size.height,bitmap.height)
+                            val sample=Bitmap.createScaledBitmap(bitmap,256,160,true)
+                            try { markers(sample,Color.GREEN).assertCorrect("Gallery ${choice.name}") }
+                            finally { if(sample!==bitmap) sample.recycle() }
+                        } finally { bitmap.recycle() }
+                    }
+                    actions.click(context.getString(R.string.stage_gallery_open,context.getString(R.string.stage_png_square)))
+                    actions.waitFor("the real Open handoff to the exact verified Gallery URI") { openedGallery.get()!=null }
+                    val opened=checkNotNull(openedGallery.get())
+                    assertEquals(rows.single { it.name.endsWith("-square.png") }.uri,opened.data)
+                    assertTrue(opened.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION!=0)
+                    actions.scrollToTop()
+                    click(R.string.stage_png_story)
+                    click(R.string.stage_png_landscape)
+                    click(R.string.stage_gallery_save)
+                    actions.waitFor("one additional published Gallery file") {
+                        (galleryRows()-beforeGallery-rows).any { !it.pending }
+                    }
+                    actions.waitForVisible(context.getString(R.string.stage_gallery_saved,1))
+                    val again=galleryRows()-beforeGallery-rows
+                    assertEquals("Second publication needs an independent row",1,again.size)
+                    val new=again.single()
+                    assertTrue(new.name.endsWith("-square.png"))
+                    assertFalse(new.pending)
+                    assertFalse(rows.any { it.uri==new.uri || it.name==new.name })
+                    for((row,bytes) in firstContents) assertArrayEquals(bytes,galleryBytes(row))
+                } else {
+                    actions.waitForVisible(context.getString(R.string.stage_gallery_unavailable))
+                    assertNull("Unsupported platform exposes no save action",
+                        actions.label(context.getString(R.string.stage_gallery_save)))
+                }
+                assertArrayEquals(copiedBytes,manifest(stageId).readBytes())
+                assertArrayEquals(templateBytes,manifest(templateId).readBytes())
                 assertArrayEquals(singleBefore,manifest(singleId).readBytes())
             }
         } finally {
             if(rotated) automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
             active.get()?.let { activity -> instrument.runOnMainSync { activity.finish() } }
             instrument.removeMonitor(monitor)
+            instrument.removeMonitor(galleryMonitor)
             app.unregisterActivityLifecycleCallbacks(resumed)
             service.flags=previousFlags
             automation.serviceInfo=service
             files.forEach(cache::discard)
-            for(id in listOf(stageId,singleId)) if(manifest(id).exists())
+            for(row in galleryRows()-beforeGallery) context.contentResolver.delete(row.uri,null,null)
+            for(id in listOf(stageId,singleId,templateId)) if(manifest(id).exists())
                 store.delete(id).get(15,TimeUnit.SECONDS)
         }
     }
@@ -371,6 +494,22 @@ class FixedStageEditorUiTest {
                 edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,text)
                 })
+            }
+        }
+
+        fun waitForVisible(text:String) {
+            var scrolled=0
+            var nextScroll=SystemClock.elapsedRealtime()+300L
+            waitFor("visible receipt '$text'") {
+                if(label(text)!=null) return@waitFor true
+                val active=root()
+                val now=SystemClock.elapsedRealtime()
+                if(active!=null && scrolled<6 && now>=nextScroll &&
+                    scroll(active,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                    scrolled++
+                    nextScroll=now+420L
+                }
+                false
             }
         }
 

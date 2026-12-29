@@ -117,10 +117,14 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         fast = (workflows / "studio-fast.yml").read_text()
         native = (workflows / "android.yml").read_text()
         branch = "refs/heads/feat/posekit-two-device"
-        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device]", fast)
+        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks]", fast)
         self.assertIn(branch, fast.split("candidate-native:", 1)[1])
         mode = next(line for line in native.splitlines() if "MOCKS_EMULATOR_SUITE:" in line)
-        self.assertIn(branch + "' && 'two-device-proof'", mode)
+        self.assertIn(branch, mode)
+        stack = "refs/heads/feat/posekit-stage-looks"
+        self.assertIn(stack, fast.split("candidate-native:", 1)[1])
+        self.assertIn(stack + "') && 'two-device-proof'", mode)
+        self.assertIn(stack + ") branch=", native)
         self.assertIn("studio-min-sdk", mode)
         shell = Path("scripts/studio_push_acceptance.sh").read_text()
         self.assertIn('if [[ "$mode" == two-device-proof ]]; then\n  run_suite two-device-stage', shell)

@@ -408,6 +408,28 @@ internal class ProjectStore(
             commitFixedStage(expected,edit)
         })
 
+    /** Bind the displayed source and the destination under the same serialized I/O lane. */
+    fun listFixedStageLooks(exclude:String):Future<List<FixedStageLookSource>> = io.submit(Callable {
+        storage.listIds().asSequence().filter { it!=exclude }.mapNotNull { id ->
+            val found=storage.load(id) as? ProjectStorage.Loaded.Found
+            val source=found?.value
+            if(found==null || found.recovered || source?.stageCompanion==null) null
+            else FixedStageLookSource(FixedStageRevision.of(source),FixedStageAppearance.of(source))
+        }.toList()
+    })
+
+    fun applyFixedStageLook(destination:FixedStageRevision,source:FixedStageLookSource):Future<ProjectDocument> =
+        io.submit(Callable {
+            require(destination.id!=source.revision.id)
+            val template=requireExisting(source.revision.id)
+            if(template.recovered || template.value.stageCompanion==null ||
+                saves.pendingValue(source.revision.id)!=null ||
+                FixedStageRevision.of(template.value)!=source.revision ||
+                FixedStageAppearance.of(template.value)!=source.appearance)
+                throw IOException("Stage look changed; reopen the template list")
+            commitFixedStage(destination,FixedStageEdit.Appearance(source.appearance))
+        })
+
     /** Hold the verified app-owned blob until the exact targeted slot is durably saved. */
     fun attachFixedStagePhoto(expected:FixedStageRevision,slot:FixedStageSlot,photo:ImportedPhoto):Future<ProjectDocument> =
         io.submit(Callable { photo.use { commitFixedStage(expected,FixedStageEdit.Screen(slot,it.media)) } })
@@ -423,11 +445,13 @@ internal class ProjectStore(
     }
 
     /** Read the actual v8 manifest on the project I/O lane. No writer, selection, or partial scene. */
-    fun loadFixedStageSnapshot(id:String):Future<FixedStageSnapshot> = io.submit(Callable {
+    fun loadFixedStageSnapshot(id:String,expected:FixedStageRevision?=null):Future<FixedStageSnapshot> = io.submit(Callable {
         val saved=requireExisting(id)
         if(saved.recovered) throw IOException("Two-device preview requires the current manifest")
         val document=saved.value
         val companion=document.stageCompanion ?: throw IOException("Expected a two-device project")
+        if(expected!=null && (expected.id!=id || saves.pendingValue(id)!=null ||
+            FixedStageRevision.of(document)!=expected)) throw IOException("Stage changed; review before saving")
         fun prepare(media:ProjectMedia?,device:StudioDevice,fit:ScreenFit):ScreenPixels? = media?.let {
             val image=decodeVerified(it)
             try {

@@ -57,6 +57,24 @@ class FixedStageEditTest {
         assertSame(framed,FixedStageEdit.Framing(StillAspect.STORY).apply(framed))
     }
 
+    @Test fun aReusableAppearanceCommitsOnceWithoutCopyingSourceContent() {
+        val destination=stage()
+        val source=destination.copy(projectId="template",screenMedia=photo('c')).edit(
+            scene=destination.scene.copy(background=StudioBackground.CHARCOAL,customBackgroundRgb=0x334455,
+                lighting=StudioLighting.REAR),stillExport=destination.stillExport.copy(aspect=StillAspect.CLASSIC))
+        val result=FixedStageEdit.Appearance(FixedStageAppearance.of(source)).apply(destination)
+        assertEquals(destination.projectId,result.projectId)
+        assertEquals(destination.revision+1,result.revision)
+        assertEquals(destination.scene.camera,result.scene.camera)
+        assertEquals(destination.scene.motion,result.scene.motion)
+        assertEquals(destination.stageCompanion,result.stageCompanion)
+        assertEquals(destination.mediaHashes,result.mediaHashes)
+        assertEquals(StudioLighting.REAR,result.scene.lighting)
+        assertEquals(0x334455,result.scene.customBackgroundRgb)
+        assertEquals(StillAspect.CLASSIC,result.stillExport.aspect)
+        assertSame(result,FixedStageEdit.Appearance(FixedStageAppearance.of(source)).apply(result))
+    }
+
     @Test fun v7IsNotAnEditableStage() {
         val single=ProjectDocument.empty("single")
         assertThrows(IllegalStateException::class.java) {

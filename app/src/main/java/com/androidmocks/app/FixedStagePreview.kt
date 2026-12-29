@@ -1,0 +1,88 @@
+package com.androidmocks.app
+
+import android.content.Context
+import com.androidmocks.model.CameraRig
+import com.androidmocks.model.StillSize
+import com.androidmocks.model.StudioDevice
+import com.google.android.filament.Filament
+import com.google.android.filament.gltfio.Gltfio
+import java.nio.ByteBuffer
+import kotlin.math.tan
+
+/** Derived presentation geometry only. v8 remains the sole saved stage format. */
+internal data class FixedStagePlacement(val offset:Float,val extent:Double) {
+    fun frontRig(aspect:Double):CameraRig {
+        require(aspect.isFinite() && aspect in 0.5..3.0)
+        val halfFov=tan(Math.toRadians(StudioDevice.HOME_FOV/2))
+        // Bound a sphere around both original device models, leaving a margin
+        // in the smaller view dimension. Keep this slice fixed and front-facing.
+        val distance=extent+extent/(halfFov*minOf(aspect,1.0))*1.10
+        return CameraRig(distanceMeters=distance,verticalFovDegrees=StudioDevice.HOME_FOV)
+    }
+
+    companion object {
+        fun of(primary:StudioDevice,companion:StudioDevice):FixedStagePlacement {
+            val offset=((primary.boundingRadius+companion.boundingRadius+0.018)/2).toFloat()
+            return FixedStagePlacement(offset,offset+maxOf(primary.boundingRadius,companion.boundingRadius))
+        }
+    }
+}
+
+internal class FixedStageSnapshot(val document:ProjectDocument,val primary:ScreenPixels?,val companion:ScreenPixels?) {
+    val model=checkNotNull(document.stageCompanion)
+    val placement=FixedStagePlacement.of(document.scene.device,model.device)
+
+    init {
+        require((document.screenMedia!=null)==(primary!=null))
+        require((model.screenMedia!=null)==(companion!=null))
+    }
+}
+
+/** Render an immutable stage snapshot; no project write or export permission is involved. */
+internal object FixedStagePreview {
+    /** Returns a prepared but unbound native scene to an owner on the current thread. */
+    fun open(context:Context,snapshot:FixedStageSnapshot):RenderSession {
+        Filament.init()
+        Gltfio.init()
+        fun asset(name:String)=context.assets.open(name).use { it.readBytes() }
+        val scene=snapshot.document.scene
+        val primaryBytes=ByteBuffer.wrap(asset(scene.device.assetName))
+        val companionBytes=ByteBuffer.wrap(asset(snapshot.model.device.assetName))
+        val probe=asset("studio-reflections.amibl")
+        val session=RenderSession.open(primaryBytes,probe)
+        try {
+            session.studioDevice=scene.device
+            session.background(scene.background,scene.customBackgroundRgb)
+            session.lighting(scene.lighting)
+            session.finish(scene.finish)
+            session.attachFixedStage(snapshot,companionBytes)
+            return session
+        } catch(fatal:NativeCleanupFailure) {
+            throw fatal // Never guess ownership after a failed native mutation.
+        } catch(failure:RuntimeException) {
+            closeAfterFailure(session,failure)
+        }
+    }
+
+    fun render(context:Context,snapshot:FixedStageSnapshot,size:StillSize,done:(ByteBuffer)->Unit) {
+        require(size.width in 128..1024 && size.height in 128..1024)
+        val session=open(context,snapshot)
+        try {
+            val rig=snapshot.placement.frontRig(size.width.toDouble()/size.height)
+            session.captureStill(rig,size.width,size.height,size,false,rig,done)
+        } catch(fatal:NativeCleanupFailure) {
+            throw fatal
+        } catch(failure:RuntimeException) {
+            closeAfterFailure(session,failure)
+        }
+        session.close()
+    }
+
+    private fun closeAfterFailure(session:RenderSession,failure:RuntimeException):Nothing {
+        try { session.close() } catch(cleanup:NativeCleanupFailure) {
+            cleanup.addSuppressed(failure)
+            throw cleanup
+        }
+        throw failure
+    }
+}

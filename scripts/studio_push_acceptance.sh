@@ -6,10 +6,10 @@ root_evidence="$2"
 out="$root_evidence/studio-push"
 test_apk="$3"
 mode="${4:-studio-push}"
-[[ "$mode" == studio-push || "$mode" == studio-min-sdk ]]
+[[ "$mode" == studio-push || "$mode" == studio-min-sdk || "$mode" == two-device-proof ]]
 mkdir -p "$out"
 adb_cmd() { timeout -k 5s 45s adb -s "$serial" "$@"; }
-if [[ "$mode" == studio-min-sdk ]]; then
+if [[ "$mode" == studio-min-sdk ]] || [[ "$mode" == two-device-proof && "$(adb_cmd shell getprop ro.build.version.sdk | tr -d '\r')" == 26 ]]; then
   bash scripts/install_api26_apk.sh "$serial" "$test_apk" instrumentation "$out/install-test.txt"
 else
   adb_cmd install -t "$test_apk" 2>&1 | tee "$out/install-test.txt"
@@ -29,6 +29,13 @@ run_suite() {
   python3 -m scripts.studio_push_instrumentation "$suite" "$out/$suite.log" | tee "$out/$suite.json" || return 1
   [[ "$rc" == 0 ]]
 }
+
+if [[ "$mode" == two-device-proof ]]; then
+  run_suite two-device-stage
+  adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
+  python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
+  exit 0
+fi
 
 run_persistence_with_gallery_retry_proof() {
   local name rc=0 package=com.androidmocks.app cache=cache/gallery-retry-proof

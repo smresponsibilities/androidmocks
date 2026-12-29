@@ -15,7 +15,7 @@ is copied byte for byte. Older builds refuse unsupported newer manifests instead
 dropping settings. Unknown recipe keys, opacity/format conflicts and any other
 resolution are rejected without a partial write.
 
-## Two-device persistence candidate (B14, private; not shown in Studio)
+## Two-device persistence candidate (B14, private stage editor)
 
 The original device and screen keep their existing top-level fields. An
 explicit companion adds one device, finish, screen fit and optional private
@@ -40,11 +40,12 @@ validated references in recovery drafts. Rollback must first preserve the v8
 candidate; restoring the older JSON is not a downgrade of its companion data.
 
 The current one-device renderer/editor refuses to open such a scene rather than
-rendering or exporting only the first device. No UI path creates one. Before
-unlocking it, verify independent screen-slot ownership from import through
-preview, replacement, undo, recreation, process death and PNG export. Verify
-both screens with distinguishable test art in preview and the decoded Gallery
-file. Test cancellation/retry and that the source and prior file remain intact.
+rendering or exporting only the first device. The separate stage editor can
+create a new named v8 document without migrating any single-device project.
+It accepts per-slot images and shows a fixed-front still preview. Before
+extending it into the main editor or export, verify independent screen-slot
+ownership across undo, recreation, process death and decoded PNG export.
+Test cancellation/retry and that the source and prior file remain intact.
 
 ## Portable project proposal
 

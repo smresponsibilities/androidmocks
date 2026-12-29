@@ -1,0 +1,270 @@
+package com.androidmocks.app
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Choreographer
+import android.view.PixelCopy
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.androidmocks.model.StillSize
+import com.androidmocks.model.StudioDevice
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+class FixedStageNativeTest {
+    @Test fun v8ReloadRendersIndependentScreensAndReplacingSlotTwoPreservesSlotOne() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val root=File(context.cacheDir,"fixed-stage-"+UUID.randomUUID()).also { assertTrue(it.mkdir()) }
+        val io=ScheduledThreadPoolExecutor(1)
+        val storage=ProjectStorage(root,ProjectJson)
+        val store=ProjectStore({ ProjectStorage(root,ProjectJson) },{ null },io,root)
+        fun import(color:Int,owner:ProjectStore=store):ProjectStore.ImportedPhoto {
+            val image=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888)
+            val packed=try {
+                image.eraseColor(color)
+                ByteArrayOutputStream().also { assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it)) }.toByteArray()
+            } finally { image.recycle() }
+            return owner.importPhotoStream { ByteArrayInputStream(packed) }.get(15,TimeUnit.SECONDS)
+        }
+        val frame=StillSize(640,400)
+        fun render(snapshot:FixedStageSnapshot):ByteBuffer {
+            val out=AtomicReference<ByteBuffer>()
+            val done=CountDownLatch(1)
+            instrumentation.runOnMainSync {
+                FixedStagePreview.render(context,snapshot,frame) { out.set(it); done.countDown() }
+            }
+            assertTrue("read back the real Filament frame",done.await(15,TimeUnit.SECONDS))
+            return checkNotNull(out.get())
+        }
+        fun markers(pixels:ByteBuffer):IntArray {
+            val counts=IntArray(6)
+            for(x in 0 until frame.width) for(y in 0 until frame.height) {
+                val p=(y*frame.width+x)*4
+                val r=pixels.get(p).toInt() and 255
+                val g=pixels.get(p+1).toInt() and 255
+                val b=pixels.get(p+2).toInt() and 255
+                val side=if(x<frame.width/2) 0 else 3
+                if(r>=105 && b>=105 && g+30<minOf(r,b)) counts[side]++
+                if(g>=105 && b>=105 && r+30<minOf(g,b)) counts[side+1]++
+                if(g>=105 && maxOf(r,b)+30<g) counts[side+2]++
+            }
+            return counts
+        }
+        try {
+            val original=ProjectDocument.empty("primary-only")
+            storage.createNew(original)
+            val single=File(root,"projects/primary-only/project.json")
+            val v7=single.readBytes()
+            assertTrue(runCatching { store.loadFixedStageSnapshot(original.projectId).get(5,TimeUnit.SECONDS) }.isFailure)
+            assertTrue(runCatching { store.createFixedStage(original.projectId).get(5,TimeUnit.SECONDS) }.isFailure)
+            assertArrayEquals(v7,single.readBytes())
+            val blank=store.createFixedStage("paired").get(5,TimeUnit.SECONDS)
+            assertEquals(listOf("paired"),store.listFixedStageIds().get(5,TimeUnit.SECONDS))
+            assertEquals(listOf("primary-only"),store.listSingleDeviceIds().get(5,TimeUnit.SECONDS))
+            val left=import(Color.MAGENTA)
+            val leftMedia=left.media
+            val first=store.attachFixedStagePhoto(FixedStageRevision.of(blank),FixedStageSlot.PRIMARY,left)
+                .get(5,TimeUnit.SECONDS)
+            assertEquals(leftMedia,first.screenMedia)
+            assertNull(first.stageCompanion?.screenMedia)
+            val right=import(Color.CYAN)
+            val rightMedia=right.media
+            assertNotEquals(leftMedia.sha256,rightMedia.sha256)
+            val pair=store.attachFixedStagePhoto(FixedStageRevision.of(first),FixedStageSlot.COMPANION,right)
+                .get(5,TimeUnit.SECONDS)
+            val model=store.editFixedStage(FixedStageRevision.of(pair),FixedStageEdit.CompanionDevice(StudioDevice.SLAB))
+                .get(5,TimeUnit.SECONDS)
+            assertEquals(StudioDevice.SLAB,model.stageCompanion?.device)
+            val staged=store.editFixedStage(FixedStageRevision.of(model),FixedStageEdit.Fit(FixedStageSlot.COMPANION,ScreenFit.COVER))
+                .get(5,TimeUnit.SECONDS)
+            assertEquals(first.screenMedia,staged.screenMedia)
+            assertEquals(first.scene,staged.scene)
+            assertEquals(rightMedia,staged.stageCompanion?.screenMedia)
+            assertEquals(ScreenFit.COVER,staged.stageCompanion?.screenFit)
+            val document=File(root,"projects/paired/project.json")
+            val v8=document.readBytes()
+            assertEquals(8,JSONObject(v8.decodeToString()).getInt("schemaVersion"))
+            // Use Android's real JSON codec, not the JVM android.jar stubs.
+            val encoded=FixedStageRevision.of(staged)
+            assertEquals(encoded,FixedStageRevision.of(ProjectJson.decode(v8)))
+            val rival=staged.copy(stageCompanion=staged.stageCompanion?.copy(device=StudioDevice.TABLET))
+            assertEquals(staged.revision,rival.revision)
+            assertNotEquals(encoded,FixedStageRevision.of(rival))
+            val stale=import(Color.RED)
+            assertTrue(runCatching { store.attachFixedStagePhoto(FixedStageRevision.of(pair),FixedStageSlot.PRIMARY,stale)
+                .get(5,TimeUnit.SECONDS) }.isFailure)
+            assertArrayEquals(v8,document.readBytes())
+            val loaded=store.loadFixedStageSnapshot("paired").get(5,TimeUnit.SECONDS)
+            assertEquals(staged,loaded.document)
+            val probe=markers(render(loaded))
+            assertTrue("offscreen magenta left and cyan right: ${probe.toList()}",
+                probe[0]>200 && probe[4]>200 && probe[1]<20 && probe[3]<20)
+            val before=previewMarkers(loaded)
+            assertTrue("PixelCopy magenta left and cyan right: ${before.toList()}",
+                before[0]>200 && before[4]>200 && before[1]<20 && before[3]<20)
+            assertArrayEquals(v8,document.readBytes())
+
+            val reopened=ProjectStorage(root,ProjectJson)
+            val again=ProjectStore({ reopened },{ null },io,root)
+            val green=import(Color.GREEN,again)
+            val greenMedia=green.media
+            val next=again.attachFixedStagePhoto(FixedStageRevision.of(staged),FixedStageSlot.COMPANION,green)
+                .get(5,TimeUnit.SECONDS)
+            val changed=again.loadFixedStageSnapshot("paired").get(5,TimeUnit.SECONDS)
+            assertEquals(next,changed.document)
+            val after=previewMarkers(changed)
+            assertTrue("PixelCopy magenta left and green right: ${after.toList()}",
+                after[0]>200 && after[5]>200 && after[2]<20 && after[3]<20 && after[4]<20)
+            assertTrue("first slot marker count unchanged within antialiasing noise: ${before[0]} vs ${after[0]}",
+                kotlin.math.abs(before[0]-after[0])<25)
+            assertNotNull(reopened.resolve(leftMedia.sha256))
+            assertArrayEquals(v7,single.readBytes())
+            val good=document.readBytes()
+            val blob=checkNotNull(reopened.resolve(greenMedia.sha256))
+            assertTrue(blob.delete())
+            assertTrue(runCatching { again.loadFixedStageSnapshot("paired").get(5,TimeUnit.SECONDS) }.isFailure)
+            assertArrayEquals(good,document.readBytes())
+            assertNotNull(reopened.resolve(leftMedia.sha256))
+            assertArrayEquals(v7,single.readBytes())
+        } finally {
+            io.shutdownNow()
+            root.deleteRecursively()
+        }
+    }
+
+    /** No Canvas producer or fallback bitmap. The same immutable storage
+     * snapshot is rendered onto a real SurfaceView and sampled by PixelCopy. */
+    private fun previewMarkers(snapshot:FixedStageSnapshot):IntArray {
+        val instrument=InstrumentationRegistry.getInstrumentation()
+        val context=instrument.targetContext
+        val intent=Intent(context,DiagnosticSurfaceActivity::class.java)
+            .putExtra("native-stage-no-canvas",true)
+        val done=CountDownLatch(1)
+        val result=AtomicReference<IntArray>()
+        val failure=AtomicReference<Throwable>()
+        val handler=Handler(Looper.getMainLooper())
+        var current:RenderSession?=null
+        var callback:Choreographer.FrameCallback?=null
+        var fatal=false
+        ActivityScenario.launch<DiagnosticSurfaceActivity>(intent).use { scenario ->
+            try {
+                scenario.onActivity { activity ->
+                    val view=activity.diagnosticSurface
+                    val decor=activity.window.decorView
+                    val clock=Choreographer.getInstance()
+                    val deadline=SystemClock.elapsedRealtime()+15_000L
+                    var last="no surface callback"
+                    var submissions=0
+                    fun finishError(cause:Throwable) {
+                        fatal=cause is NativeCleanupFailure
+                        failure.set(cause)
+                        done.countDown()
+                    }
+                    fun next() { callback?.let(clock::postFrameCallback) }
+                    fun copy() {
+                        val bitmap=Bitmap.createBitmap(320,256,Bitmap.Config.ARGB_8888)
+                        try {
+                            PixelCopy.request(view,bitmap,{ status ->
+                                try {
+                                    last="PixelCopy=$status frames=$submissions"
+                                    if(status==PixelCopy.ERROR_SOURCE_NO_DATA &&
+                                        SystemClock.elapsedRealtime()<deadline) {
+                                        next() // Source has not published a buffer, not a pixel mismatch.
+                                    } else if(status==PixelCopy.SUCCESS) {
+                                        result.set(markerCounts(bitmap))
+                                        done.countDown()
+                                    } else finishError(AssertionError("Stage PixelCopy=$status"))
+                                } finally { bitmap.recycle() }
+                            },handler)
+                        } catch(cause:RuntimeException) {
+                            bitmap.recycle()
+                            finishError(cause)
+                        }
+                    }
+                    callback=Choreographer.FrameCallback { frameTime ->
+                        if(SystemClock.elapsedRealtime()>=deadline) {
+                            finishError(AssertionError("No published stage preview frame within 15s: $last"))
+                            return@FrameCallback
+                        }
+                        val width=view.width
+                        val height=view.height
+                        val surface=view.holder.surface
+                        val owned=view.isAttachedToWindow && view.rootView===decor &&
+                            view.windowToken!=null && view.windowToken==decor.windowToken
+                        val shown=view.isShown && view.windowVisibility==android.view.View.VISIBLE
+                        // A buffer readback is not an input-focus proof. Require
+                        // this Activity's visible, live SurfaceView, never a
+                        // foreground-root guess or a cached bitmap.
+                        last="owned=$owned shown=$shown surface=${surface.isValid} size=${width}x$height frames=$submissions"
+                        if(activity.isDestroyed || activity.isFinishing || !owned || !shown ||
+                            !surface.isValid || width<=0 || height<=0) {
+                            next()
+                            return@FrameCallback
+                        }
+                        try {
+                            val session=current ?: FixedStagePreview.open(context,snapshot).also {
+                                current=it
+                                it.attach(surface)
+                            }
+                            val rig=snapshot.placement.frontRig(width.toDouble()/height)
+                            session.resize(width,height)
+                            session.studioCamera(rig,width,height)
+                            if(session.render(frameTime)) {
+                                submissions++
+                                copy()
+                            } else {
+                                last="Filament rejected this beginFrame; frames=$submissions"
+                                next()
+                            }
+                        } catch(cause:RuntimeException) { finishError(cause) }
+                    }
+                    next()
+                }
+                assertTrue("published on-screen Filament stage",done.await(17,TimeUnit.SECONDS))
+                failure.get()?.let { throw AssertionError("Native preview did not render",it) }
+                return checkNotNull(result.get())
+            } finally {
+                scenario.onActivity {
+                    callback?.let(Choreographer.getInstance()::removeFrameCallback)
+                    callback=null
+                    if(!fatal) current?.close()
+                    current=null
+                }
+            }
+        }
+    }
+
+    private fun markerCounts(bitmap:Bitmap):IntArray {
+        val width=bitmap.width
+        val height=bitmap.height
+        val pixels=IntArray(width*height)
+        bitmap.getPixels(pixels,0,width,0,0,width,height)
+        val counts=IntArray(6)
+        for(y in 0 until height) for(x in 0 until width) {
+            val p=pixels[y*width+x]
+            val r=Color.red(p)
+            val g=Color.green(p)
+            val b=Color.blue(p)
+            val side=if(x<width/2) 0 else 3
+            if(r>=105 && b>=105 && g+30<minOf(r,b)) counts[side]++
+            if(g>=105 && b>=105 && r+30<minOf(g,b)) counts[side+1]++
+            if(g>=105 && maxOf(r,b)+30<g) counts[side+2]++
+        }
+        return counts
+    }
+}

@@ -15,6 +15,7 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/still_share_paths" />
         </provider>
         <activity android:name=".FixtureActivity" android:exported="false" />
+        <activity android:name=".FixedStageActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
             <intent-filter>

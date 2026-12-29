@@ -107,6 +107,24 @@ class StudioPushInstrumentationTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_instrumentation(record({"StudioIntegrationTest": old}), all_cases)
 
+    def test_two_device_proof_is_branch_scoped_and_cannot_pass_one_case(self):
+        expected = SUITES["two-device-stage"]
+        self.assertEqual(2, len(verify_instrumentation(record(expected), expected)))
+        for key in expected:
+            with self.assertRaises(ValueError):
+                verify_instrumentation(record({key: expected[key]}), expected)
+        workflows = Path(".github/workflows")
+        fast = (workflows / "studio-fast.yml").read_text()
+        native = (workflows / "android.yml").read_text()
+        branch = "refs/heads/feat/posekit-two-device"
+        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device]", fast)
+        self.assertIn(branch, fast.split("candidate-native:", 1)[1])
+        mode = next(line for line in native.splitlines() if "MOCKS_EMULATOR_SUITE:" in line)
+        self.assertIn(branch + "' && 'two-device-proof'", mode)
+        self.assertIn("studio-min-sdk", mode)
+        shell = Path("scripts/studio_push_acceptance.sh").read_text()
+        self.assertIn('if [[ "$mode" == two-device-proof ]]; then\n  run_suite two-device-stage', shell)
+
     def test_min_sdk_retains_supported_contracts_without_claiming_gated_apis(self):
         expected = SUITES["persistence-min-sdk"]
         self.assertEqual(21, sum(map(len, expected.values())))

@@ -1,0 +1,283 @@
+package com.androidmocks.app
+
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
+import androidx.core.graphics.createBitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.androidmocks.model.ScreenFit
+import com.androidmocks.model.StillSize
+import com.androidmocks.model.StillPixels
+import com.androidmocks.model.StudioDevice
+import java.util.concurrent.Future
+
+/** Small, isolated v8 still-preview workflow. It never opens or exports through the v7 editor. */
+class FixedStageActivity:ComponentActivity() {
+    private data class Pick(val revision:FixedStageRevision,val slot:FixedStageSlot)
+    private val store by lazy { ProjectStore.get(this) }
+    private var listing by mutableStateOf(emptyList<String>())
+    private var listingLoaded by mutableStateOf(false)
+    private var document by mutableStateOf<ProjectDocument?>(null)
+    private var preview by mutableStateOf<Bitmap?>(null)
+    private var busy by mutableStateOf(false)
+    private var pending by mutableStateOf<Pick?>(null)
+    private var issue by mutableIntStateOf(0)
+    private var openedId by mutableStateOf<String?>(null)
+    private var epoch=0L
+    private var reading:ProviderPhotoRead<ProjectStore.ImportedPhoto>? by mutableStateOf(null)
+    private var previewAborted by mutableStateOf(false)
+    private val pickImage=registerForActivityResult(ActivityResultContracts.OpenDocument(),::onPicked)
+
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        val restored=savedInstanceState?.getString("stageId")
+        val requestedId=savedInstanceState?.getString("pickId")
+        val requestedDigest=savedInstanceState?.getString("pickDigest")
+        val requestedSlot=savedInstanceState?.getString("pickSlot")?.let { raw ->
+            FixedStageSlot.entries.firstOrNull { it.name==raw }
+        }
+        if(restored!=null && requestedId==restored && requestedDigest!=null && requestedSlot!=null)
+            pending=Pick(FixedStageRevision(restored,requestedDigest),requestedSlot)
+        if(restored==null) showLibrary() else open(restored)
+        setContent { StudioTheme { Screen() } }
+    }
+
+    override fun onSaveInstanceState(outState:Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("stageId",openedId)
+        pending?.let {
+            outState.putString("pickId",it.revision.id)
+            outState.putString("pickDigest",it.revision.digest)
+            outState.putString("pickSlot",it.slot.name)
+        }
+    }
+
+    override fun onDestroy() {
+        reading?.cancel(false)
+        super.onDestroy()
+    }
+
+    private fun available() = !isFinishing && !isDestroyed
+    private fun active() = !busy && pending==null
+    private fun <T:Any> await(task:Future<T>,@StringRes error:Int=R.string.stage_not_saved,done:(T)->Unit) {
+        val expected=epoch
+        Thread({
+            val value=try { task.get() } catch (_:Exception) { null }
+            runOnUiThread {
+                if(available() && epoch==expected) {
+                    if(value==null) { busy=false; issue=error }
+                    else done(value)
+                }
+            }
+        },"FixedStageResult").start()
+    }
+
+    private fun showLibrary() {
+        epoch++
+        openedId=null
+        document=null
+        preview=null
+        issue=0
+        listingLoaded=false
+        busy=true
+        await(store.listFixedStageIds()) { value -> listing=value; listingLoaded=true; busy=false }
+    }
+
+    private fun open(id:String) {
+        val expected=++epoch
+        if(openedId!=id) { document=null; preview=null }
+        openedId=id
+        issue=0
+        busy=true
+        await(store.loadFixedStageSnapshot(id)) { snapshot ->
+            if(openedId!=id) return@await
+            document=snapshot.document
+            preview=null
+            if(previewAborted) {
+                busy=false
+                issue=R.string.stage_preview_error
+                return@await
+            }
+            val frame=StillSize(640,400)
+            val handler=Handler(Looper.getMainLooper())
+            val timedOut=Runnable {
+                if(available() && epoch==expected && busy) {
+                    epoch++
+                    busy=false
+                    issue=R.string.stage_preview_error
+                }
+            }
+            handler.postDelayed(timedOut,15_000L)
+            try {
+                FixedStagePreview.render(this,snapshot,frame) { rgba ->
+                    handler.removeCallbacks(timedOut)
+                    if(available() && epoch==expected && document==snapshot.document && openedId==id) {
+                        try {
+                            val bitmap=createBitmap(frame.width,frame.height,Bitmap.Config.ARGB_8888)
+                            val row=IntArray(frame.width)
+                            for(y in 0 until frame.height) {
+                                StillPixels.rowToStraightArgb(rgba,frame,y,row)
+                                bitmap.setPixels(row,0,frame.width,0,y,frame.width,1)
+                            }
+                            preview=bitmap
+                        } catch (_:RuntimeException) { issue=R.string.stage_preview_error }
+                        busy=false
+                    }
+                }
+            } catch (fatal:NativeCleanupFailure) {
+                // Do not reuse a failed native owner in this Activity.
+                handler.removeCallbacks(timedOut)
+                previewAborted=true
+                busy=false
+                issue=R.string.stage_preview_error
+            } catch (_:RuntimeException) {
+                handler.removeCallbacks(timedOut)
+                busy=false
+                issue=R.string.stage_preview_error
+            }
+        }
+    }
+
+    private fun update(source:ProjectDocument,edit:FixedStageEdit) {
+        if(!active() || document!=source) return
+        issue=0
+        busy=true
+        await(store.editFixedStage(FixedStageRevision.of(source),edit)) { open(it.projectId) }
+    }
+
+    private fun launchPicker(source:ProjectDocument,slot:FixedStageSlot) {
+        if(!active() || document!=source) return
+        pending=Pick(FixedStageRevision.of(source),slot)
+        try { pickImage.launch(arrayOf("image/png","image/jpeg","image/webp")) }
+        catch (_:RuntimeException) { pending=null; issue=R.string.stage_image_error }
+    }
+
+    private fun onPicked(uri:Uri?) {
+        val destination=pending ?: return
+        pending=null
+        if(uri==null || !available()) return
+        if(uri.scheme!="content" || openedId!=destination.revision.id) {
+            issue=R.string.stage_image_error
+            return
+        }
+        epoch++
+        issue=0
+        busy=true
+        val request=store.importPhoto(uri)
+        reading=request
+        request.whenComplete { photo,_ ->
+            runOnUiThread {
+                if(reading!==request || !available()) {
+                    photo?.let(store::release)
+                    return@runOnUiThread
+                }
+                reading=null
+                if(photo==null) { issue=R.string.stage_image_error; busy=false }
+                else await(store.attachFixedStagePhoto(destination.revision,destination.slot,photo)) { open(it.projectId) }
+            }
+        }
+    }
+
+    private fun cancelRead() {
+        val request=reading ?: return
+        reading=null
+        if(request.cancel(false)) busy=false else reading=request
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable private fun Screen() {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.stage_library),style=MaterialTheme.typography.headlineMedium)
+                if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(reading!=null) TextButton(::cancelRead,Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+                if(issue!=0) Text(stringResource(issue),
+                    modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                val id=openedId
+                val source=document
+                if(id==null) {
+                    var name by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+                    OutlinedTextField(name,{ if(it.length<=64) name=it },Modifier.fillMaxWidth(),
+                        label={Text(stringResource(R.string.project_name))},singleLine=true,enabled=active())
+                    Button(enabled=active() && listingLoaded && name.matches(Regex("[A-Za-z0-9_-]{1,64}")),
+                        onClick={
+                            epoch++
+                            issue=0
+                            busy=true
+                            await(store.createFixedStage(name)) { open(it.projectId) }
+                        },modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.stage_create)) }
+                    if(listingLoaded && listing.isEmpty()) Text(stringResource(R.string.stage_no_projects))
+                    for(row in listing) OutlinedButton({open(row)},Modifier.fillMaxWidth().heightIn(min=48.dp),
+                        enabled=active()) { Text(row) }
+                    if(!listingLoaded && !busy) TextButton(::showLibrary) { Text(stringResource(R.string.stage_reopen)) }
+                } else {
+                    TextButton(::showLibrary,Modifier.heightIn(min=48.dp),enabled=active()) {
+                        Text(stringResource(R.string.stage_back_projects))
+                    }
+                    Text(id,style=MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.stage_devices))
+                    preview?.let { Image(it.asImageBitmap(),stringResource(R.string.stage_preview_description),
+                        Modifier.fillMaxWidth().aspectRatio(1.6f)) }
+                    if(issue!=0) TextButton({open(id)},enabled=active()) { Text(stringResource(R.string.stage_reopen)) }
+                    val companion=source?.stageCompanion
+                    if(source!=null && companion!=null) {
+                        val ready=active() && issue!=R.string.stage_not_saved
+                        Slot(source,FixedStageSlot.PRIMARY,source.scene.screenFit,source.screenMedia!=null,ready)
+                        HorizontalDivider()
+                        Text(stringResource(R.string.stage_companion),style=MaterialTheme.typography.titleMedium)
+                        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            StudioDevice.entries.forEach { model ->
+                                FilterChip(model==companion.device,{update(source,FixedStageEdit.CompanionDevice(model))},
+                                    label={Text(stringResource(when(model) {
+                                        StudioDevice.PHONE -> R.string.studio_phone
+                                        StudioDevice.TABLET -> R.string.studio_tablet
+                                        StudioDevice.SLAB -> R.string.studio_slab
+                                    }))},enabled=ready,modifier=Modifier.heightIn(min=48.dp))
+                            }
+                        }
+                        Slot(source,FixedStageSlot.COMPANION,companion.screenFit,companion.screenMedia!=null,ready)
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable private fun Slot(source:ProjectDocument,slot:FixedStageSlot,fit:ScreenFit,hasImage:Boolean,enabled:Boolean) {
+        val primary=slot==FixedStageSlot.PRIMARY
+        if(primary) Text(stringResource(R.string.stage_primary),style=MaterialTheme.typography.titleMedium)
+        Button({launchPicker(source,slot)},Modifier.heightIn(min=48.dp),enabled=enabled) {
+            Text(stringResource(if(primary) R.string.stage_pick_primary else R.string.stage_pick_companion))
+        }
+        if(hasImage) TextButton({update(source,FixedStageEdit.Screen(slot,null))},Modifier.heightIn(min=48.dp),
+            enabled=enabled) {
+            Text(stringResource(if(primary) R.string.stage_clear_primary else R.string.stage_clear_companion))
+        }
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            for((mode,label) in listOf(ScreenFit.CONTAIN to R.string.photo_contain,ScreenFit.COVER to R.string.photo_cover))
+                FilterChip(fit==mode,{update(source,FixedStageEdit.Fit(slot,mode))},enabled=enabled,
+                    label={Text(stringResource(label))},modifier=Modifier.heightIn(min=48.dp))
+        }
+    }
+}

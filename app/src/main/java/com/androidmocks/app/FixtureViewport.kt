@@ -557,6 +557,8 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var screenTexture: Texture? = null
     private var screenOriginal: com.google.android.filament.MaterialInstance? = null
     private var screenMaterial: com.google.android.filament.MaterialInstance? = null
+    private var companionAsset: FilamentAsset? = null
+    private var companionScreen: Pair<com.google.android.filament.MaterialInstance,Texture>? = null
     var studioDevice: StudioDevice? = null
     private var focusRig = CameraRig.Default
     private var backdrop: FilamentAsset? = null
@@ -641,7 +643,22 @@ internal class RenderSession private constructor(private val engine: Engine) {
                 loader.destroyAsset(owned)
             }
         }
+        lifetime.register(Slot.COMPANION_MODEL) {
+            companionAsset?.let {
+                companionAsset=null
+                world.removeEntities(it.entities)
+                loader.destroyAsset(it)
+            }
+        }
         lifetime.register(Slot.SCREEN_TEXTURE) { destroyScreenTexture() }
+        lifetime.register(Slot.COMPANION_SCREEN) {
+            companionScreen?.let { (material,texture) ->
+                companionScreen=null
+                engine.destroyMaterialInstance(material)
+                engine.destroyTexture(texture)
+                engine.flushAndWait()
+            }
+        }
         lifetime.register(Slot.BACKDROP) {
             val owned = backdrop
             backdrop = null
@@ -736,6 +753,24 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val instance = screenInstance()
         val manager = engine.renderableManager
         val original = requireNotNull(screenOriginal)
+        val (replacement,next)=allocateStudioScreen(original,pixels)
+        val oldMaterial = screenMaterial
+        val oldTexture = screenTexture
+        screenMaterial = replacement
+        screenTexture = next
+        try {
+            manager.setMaterialInstanceAt(instance,0,replacement)
+            engine.flushAndWait()
+            oldMaterial?.let(engine::destroyMaterialInstance)
+            oldTexture?.let(engine::destroyTexture)
+            engine.flushAndWait()
+        } catch (failure: RuntimeException) {
+            throw NativeCleanupFailure(Slot.SCREEN_TEXTURE,failure)
+        }
+    }
+
+    private fun allocateStudioScreen(original:com.google.android.filament.MaterialInstance,pixels:ScreenPixels):
+        Pair<com.google.android.filament.MaterialInstance,Texture> {
         check(original.material.hasParameter("baseColorMap"))
         require(pixels.width > 0 && pixels.height > 0 && pixels.rgba.remaining() == pixels.width*pixels.height*4)
         val levels = 32 - Integer.numberOfLeadingZeros(maxOf(pixels.width,pixels.height))
@@ -762,21 +797,52 @@ internal class RenderSession private constructor(private val engine: Engine) {
             }
             throw failure
         }
-        val replacement = requireNotNull(staged)
-        val oldMaterial = screenMaterial
-        val oldTexture = screenTexture
-        screenMaterial = replacement
-        screenTexture = next
-        try {
-            manager.setMaterialInstanceAt(instance,0,replacement)
-            engine.flushAndWait()
-            oldMaterial?.let(engine::destroyMaterialInstance)
-            oldTexture?.let(engine::destroyTexture)
-            engine.flushAndWait()
-        } catch (failure: RuntimeException) {
-            // Binding may already have changed; cannot safely guess which handle is live.
-            throw NativeCleanupFailure(Slot.SCREEN_TEXTURE,failure)
+        return requireNotNull(staged) to next
+    }
+
+    /** Only the isolated fixed-stage session calls this. Attach distinct assets to one scene. */
+    internal fun attachFixedStage(snapshot:FixedStageSnapshot,companionBytes:ByteBuffer) {
+        lifetime.requireReady()
+        check(studioSession && companionAsset==null && !surfaceBound)
+        val primary=requireNotNull(model)
+        val document=snapshot.document
+        val second=checkNotNull(document.stageCompanion)
+        check(studioDevice==document.scene.device)
+        val world=requireNotNull(scene)
+        val loader=requireNotNull(assets)
+        val asset=requireNotNull(loader.createAsset(companionBytes))
+        companionAsset=asset
+        requireNotNull(resources).loadResources(asset)
+        asset.releaseSourceData()
+        val transforms=engine.transformManager
+        fun position(asset:FilamentAsset,x:Float) {
+            val instance=transforms.getInstance(asset.root)
+            check(instance!=0)
+            transforms.setTransform(instance,floatArrayOf(
+                1f,0f,0f,0f, 0f,1f,0f,0f, 0f,0f,1f,0f, x,0f,0f,1f))
         }
+        position(primary,-snapshot.placement.offset)
+        position(asset,snapshot.placement.offset)
+        // Each glTF owns its finish and default screen. The override samples a
+        // separate texture; replacing the companion never mutates the primary.
+        finishModel(asset,second.finish)
+        val manager=engine.renderableManager
+        manager.setLayerMask(manager.getInstance(asset.getEntitiesByName("screen-glare").single()),0xff,0)
+        configureModelShadows(asset)
+        snapshot.companion?.let { pixels ->
+            val screen=manager.getInstance(asset.getEntitiesByName("screen").single())
+            check(screen!=0 && manager.getPrimitiveCount(screen)==1)
+            val staged=allocateStudioScreen(requireNotNull(manager.getMaterialInstanceAt(screen,0)),pixels)
+            companionScreen=staged
+            try {
+                manager.setMaterialInstanceAt(screen,0,staged.first)
+                engine.flushAndWait()
+            } catch(failure:RuntimeException) {
+                throw NativeCleanupFailure(Slot.COMPANION_SCREEN,failure)
+            }
+        }
+        snapshot.primary?.let(::setScreen)
+        world.addEntities(asset.entities)
     }
 
     private fun setDiagnosticScreen(pixels: ScreenPixels) {
@@ -944,7 +1010,11 @@ internal class RenderSession private constructor(private val engine: Engine) {
     fun finish(value: StudioFinish) {
         lifetime.requireReady()
         check(studioSession)
-        val entity = requireNotNull(model).getEntitiesByName("enclosure").single()
+        finishModel(requireNotNull(model),value)
+    }
+
+    private fun finishModel(asset:FilamentAsset,value:StudioFinish) {
+        val entity = asset.getEntitiesByName("enclosure").single()
         val manager = engine.renderableManager
         val instance = manager.getInstance(entity)
         check(instance != 0 && manager.getPrimitiveCount(instance) == 3)

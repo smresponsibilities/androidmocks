@@ -693,9 +693,10 @@ class MainActivity : ComponentActivity() {
                     }
                     if(projectForkRange!=null) Text(stringResource(R.string.motion_copy_review_note))
                     if(!reviewRecovery) {
+                        val copyNameIme=if(projectForkRange!=null) Modifier.saveCopyNameIme(enabled=!busy) else Modifier
                         OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
                             enabled=!busy,singleLine=true,
-                            modifier=Modifier.fillMaxWidth().studioActionId(StudioActionId.PROJECT_NAME),
+                            modifier=Modifier.fillMaxWidth().studioActionId(StudioActionId.PROJECT_NAME).then(copyNameIme),
                             label={ Text(stringResource(R.string.project_name)) },
                             keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
                             keyboardActions=KeyboardActions(onDone={ finishTyping() }))

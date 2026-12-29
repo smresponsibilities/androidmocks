@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -20,22 +21,24 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-/** Keep the action row outside the scrollable body and measure it before
- * the form consumes the height available above the keyboard. */
+/** Keep dismissal in the fixed header and confirmation in the fixed footer.
+ * Long recovery text and the IME can shrink only the scrollable form. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StudioProjectDialog(
     title:String,
+    cancelEnabled:Boolean,
     onDismiss:(ProjectDialogExit)->Boolean,
     status:@Composable ColumnScope.()->Unit,
     form:@Composable ColumnScope.(finishTyping:()->Unit)->Unit,
-    actions:@Composable FlowRowScope.(finishTyping:()->Unit,cancel:()->Unit)->Unit,
+    actions:@Composable FlowRowScope.(finishTyping:()->Unit)->Unit,
 ) {
     // The platform back path can dismiss the dialog too. Scope its cleanup to
     // the mounted dialog, exactly like its own Cancel, and drop it on disposal.
@@ -92,17 +95,21 @@ internal fun StudioProjectDialog(
                 tonalElevation=6.dp,
             ) {
                 Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    // A Column measures unweighted children before the weighted
-                    // body. Let title, status and form share that body so name
-                    // hints or other copy cannot clip Cancel into the IME area.
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text(title,style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+                        TextButton(onClick={close(ProjectDialogExit.CANCEL_BUTTON)},enabled=cancelEnabled,
+                            modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_PROJECTS)) {
+                            Text(stringResource(android.R.string.cancel))
+                        }
+                    }
                     Column(Modifier.weight(1f,fill=false).fillMaxWidth().verticalScroll(rememberScrollState()),
                         verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                        Text(title,style=MaterialTheme.typography.titleLarge)
                         status()
                         form(finishTyping)
                     }
                     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp,Alignment.End)) {
-                        actions(finishTyping) { close(ProjectDialogExit.CANCEL_BUTTON) }
+                        actions(finishTyping)
                     }
                 }
             }

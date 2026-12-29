@@ -673,6 +673,7 @@ class MainActivity : ComponentActivity() {
                     projectForkRange!=null -> R.string.motion_copy_review
                     else -> R.string.project_list
                 }),
+                cancelEnabled=!busy,
                 onDismiss={ origin -> closeProjectDialog(generation,origin) },
                 status={
                     if(projectActionFailed) Text(stringResource(R.string.project_action_failed))
@@ -722,11 +723,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 },
-                actions={ finishTyping,cancel ->
-                    TextButton(onClick=cancel,enabled=!busy,
-                        modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_PROJECTS)) {
-                        Text(stringResource(android.R.string.cancel))
-                    }
+                actions={ finishTyping ->
                     if(saved!=null && (reviewRecovery || projectName.isEmpty())) {
                         TextButton(onClick={ finishTyping(); openProject(saved) },enabled=!busy,
                             modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.OPEN_SAVED_COPY)) {

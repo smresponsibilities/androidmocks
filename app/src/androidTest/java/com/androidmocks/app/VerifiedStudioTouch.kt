@@ -303,6 +303,18 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         return injectTouch(tag,candidate)
     }
 
+    /** The real Cancel target must be in the fixed header, not the IME or scrollable form. */
+    fun tapProjectHeaderCancelAboveKeyboard(windowId:Int):TouchReceipt {
+        val tag=StudioActionId.CLOSE_PROJECTS
+        val candidate=target(android.R.string.cancel,tag,imeRequired=true)
+        val (owner,field)=editableField(StudioActionId.PROJECT_NAME)
+        assertEquals(windowId,owner.windowId)
+        assertEquals(windowId,candidate.windowId)
+        val fieldBounds=Rect().also(field::getBoundsInScreen)
+        assertTrue("The live Cancel target must be above the editable form",candidate.bounds.bottom<=fieldBounds.top)
+        return injectTouch(tag,candidate)
+    }
+
     fun tap(id:Int,tag:String):Long=tapInWindow(id,tag).atMs
 
     fun tapInWindow(id:Int,tag:String,windowId:Int?=null):TouchReceipt {

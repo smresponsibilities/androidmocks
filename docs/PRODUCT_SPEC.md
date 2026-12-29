@@ -2,7 +2,7 @@
 
 ## Audience and jobs
 
-App developers need promotional screenshots; designers need accurate UI presentation; creators need short product videos without a desktop workflow. Success means a user can import a screenshot, frame it and export a usable image without account creation or network access. No claim that this workflow is implemented yet.
+App developers need promotional screenshots; designers need accurate UI presentation; creators need short product videos without a desktop workflow. Success means a user can import a screenshot, frame it and export a usable image without account creation or network access. The first prototype covered local screenshot import, a generic 3D phone preview and 1080p PNG export; production readiness, device compatibility and the remaining requirements are not yet established.
 
 ## Requirements
 
@@ -27,3 +27,5 @@ No CAD replacement, cloud render farm, mandatory login, copied iOS UI, automatic
 ## Product metrics
 
 Use consented manual usability studies rather than default telemetry: time to first export target under 60 seconds for a prepared screenshot; completion target 4/5 participants in a pilot, then expand sample. Track failures by documented synthetic repros. These are proposed goals, not measured results.
+
+See the [Studio shipping plan](STUDIO_SHIPPING_PLAN.md) for the integrated candidate and its actual gates.

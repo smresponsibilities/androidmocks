@@ -25,3 +25,5 @@ Each item is open. Dependencies and exit criteria are mandatory. Use issue IDs w
 B01 only: choose compatible dependencies, create minimal Compose screen, pure model types, CI build/lint/unit and emulator launch; do not add fake renderer or assets. B02 then proves actual rendering. Keep spike branches disposable; record failures and decision changes in ADRs. See [roadmap](../ROADMAP.md).
 
 See [reviewed executable master roadmap](MASTER_ROADMAP.md) and its machine-readable ticket ledger for the expanded implementation sequence.
+
+The original GLES prototype validated the Compose import, orbiting phone, lighting/focus controls and PNG export. Its historical scope is recorded in [ADR 0005](adr/0005-prototype-renderer.md) and [ADR 0006](adr/0006-prototype-lighting-focus.md). Track this integration candidate in the [Studio shipping plan](STUDIO_SHIPPING_PLAN.md). Neither hosted emulation nor the predecessor prototype certifies physical devices.

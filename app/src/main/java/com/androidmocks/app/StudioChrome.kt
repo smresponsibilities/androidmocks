@@ -16,6 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
@@ -49,6 +51,13 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
     val fontScale=LocalDensity.current.fontScale
     val largeText=fontScale>=1.5f
     var actionsOpen by remember { mutableStateOf(false) }
+    // Insets and font scale can reparent the controls between the pinned dock and
+    // its scroll body. Move their composition instead of mounting new semantic
+    // identities for the same physical actions.
+    val currentPrimaryTools=rememberUpdatedState(primaryTools)
+    val transport=remember {
+        movableContentOf<Boolean> { pinned -> currentPrimaryTools.value(pinned) }
+    }
     val dock: @Composable (Modifier)->Unit = { modifier ->
         Surface(modifier.alpha(if(dragging) .2f else 1f),color=StudioDock) {
             Column(Modifier.fillMaxSize()) {
@@ -58,12 +67,12 @@ internal fun studioInspectorTabTag(label:Int)="studio_inspector_tab_$label"
                     // At very short or enlarged-text sizes, keep every action scrollable.
                     val pinned=maxHeight >= (if(largeText) 260.dp else 160.dp)
                     Column(Modifier.fillMaxSize()) {
-                        if(pinned) primaryTools(true)
+                        if(pinned) transport(true)
                         Column(Modifier.weight(1f).fillMaxWidth()
                             .semantics { testTagsAsResourceId=true }.testTag(STUDIO_INSPECTOR_CONTENT)
                             .verticalScroll(scroll).padding(14.dp),
                             verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                            if(!pinned) primaryTools(false)
+                            if(!pinned) transport(false)
                             tools()
                         }
                     }

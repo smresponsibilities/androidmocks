@@ -1385,7 +1385,7 @@ class StudioIntegrationTest {
                 verifiedStudioWindow { touch ->
                     val window=touch.focusProjectNameWithKeyboard()
                     touch.enterProjectName(cancelledId,window)
-                    closedDialog=touch.tapAboveKeyboard(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS,window).windowId
+                    closedDialog=touch.tapProjectHeaderCancelAboveKeyboard(window).windowId
                 }
                 assertEquals(ProjectStorage.Loaded.Missing,store.load(cancelledId).get(15,TimeUnit.SECONDS))
                 awaitResumedStudioFocus(scenario,closedDialog=checkNotNull(closedDialog))
@@ -1570,62 +1570,114 @@ class StudioIntegrationTest {
         val primary=java.io.File(root,"$sourceId/project.json")
         val backup=java.io.File(root,"$sourceId/project.json.bak")
         val copyFile=java.io.File(root,"$copyId/project.json")
+        val automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        val portrait=android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val landscape=android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        var released=false
         try {
+            assertTrue("Freeze the original display orientation",
+                automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0))
             launchProject(sourceId).use { scenario ->
-                frame(scenario,0)
-                val originalBytes=primary.readBytes()
-                assertTrue(backup.mkdir())
-                val obstruction=java.io.File(backup,"keep").apply { writeText("original still blocked") }
-                verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
-                verifiedStudioAction(R.string.motion_add,StudioActionId.ADD_FIRST_POSE)
-                lateinit var authored:ProjectDocument
-                scenario.onActivity { authored=checkNotNull(it.activeDocument) }
-                assertEquals(1,authored.scene.motion?.keyframes?.size)
-                assertTrue(store.flush(sourceId).get(15,TimeUnit.SECONDS).isFailure)
-                verifiedStudioWindow { it.awaitRecoveryLabel(context.getString(R.string.project_recovery_copy)) }
-                verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
-                var copyWindow=-1
-                lateinit var previousActivity:MainActivity
-                verifiedStudioWindow { touch ->
-                    copyWindow=touch.focusProjectNameWithKeyboard()
-                    touch.enterProjectName(copyId,copyWindow)
-                }
-                withProjectLoadBlocked(store) {
+                var bodyFailure:Throwable?=null
+                try {
+                    frame(scenario,0)
+                    scenario.onActivity { assertEquals(portrait,it.resources.configuration.orientation) }
+                    val originalBytes=primary.readBytes()
+                    assertTrue(backup.mkdir())
+                    val obstruction=java.io.File(backup,"keep").apply { writeText("original still blocked") }
+                    verifiedStudioAction(R.string.studio_motion,studioInspectorTabTag(R.string.studio_motion))
+                    verifiedStudioAction(R.string.motion_add,StudioActionId.ADD_FIRST_POSE)
+                    lateinit var authored:ProjectDocument
+                    scenario.onActivity { authored=checkNotNull(it.activeDocument) }
+                    assertEquals(1,authored.scene.motion?.keyframes?.size)
+                    assertTrue(store.flush(sourceId).get(15,TimeUnit.SECONDS).isFailure)
+                    verifiedStudioWindow { it.awaitRecoveryLabel(context.getString(R.string.project_recovery_copy)) }
+                    verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
+                    var copyWindow=-1
+                    lateinit var previousActivity:MainActivity
                     verifiedStudioWindow { touch ->
-                        touch.tapAboveKeyboard(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,copyWindow)
-                        touch.assertDisabled(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,
-                            windowId=copyWindow,requireImeGone=true)
-                        touch.assertAbsent(StudioActionId.PROJECT_COPY_SAVED)
+                        copyWindow=touch.focusProjectNameWithKeyboard()
+                        touch.enterProjectName(copyId,copyWindow)
                     }
-                    assertFalse("The test must rotate before the durable fork",copyFile.exists())
-                    scenario.onActivity { previousActivity=it }
-                    scenario.recreate()
-                    scenario.onActivity { assertNull(it.activeDocument) }
+                    withProjectLoadBlocked(store) {
+                        verifiedStudioWindow { touch ->
+                            touch.tapAboveKeyboard(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,copyWindow)
+                            touch.assertDisabled(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,
+                                windowId=copyWindow,requireImeGone=true)
+                            touch.assertAbsent(StudioActionId.PROJECT_COPY_SAVED)
+                        }
+                        assertFalse("The test must rotate before the durable fork",copyFile.exists())
+                        scenario.onActivity { previousActivity=it }
+                        // This test is about physical display reconfiguration, not
+                        // ActivityScenario's synthetic relaunch path. The preceding
+                        // failed-autosave test still verifies explicit recreation.
+                        assertTrue("Rotate the display with the real fork held",
+                            automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90))
+                        val deadline=SystemClock.elapsedRealtime()+5_000L
+                        var recreatedInLandscape=false
+                        do {
+                            scenario.onActivity {
+                                if(it!==previousActivity && it.resources.configuration.orientation==landscape) {
+                                    assertNull("The replacement must still be waiting for actual project storage",it.activeDocument)
+                                    recreatedInLandscape=true
+                                }
+                            }
+                            if(recreatedInLandscape) break
+                            SystemClock.sleep(40L)
+                        } while(SystemClock.elapsedRealtime()<deadline)
+                        assertTrue("Rotation must create a different Studio activity in landscape while the fork is blocked",
+                            recreatedInLandscape)
+                        assertFalse("The held copy cannot be published before actual rotation",copyFile.exists())
+                    }
+                    // Attest the rebuilt scene and durable bytes independently of
+                    // whether the new Activity has received real OS input focus.
+                    frame(scenario,0,expected=authored)
+                    val saved=authored.fork(copyId,false)
+                    assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
+                    assertArrayEquals(originalBytes,primary.readBytes())
+                    awaitResumedStudioFocus(scenario,closedDialog=copyWindow,replacedActivity=previousActivity)
+                    verifiedStudioWindow {
+                        it.awaitRecoveryLabel(context.getString(R.string.project_review_saved_copy))
+                        it.assertAbsent(StudioActionId.OPEN_SAVED_COPY)
+                    }
+                    verifiedStudioAction(R.string.project_review_saved_copy,StudioActionId.PROJECT_RECOVERY_COPY)
+                    verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
+                        context.getString(R.string.project_copy_saved,copyId)) }
+                    verifiedStudioAction(R.string.project_copy_open,StudioActionId.OPEN_SAVED_COPY)
+                    frame(scenario,0,expected=saved)
+                    assertArrayEquals(originalBytes,primary.readBytes())
+                    assertEquals("original still blocked",obstruction.readText())
+                    assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
+                } catch(failure:Throwable) {
+                    bodyFailure=failure
+                    throw failure
+                } finally {
+                    try {
+                        // Settle the real display before closing the app window:
+                        // both API 36 guests leaked a deferred rotation otherwise.
+                        assertTrue("Restore the original portrait display",
+                            automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0))
+                        awaitUnobscuredStudioSurface(scenario,expectedRotation=android.view.Surface.ROTATION_0)
+                        assertTrue("Release the display orientation lock",
+                            automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE))
+                        released=true
+                        awaitUnobscuredStudioSurface(scenario,expectedRotation=android.view.Surface.ROTATION_0)
+                    } catch(restoreFailure:Throwable) {
+                        val failure=bodyFailure
+                        if(failure==null) throw restoreFailure
+                        failure.addSuppressed(restoreFailure)
+                    }
                 }
-                // Attest the rebuilt scene and durable bytes independently of
-                // whether the new Activity has received real OS input focus.
-                frame(scenario,0,expected=authored)
-                val saved=authored.fork(copyId,false)
-                assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
-                assertArrayEquals(originalBytes,primary.readBytes())
-                awaitResumedStudioFocus(scenario,closedDialog=copyWindow,replacedActivity=previousActivity)
-                verifiedStudioWindow {
-                    it.awaitRecoveryLabel(context.getString(R.string.project_review_saved_copy))
-                    it.assertAbsent(StudioActionId.OPEN_SAVED_COPY)
-                }
-                verifiedStudioAction(R.string.project_review_saved_copy,StudioActionId.PROJECT_RECOVERY_COPY)
-                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
-                    context.getString(R.string.project_copy_saved,copyId)) }
-                verifiedStudioAction(R.string.project_copy_open,StudioActionId.OPEN_SAVED_COPY)
-                frame(scenario,0,expected=saved)
-                assertArrayEquals(originalBytes,primary.readBytes())
-                assertEquals("original still blocked",obstruction.readText())
-                assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
             }
         } finally {
-            backup.deleteRecursively()
-            store.delete(sourceId).get(15,TimeUnit.SECONDS)
-            store.delete(copyId).get(15,TimeUnit.SECONDS)
+            try {
+                backup.deleteRecursively()
+                store.delete(sourceId).get(15,TimeUnit.SECONDS)
+                store.delete(copyId).get(15,TimeUnit.SECONDS)
+            } finally {
+                if(!released) assertTrue("Release the display orientation lock after failure",
+                    automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE))
+            }
         }
     }
 
@@ -1692,7 +1744,14 @@ class StudioIntegrationTest {
         val copyId="clip-"+java.util.UUID.randomUUID().toString()
         try {
             launchProject().use { scenario ->
+                // A global UiAutomation freeze before launch did not own this
+                // Activity's window: native API 36 observed 0 -> 1 while the
+                // editor started and never exposed its compact Motion tab.
+                scenario.onActivity {
+                    it.requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
                 frame(scenario,0)
+                awaitUnobscuredStudioSurface(scenario)
                 val inUs=230_011L
                 val outUs=1_080_049L
                 val reviewedUs=810_023L
@@ -1704,27 +1763,37 @@ class StudioIntegrationTest {
                     scenario.onActivity { rig=checkNotNull(it.studioViewport?.displayedStudioRig) }
                     return rig
                 }
-                fun mask():BooleanArray {
-                    val result=java.util.concurrent.atomic.AtomicReference<BooleanArray>()
+                data class PoseMask(val size:com.androidmocks.model.StillSize,val pixels:BooleanArray)
+                var baselineSurface:com.androidmocks.model.StillSize?=null
+                fun mask():PoseMask {
+                    val settled=awaitUnobscuredStudioSurface(scenario,baselineSurface)
+                    if(baselineSurface==null) baselineSurface=settled
+                    val expectedStill=com.androidmocks.model.StillSize.fromViewport(settled.width,settled.height,256)
+                    val result=java.util.concurrent.atomic.AtomicReference<PoseMask>()
                     val signal=CountDownLatch(1)
                     scenario.onActivity { activity ->
+                        assertEquals("The still oracle must keep portrait framing",
+                            android.content.res.Configuration.ORIENTATION_PORTRAIT,activity.resources.configuration.orientation)
                         val view=checkNotNull(activity.studioViewport)
+                        assertEquals("The actual native surface must remain at the attested geometry",
+                            settled,unobscuredStudioSurface(activity))
                         assertTrue(view.captureStill(true,256) { size,rgba ->
-                            result.set(BooleanArray(size.width*size.height) { pixel ->
+                            result.set(PoseMask(size,BooleanArray(size.width*size.height) { pixel ->
                                 (rgba.get(pixel*4+3).toInt() and 255)>128
-                            })
+                            }))
                             signal.countDown()
                         })
                     }
                     assertTrue("Filament still readback",signal.await(15,TimeUnit.SECONDS))
-                    return checkNotNull(result.get()).also { pixels ->
-                        val opaque=pixels.count { it }
-                        assertTrue(opaque>30 && pixels.size-opaque>30)
+                    return checkNotNull(result.get()).also { mask ->
+                        assertEquals("Read back the actual captured native buffer",expectedStill,mask.size)
+                        val opaque=mask.pixels.count { it }
+                        assertTrue(opaque>30 && mask.pixels.size-opaque>30)
                     }
                 }
-                fun difference(left:BooleanArray,right:BooleanArray):Int {
-                    assertEquals(left.size,right.size)
-                    return left.indices.count { left[it]!=right[it] }
+                fun difference(left:PoseMask,right:PoseMask):Int {
+                    assertEquals("Compare the same viewport-derived still dimensions exactly",left.size,right.size)
+                    return left.pixels.indices.count { left.pixels[it]!=right.pixels[it] }
                 }
                 scenario.onActivity { studio ->
                     id=checkNotNull(studio.activeDocument).projectId
@@ -1763,7 +1832,7 @@ class StudioIntegrationTest {
                     touch.enterProjectName("invalid copy name")
                     touch.assertDisabledAboveKeyboard(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,window)
                     touch.enterProjectName(copyId)
-                    touch.tapAboveKeyboard(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS,window)
+                    touch.tapProjectHeaderCancelAboveKeyboard(window)
                 }
                 assertEquals(ProjectStorage.Loaded.Missing,store.load(copyId).get(15,TimeUnit.SECONDS))
                 verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.DISPLAYED_PLAYHEAD,
@@ -2279,6 +2348,52 @@ class StudioIntegrationTest {
             fail("Studio input handoff did not complete: boundary=$boundary state=${scenario.state} " +
                 "activity{$viewWitness} ${touch.recoveryWindowWitness(closedDialog)}")
         }
+    }
+
+    private fun unobscuredStudioSurface(activity:MainActivity):com.androidmocks.model.StillSize? {
+        val decor=activity.window.decorView
+        val view=activity.studioViewport ?: return null
+        val bounds=view.holder.surfaceFrame
+        val visible=android.graphics.Rect()
+        if(!activity.hasWindowFocus() || !decor.isAttachedToWindow || decor.height<=decor.width ||
+            activity.resources.configuration.orientation!=android.content.res.Configuration.ORIENTATION_PORTRAIT ||
+            view.rootView!==decor || !view.isAttachedToWindow || !view.isShown || !view.holder.surface.isValid ||
+            !view.surfaceBound || view.screenPreparationPending || view.screenPreparationFailed ||
+            view.redrawPending || view.submittedFrameCount<=0L || !view.getGlobalVisibleRect(visible) ||
+            bounds.width()<=0 || bounds.height()<=0 || bounds.width()!=view.width || bounds.height()!=view.height ||
+            visible.width()!=view.width || visible.height()!=view.height) return null
+        return com.androidmocks.model.StillSize(bounds.width(),bounds.height())
+    }
+
+    /** The mask oracle compares the same real viewport, not two cropped or
+     * rescaled screenshots. Wait for the actual renderer, window and IME. */
+    private fun awaitUnobscuredStudioSurface(scenario:ActivityScenario<MainActivity>,
+        expected:com.androidmocks.model.StillSize?=null,expectedRotation:Int?=null):com.androidmocks.model.StillSize {
+        var settled:com.androidmocks.model.StillSize?=null
+        var previous:com.androidmocks.model.StillSize?=null
+        var last="no attached SurfaceView"
+        verifiedStudioWindow { touch ->
+            val deadline=SystemClock.elapsedRealtime()+10_000L
+            do {
+                var size:com.androidmocks.model.StillSize?=null
+                scenario.onActivity { activity ->
+                    val rotation=activity.window.decorView.display?.rotation
+                    size=unobscuredStudioSurface(activity).takeIf { expectedRotation==null || rotation==expectedRotation }
+                    val decor=activity.window.decorView
+                    last="window=${decor.width}x${decor.height} focus=${activity.hasWindowFocus()} rotation=$rotation " +
+                        (activity.studioViewport?.presentationState() ?: "no viewport")
+                }
+                val owned=if(size!=null) touch.studioEditorWindowReady(null) else false
+                if(owned && size==previous && (expected==null || size==expected)) {
+                    settled=size
+                    return@verifiedStudioWindow
+                }
+                previous=size.takeIf { owned }
+                SystemClock.sleep(40L)
+            } while(SystemClock.elapsedRealtime()<deadline)
+            fail("No settled foreground portrait SurfaceView; expected=$expected last={$last}")
+        }
+        return checkNotNull(settled)
     }
 
     private fun verifiedStudioWindow(block:(VerifiedStudioTouch)->Unit) {

@@ -68,3 +68,11 @@ Preserve the last valid revision and reconcile the index on startup. Migration c
 ## Acceptance
 
 Round-trip semantic equality, migration fixture, process-kill recovery, missing media relink, corrupted archive and path traversal rejection. No source media leaves app storage without user action.
+
+## Three-device Stage (v9)
+
+v9 has the same canonical top-level fields as v8 plus the required `stageThird` object. Its keys and validated media reference match `stageCompanion`. A third slot requires a second slot. All references with the same digest must have identical metadata; collection sees the three slots in committed and backup manifests.
+
+Create a new v9 Stage or explicitly copy a reviewed v8 Stage to a new project ID. The copy is promoted as a new project only after validation, with a separate manifest and revision. The v8 source, backup and any archived older generation are never changed. Do not edit v8 into v9 in place, and do not let a writer drop the third slot to downgrade v9. v8 and older encodings are unchanged. A writer too old to read v9 must report an unsupported project; it must not recover a v8 backup over a valid v9 primary.
+
+The third device uses a separate lower stage position, owns its model and texture, and uses the same verified local photo and PNG render path. No motion format, public video support, or new media permission was introduced.

@@ -7,7 +7,7 @@ import com.androidmocks.model.StudioLighting
 import com.androidmocks.model.StudioDevice
 import java.security.MessageDigest
 
-internal enum class FixedStageSlot { PRIMARY, COMPANION }
+internal enum class FixedStageSlot { PRIMARY, COMPANION, THIRD }
 
 /** A picker authorization belongs to one exact saved revision and one explicit slot. */
 internal data class FixedStageRevision(val id:String,val digest:String) {
@@ -49,9 +49,12 @@ internal sealed interface FixedStageEdit {
         }
     }
 
-    data class CompanionDevice(val device:StudioDevice):FixedStageEdit {
-        override fun apply(document:ProjectDocument) =
-            document.edit(stageCompanion=checkNotNull(document.stageCompanion).copy(device=device))
+    data class CompanionDevice(val device:StudioDevice,val slot:FixedStageSlot=FixedStageSlot.COMPANION):FixedStageEdit {
+        override fun apply(document:ProjectDocument)=when(slot) {
+            FixedStageSlot.COMPANION -> document.edit(stageCompanion=checkNotNull(document.stageCompanion).copy(device=device))
+            FixedStageSlot.THIRD -> document.edit(stageThird=checkNotNull(document.stageThird).copy(device=device))
+            FixedStageSlot.PRIMARY -> error("This editor controls only additional devices")
+        }
     }
 
     data class Light(val lighting:StudioLighting):FixedStageEdit {
@@ -81,6 +84,7 @@ internal sealed interface FixedStageEdit {
             return when(slot) {
                 FixedStageSlot.PRIMARY -> document.edit(screenFit=fit.name)
                 FixedStageSlot.COMPANION -> document.edit(stageCompanion=companion.copy(screenFit=fit))
+                FixedStageSlot.THIRD -> document.edit(stageThird=checkNotNull(document.stageThird).copy(screenFit=fit))
             }
         }
     }
@@ -91,6 +95,7 @@ internal sealed interface FixedStageEdit {
             return when(slot) {
                 FixedStageSlot.PRIMARY -> document.edit(screenMedia=media)
                 FixedStageSlot.COMPANION -> document.edit(stageCompanion=companion.copy(screenMedia=media))
+                FixedStageSlot.THIRD -> document.edit(stageThird=checkNotNull(document.stageThird).copy(screenMedia=media))
             }
         }
     }

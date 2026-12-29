@@ -30,7 +30,7 @@ internal data class StageCompanion(
 /** Studio project contract. Render and export jobs use immutable snapshots. */
 internal data class ProjectDocument(val projectId: String, val revision: Long,
     val scene: Scene, val screenMedia: ProjectMedia?, val motionIndex: Int = 0,
-    val stageCompanion: StageCompanion? = null) {
+    val stageCompanion: StageCompanion? = null, val stageThird: StageCompanion? = null) {
     init {
         require(projectId.matches(Regex("[A-Za-z0-9_-]{1,64}")))
         require(revision in 0..MAX_REVISION)
@@ -40,22 +40,24 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
         require(motionIndex in 0..(scene.motion?.keyframes?.lastIndex ?: 0))
         // Do not clamp legacy camera poses, nor silently discard a timeline on restore.
         require((scene.motion?.keyframes?.size ?: 0) <= MotionTimeline.MAX_KEYFRAMES)
-        val secondary = stageCompanion?.screenMedia
-        require(screenMedia == null || secondary == null ||
-            screenMedia.sha256 != secondary.sha256 || screenMedia == secondary) {
+        require(stageThird==null || stageCompanion!=null) { "A third screen requires a Stage companion" }
+        val references=listOfNotNull(screenMedia,stageCompanion?.screenMedia,stageThird?.screenMedia)
+        require(references.groupBy(ProjectMedia::sha256).values.all { it.distinct().size==1 }) {
             "Conflicting metadata for the same shared media"
         }
     }
-    val mediaHashes: Set<String> get() = setOfNotNull(screenMedia?.sha256,stageCompanion?.screenMedia?.sha256)
+    val mediaHashes: Set<String> get() = setOfNotNull(screenMedia?.sha256,stageCompanion?.screenMedia?.sha256,
+        stageThird?.screenMedia?.sha256)
     val screenFit:String get()=scene.screenFit.name
     val stillExport:StillExportRecipe get()=scene.stillExport
 
     fun edit(scene: Scene = this.scene, screenMedia: ProjectMedia? = this.screenMedia,
         screenFit: String = scene.screenFit.name, motionIndex: Int = this.motionIndex,
         stillExport: StillExportRecipe = scene.stillExport,
-        stageCompanion: StageCompanion? = this.stageCompanion): ProjectDocument {
+        stageCompanion: StageCompanion? = this.stageCompanion,
+        stageThird: StageCompanion? = this.stageThird): ProjectDocument {
         val next = copy(scene=scene.copy(screenFit=ScreenFit.valueOf(screenFit),stillExport=stillExport),
-            screenMedia=screenMedia,motionIndex=motionIndex,stageCompanion=stageCompanion)
+            screenMedia=screenMedia,motionIndex=motionIndex,stageCompanion=stageCompanion,stageThird=stageThird)
         return if (next == this) this else next.copy(revision = Math.addExact(revision, 1))
     }
 
@@ -70,7 +72,8 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
         require(newId != projectId)
         if(includeImage) require(mediaHashes.isNotEmpty())
         return copy(projectId=newId,revision=0,screenMedia=screenMedia.takeIf { includeImage },
-            stageCompanion=if(includeImage) stageCompanion else stageCompanion?.copy(screenMedia=null))
+            stageCompanion=if(includeImage) stageCompanion else stageCompanion?.copy(screenMedia=null),
+            stageThird=if(includeImage) stageThird else stageThird?.copy(screenMedia=null))
     }
 
     companion object {

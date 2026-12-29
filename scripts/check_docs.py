@@ -8,7 +8,7 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED = {'README.md', 'ROADMAP.md', 'AGENTS.md', 'CONTRIBUTING.md', 'SECURITY.md', 'LICENSE', '.github/workflows/docs.yml', 'assets/licenses/manifest.json', 'docs/adr/README.md'} | {
+REQUIRED = {'README.md', 'ROADMAP.md', 'AGENTS.md', 'CONTRIBUTING.md', 'SECURITY.md', 'LICENSE', '.github/workflows/docs.yml', '.github/workflows/android.yml', 'assets/licenses/manifest.json', 'docs/adr/README.md'} | {
     'docs/' + name + '.md' for name in '''PRODUCT_SPEC COMPETITOR_RESEARCH FEATURE_PARITY ARCHITECTURE RENDERING_ENGINE SHADER_PIPELINE DEVICE_ASSET_PIPELINE ASSET_LICENSING VIDEO_PIPELINE ANIMATION_ENGINE IMAGE_EXPORT VIDEO_EXPORT UI_UX_SPEC PROJECT_FILE_FORMAT PERFORMANCE_BUDGET TESTING_STRATEGY PRIVACY DISTRIBUTION RESEARCH_SOURCES IMPLEMENTATION_BACKLOG DOCS_CI'''.split()
 }
 LINK = re.compile(r'!?\[[^\]\n]+\]\(([^\s)]+)\)')

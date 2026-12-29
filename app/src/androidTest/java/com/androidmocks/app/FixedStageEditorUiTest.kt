@@ -461,6 +461,96 @@ class FixedStageEditorUiTest {
         }
     }
 
+    @Test fun stageLibraryCopiesTwoDeviceProjectAndSavesOnlyTheChosenThirdScreen() {
+        val instr=InstrumentationRegistry.getInstrumentation()
+        val context=instr.targetContext
+        val store=(context.applicationContext as StudioApplication).projectStore
+        val key=UUID.randomUUID().toString().take(10)
+        val pairId="ui-pair-$key"
+        val trioId="ui-trio-$key"
+        val root=File(context.filesDir,"studio/projects")
+        fun manifest(id:String)=File(root,"$id/project.json")
+        fun load(id:String)=(store.load(id).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value
+        val cache=StillShareCache(context.cacheDir)
+        val bitmap=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888)
+        val bytes=try {
+            bitmap.eraseColor(Color.YELLOW)
+            ByteArrayOutputStream().use { out ->
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out))
+                out.toByteArray()
+            }
+        } finally { bitmap.recycle() }
+        val file=cache.stage(StillFormat.PNG,bytes,System.currentTimeMillis())
+        val uri=FileProvider.getUriForFile(context,"${context.packageName}.still-shares",file)
+        val digest=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val picked=AtomicInteger()
+        val request=ActivityResultContracts.OpenDocument().createIntent(context,arrayOf("image/png","image/jpeg","image/webp"))
+        val monitor=object:Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent:Intent):Instrumentation.ActivityResult? {
+                if(intent.action!=request.action || intent.type!=request.type) return null
+                picked.incrementAndGet()
+                return Instrumentation.ActivityResult(Activity.RESULT_OK,Intent().setData(uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            }
+        }
+        val actions=OwnedStageActions(instr.uiAutomation,context.packageName)
+        fun click(id:Int)=actions.click(context.getString(id))
+        instr.addMonitor(monitor)
+        try {
+            store.createFixedStage(pairId).get(10,TimeUnit.SECONDS)
+            val original=manifest(pairId).readBytes()
+            ActivityScenario.launch(FixedStageActivity::class.java).use { scenario ->
+                actions.click(pairId)
+                click(R.string.stage_trio_copy)
+                actions.enterText(trioId)
+                click(R.string.stage_trio_copy_save)
+                actions.waitFor("a separately persisted three-device copy") { manifest(trioId).isFile }
+                assertNull(load(trioId).stageThird?.screenMedia)
+                actions.scrollToTop()
+                click(R.string.stage_pick_third)
+                actions.waitFor("only the third screen saves the selected photo") {
+                    load(trioId).stageThird?.screenMedia?.sha256==digest
+                }
+                val saved=load(trioId)
+                assertNull(saved.screenMedia)
+                assertNull(saved.stageCompanion?.screenMedia)
+                assertArrayEquals(original,manifest(pairId).readBytes())
+                assertEquals(1,picked.get())
+                val revision=FixedStageRevision.of(saved)
+                val presented=AtomicReference<FixedStageDraw>()
+                actions.waitFor("a committed preview of all three devices with the exact selected slot") {
+                    scenario.onActivity { activity ->
+                        activity.currentPreviewDraw()?.takeIf { it.frame.revision==revision && activity.hasWindowFocus() }
+                            ?.let(presented::set)
+                    }
+                    presented.get()!=null
+                }
+                val frame=presented.get().frame.bitmap
+                // Reject the prior blank frame and verify markers in the lower lane only.
+                val lower=AtomicInteger()
+                val upper=AtomicInteger()
+                for(y in 0 until frame.height) for(x in 0 until frame.width) {
+                    val color=frame.getPixel(x,y)
+                    if(Color.red(color)>=105 && Color.green(color)>=105 &&
+                        Color.blue(color)+30<minOf(Color.red(color),Color.green(color))) {
+                        if(y>=frame.height/2) lower.incrementAndGet() else upper.incrementAndGet()
+                    }
+                }
+                assertTrue("Yellow must appear only in the third device lane: upper=${upper.get()} lower=${lower.get()}",
+                    lower.get()>180 && upper.get()<35)
+                click(R.string.stage_back_projects)
+                actions.click(trioId)
+                actions.waitForVisible(context.getString(R.string.stage_pick_third))
+                assertEquals(saved,load(trioId))
+                assertArrayEquals(original,manifest(pairId).readBytes())
+            }
+        } finally {
+            instr.removeMonitor(monitor)
+            cache.discard(file)
+            for(id in listOf(trioId,pairId)) if(manifest(id).exists()) store.delete(id).get(15,TimeUnit.SECONDS)
+        }
+    }
+
     private class OwnedStageActions(private val ui:UiAutomation,private val pkg:String) {
         private fun root()=ui.rootInActiveWindow?.takeIf { it.packageName?.toString()==pkg }
 

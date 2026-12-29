@@ -394,11 +394,28 @@ internal class ProjectStore(
     })
 
     /** Dedicated v8 project; never upgrades or changes the selected single-device editor. */
-    fun createFixedStage(id:String):Future<ProjectDocument> = io.submit(Callable {
+    fun createFixedStage(id:String,threeDevices:Boolean=false):Future<ProjectDocument> = io.submit(Callable {
         val value=ProjectDocument.empty(id).copy(stageCompanion=StageCompanion(
-            StudioDevice.TABLET,com.androidmocks.model.StudioFinish.TITANIUM,ScreenFit.CONTAIN,null))
+            StudioDevice.TABLET,com.androidmocks.model.StudioFinish.TITANIUM,ScreenFit.CONTAIN,null),
+            stageThird=defaultThird().takeIf { threeDevices })
         storage.createNew(value)
         value
+    })
+
+    private fun defaultThird()=StageCompanion(StudioDevice.PHONE,com.androidmocks.model.StudioFinish.TITANIUM,
+        ScreenFit.CONTAIN,null)
+
+    /** Upgrade by creating a separate identity. The exact v8 source, its backup and archive are untouched. */
+    fun createThreeDeviceCopy(expected:FixedStageRevision,newId:String):Future<ProjectDocument> = io.submit(Callable {
+        require(newId!=expected.id)
+        val saved=requireExisting(expected.id)
+        val source=saved.value
+        if(saved.recovered || source.stageCompanion==null || source.stageThird!=null ||
+            saves.pendingValue(expected.id)!=null || FixedStageRevision.of(source)!=expected)
+            throw IOException("Review an exact two-device Stage before copying")
+        val copy=source.copy(projectId=newId,revision=0,stageThird=defaultThird())
+        storage.createNew(copy)
+        copy
     })
 
     fun editFixedStage(expected:FixedStageRevision,edit:FixedStageEdit):Future<ProjectDocument> =
@@ -461,7 +478,8 @@ internal class ProjectStore(
         }
         FixedStageSnapshot(document,
             prepare(document.screenMedia,document.scene.device,document.scene.screenFit),
-            prepare(companion.screenMedia,companion.device,companion.screenFit))
+            prepare(companion.screenMedia,companion.device,companion.screenFit),
+            document.stageThird?.let { prepare(it.screenMedia,it.device,it.screenFit) })
     })
 
     /** Render pixels from the exact verified local original. No live texture, picker or provider. */

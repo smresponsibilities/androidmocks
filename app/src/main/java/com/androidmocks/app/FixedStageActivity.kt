@@ -283,6 +283,23 @@ class FixedStageActivity:ComponentActivity() {
         },"FixedStageGalleryReadback").start()
     }
 
+    private fun createNewStage(name:String,trio:Boolean) {
+        if(!active() || !listingLoaded) return
+        epoch++
+        issue=0
+        busy=true
+        await(store.createFixedStage(name,trio)) { open(it.projectId) }
+    }
+
+    private fun duplicateAsTrio(source:ProjectDocument,name:String) {
+        if(!active() || document!=source || source.stageThird!=null) return
+        issue=0
+        busy=true
+        await(store.createThreeDeviceCopy(FixedStageRevision.of(source),name),R.string.stage_copy_unavailable) {
+            open(it.projectId)
+        }
+    }
+
     private fun update(source:ProjectDocument,edit:FixedStageEdit) {
         if(!active() || document!=source) return
         issue=0
@@ -335,6 +352,10 @@ class FixedStageActivity:ComponentActivity() {
         val scroll=key(id) { rememberScrollState() }
         val focus=LocalFocusManager.current
         val keyboard=LocalSoftwareKeyboardController.current
+        fun finishName() {
+            keyboard?.hide()
+            focus.clearFocus(force=true)
+        }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(scroll).padding(16.dp),
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -350,17 +371,11 @@ class FixedStageActivity:ComponentActivity() {
                     var name by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
                     OutlinedTextField(name,{ if(it.length<=64) name=it },Modifier.fillMaxWidth(),
                         label={Text(stringResource(R.string.project_name))},singleLine=true,enabled=active())
-                    Button(enabled=active() && listingLoaded && name.matches(Regex("[A-Za-z0-9_-]{1,64}")),
-                        onClick={
-                            // End only this Activity's name edit before showing
-                            // the independent project editor and its first actions.
-                            keyboard?.hide()
-                            focus.clearFocus(force=true)
-                            epoch++
-                            issue=0
-                            busy=true
-                            await(store.createFixedStage(name)) { open(it.projectId) }
-                        },modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.stage_create)) }
+                    val canCreate=active() && listingLoaded && stageNamePattern.matches(name)
+                    Button(enabled=canCreate,onClick={finishName(); createNewStage(name,false)},
+                        modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.stage_create)) }
+                    OutlinedButton(enabled=canCreate,onClick={finishName(); createNewStage(name,true)},
+                        modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.stage_create_trio)) }
                     if(listingLoaded && listing.isEmpty()) Text(stringResource(R.string.stage_no_projects))
                     for(row in listing) OutlinedButton({open(row)},Modifier.fillMaxWidth().heightIn(min=48.dp),
                         enabled=active()) { Text(row) }
@@ -370,7 +385,7 @@ class FixedStageActivity:ComponentActivity() {
                         Text(stringResource(R.string.stage_back_projects))
                     }
                     Text(id,style=MaterialTheme.typography.titleLarge)
-                    Text(stringResource(R.string.stage_devices))
+                    Text(stringResource(if(source?.stageThird==null) R.string.stage_devices else R.string.stage_trio_preview))
                     val companion=source?.stageCompanion
                     if(source!=null && companion!=null) {
                         // Photo input belongs at the top of the editor. A tall
@@ -378,6 +393,8 @@ class FixedStageActivity:ComponentActivity() {
                         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             PickScreen(source,FixedStageSlot.PRIMARY,active() && issue!=R.string.stage_not_saved)
                             PickScreen(source,FixedStageSlot.COMPANION,active() && issue!=R.string.stage_not_saved)
+                            if(source.stageThird!=null) PickScreen(source,FixedStageSlot.THIRD,
+                                active() && issue!=R.string.stage_not_saved)
                         }
                     }
                     if(previewAspect>0f) StagePreviewImage(preview,previewAspect)
@@ -387,18 +404,11 @@ class FixedStageActivity:ComponentActivity() {
                         val ready=active() && issue!=R.string.stage_not_saved
                         Slot(source,FixedStageSlot.PRIMARY,source.scene.screenFit,source.screenMedia!=null,ready)
                         HorizontalDivider()
-                        Text(stringResource(R.string.stage_companion),style=MaterialTheme.typography.titleMedium)
-                        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            StudioDevice.entries.forEach { model ->
-                                FilterChip(model==companion.device,{update(source,FixedStageEdit.CompanionDevice(model))},
-                                    label={Text(stringResource(when(model) {
-                                        StudioDevice.PHONE -> R.string.studio_phone
-                                        StudioDevice.TABLET -> R.string.studio_tablet
-                                        StudioDevice.SLAB -> R.string.studio_slab
-                                    }))},enabled=ready,modifier=Modifier.heightIn(min=48.dp))
-                            }
-                        }
-                        Slot(source,FixedStageSlot.COMPANION,companion.screenFit,companion.screenMedia!=null,ready)
+                        DeviceSlot(source,FixedStageSlot.COMPANION,companion,ready)
+                        source.stageThird?.let { third ->
+                            HorizontalDivider()
+                            DeviceSlot(source,FixedStageSlot.THIRD,third,ready)
+                        } ?: TrioCopy(source,ready)
                         HorizontalDivider()
                         StageLook(source,ready)
                         HorizontalDivider()
@@ -564,8 +574,51 @@ class FixedStageActivity:ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable private fun DeviceSlot(source:ProjectDocument,slot:FixedStageSlot,value:StageCompanion,enabled:Boolean) {
+        Text(stringResource(if(slot==FixedStageSlot.THIRD) R.string.stage_third else R.string.stage_companion),
+            style=MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            StudioDevice.entries.forEach { model ->
+                FilterChip(model==value.device,{update(source,FixedStageEdit.CompanionDevice(model,slot))},
+                    label={Text(stringResource(when(model) {
+                        StudioDevice.PHONE -> R.string.studio_phone
+                        StudioDevice.TABLET -> R.string.studio_tablet
+                        StudioDevice.SLAB -> R.string.studio_slab
+                    }))},enabled=enabled,modifier=Modifier.heightIn(min=48.dp))
+            }
+        }
+        Slot(source,slot,value.screenFit,value.screenMedia!=null,enabled)
+    }
+
+    @Composable private fun TrioCopy(source:ProjectDocument,enabled:Boolean) {
+        var show by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) { mutableStateOf(false) }
+        var name by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) { mutableStateOf("") }
+        TextButton({name=""; show=true},Modifier.heightIn(min=48.dp),enabled=enabled) {
+            Text(stringResource(R.string.stage_trio_copy))
+        }
+        if(show) AlertDialog(onDismissRequest={ show=false },
+            title={Text(stringResource(R.string.stage_trio_copy))},
+            text={
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.stage_trio_copy_help))
+                    OutlinedTextField(name,{ if(it.length<=64) name=it },Modifier.fillMaxWidth(),
+                        label={Text(stringResource(R.string.stage_trio_copy_name))},singleLine=true)
+                }
+            },
+            confirmButton={TextButton({show=false; duplicateAsTrio(source,name)},
+                enabled=enabled && stageNamePattern.matches(name) && name!=source.projectId) {
+                Text(stringResource(R.string.stage_trio_copy_save))
+            }},
+            dismissButton={TextButton({show=false}) { Text(stringResource(android.R.string.cancel)) }})
+    }
+
     @Composable private fun PickScreen(source:ProjectDocument,slot:FixedStageSlot,enabled:Boolean) {
-        val label=if(slot==FixedStageSlot.PRIMARY) R.string.stage_pick_primary else R.string.stage_pick_companion
+        val label=when(slot) {
+            FixedStageSlot.PRIMARY -> R.string.stage_pick_primary
+            FixedStageSlot.COMPANION -> R.string.stage_pick_companion
+            FixedStageSlot.THIRD -> R.string.stage_pick_third
+        }
         Button({launchPicker(source,slot)},Modifier.heightIn(min=48.dp),enabled=enabled) {
             Text(stringResource(label))
         }
@@ -577,7 +630,11 @@ class FixedStageActivity:ComponentActivity() {
         if(primary) Text(stringResource(R.string.stage_primary),style=MaterialTheme.typography.titleMedium)
         if(hasImage) TextButton({update(source,FixedStageEdit.Screen(slot,null))},Modifier.heightIn(min=48.dp),
             enabled=enabled) {
-            Text(stringResource(if(primary) R.string.stage_clear_primary else R.string.stage_clear_companion))
+            Text(stringResource(when(slot) {
+                FixedStageSlot.PRIMARY -> R.string.stage_clear_primary
+                FixedStageSlot.COMPANION -> R.string.stage_clear_companion
+                FixedStageSlot.THIRD -> R.string.stage_clear_third
+            }))
         }
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             for((mode,label) in listOf(ScreenFit.CONTAIN to R.string.photo_contain,ScreenFit.COVER to R.string.photo_cover))
@@ -587,6 +644,7 @@ class FixedStageActivity:ComponentActivity() {
     }
 }
 
+private val stageNamePattern=Regex("[A-Za-z0-9_-]{1,64}")
 private val stageDefaultLooks=listOf(
     FixedStageAppearance(StudioLighting.NEUTRAL,StudioBackground.IVORY,null,StillAspect.SQUARE) to R.string.stage_look_catalogue,
     FixedStageAppearance(StudioLighting.WARM,StudioBackground.GRADIENT_AMBER,null,StillAspect.STORY) to R.string.stage_look_story,

@@ -9,8 +9,14 @@ from pathlib import Path
 
 SUITES = {
     "two-device-stage": {
-        "FixedStageEditorUiTest": ("projectsRouteTwoIndependentScreensThroughRotationAndReopen",),
-        "FixedStageNativeTest": ("v8ReloadRendersIndependentScreensAndReplacingSlotTwoPreservesSlotOne",),
+        "FixedStageEditorUiTest": (
+            "projectsRouteTwoIndependentScreensThroughRotationAndReopen",
+            "stageLibraryCopiesTwoDeviceProjectAndSavesOnlyTheChosenThirdScreen",
+        ),
+        "FixedStageNativeTest": (
+            "v8ReloadRendersIndependentScreensAndReplacingSlotTwoPreservesSlotOne",
+            "v9ThreeDeviceCopyRendersAndRetainsEveryIndependentScreen",
+        ),
     },
     "studio": {
         "StudioIntegrationTest": (

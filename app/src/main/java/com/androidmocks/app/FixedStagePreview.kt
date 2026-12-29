@@ -8,34 +8,52 @@ import com.androidmocks.model.StudioDevice
 import com.google.android.filament.Filament
 import com.google.android.filament.gltfio.Gltfio
 import java.nio.ByteBuffer
+import kotlin.math.hypot
 import kotlin.math.tan
 
 /** Derived presentation geometry only. v8 remains the sole saved stage format. */
-internal data class FixedStagePlacement(val offset:Float,val extent:Double) {
+internal data class FixedStagePlacement(val offset:Float,val extent:Double,val upperY:Float=0f,val thirdY:Float=0f,
+    val trio:TrioFrameBounds?=null) {
+    data class TrioFrameBounds(val horizontal:Double,val vertical:Double,val depth:Double)
     fun frontRig(aspect:Double):CameraRig {
         require(aspect.isFinite() && aspect in 0.5..3.0)
         val halfFov=tan(Math.toRadians(StudioDevice.HOME_FOV/2))
         // Bound a sphere around both original device models, leaving a margin
         // in the smaller view dimension. Keep this slice fixed and front-facing.
-        val distance=extent+extent/(halfFov*minOf(aspect,1.0))*1.10
+        val distance=trio?.let {
+            // Fit both projected axes at the nearest allowed surface depth;
+            // using a single enclosing sphere wastes space in narrow portraits.
+            it.depth+maxOf(it.horizontal/aspect,it.vertical)/halfFov*1.10
+        } ?: (extent+extent/(halfFov*minOf(aspect,1.0))*1.10)
         return CameraRig(distanceMeters=distance,verticalFovDegrees=StudioDevice.HOME_FOV)
     }
 
     companion object {
-        fun of(primary:StudioDevice,companion:StudioDevice):FixedStagePlacement {
+        fun of(primary:StudioDevice,companion:StudioDevice,third:StudioDevice?=null):FixedStagePlacement {
+            val top=maxOf(primary.boundingRadius,companion.boundingRadius)
             val offset=((primary.boundingRadius+companion.boundingRadius+0.018)/2).toFloat()
-            return FixedStagePlacement(offset,offset+maxOf(primary.boundingRadius,companion.boundingRadius))
+            if(third==null) return FixedStagePlacement(offset,offset+top)
+            // Two upper screens retain their side-of-frame identity; the third
+            // owns a separate lower lane. The spheres cannot overlap.
+            val lower=third.boundingRadius
+            val separation=((top+lower+0.018)/2).toFloat()
+            val depth=maxOf(top,lower)
+            return FixedStagePlacement(offset,maxOf(hypot(offset.toDouble(),separation.toDouble())+top,
+                separation+lower),separation,-separation,TrioFrameBounds(maxOf(offset+top,lower),separation+depth,depth))
         }
     }
 }
 
-internal class FixedStageSnapshot(val document:ProjectDocument,val primary:ScreenPixels?,val companion:ScreenPixels?) {
+internal class FixedStageSnapshot(val document:ProjectDocument,val primary:ScreenPixels?,val companion:ScreenPixels?,
+    val third:ScreenPixels?=null) {
     val model=checkNotNull(document.stageCompanion)
-    val placement=FixedStagePlacement.of(document.scene.device,model.device)
+    val thirdModel=document.stageThird
+    val placement=FixedStagePlacement.of(document.scene.device,model.device,thirdModel?.device)
 
     init {
         require((document.screenMedia!=null)==(primary!=null))
         require((model.screenMedia!=null)==(companion!=null))
+        require((thirdModel?.screenMedia!=null)==(third!=null))
     }
 }
 
@@ -52,6 +70,7 @@ internal object FixedStagePreview {
         val scene=snapshot.document.scene
         val primaryBytes=ByteBuffer.wrap(asset(scene.device.assetName))
         val companionBytes=ByteBuffer.wrap(asset(snapshot.model.device.assetName))
+        val thirdBytes=snapshot.thirdModel?.let { ByteBuffer.wrap(asset(it.device.assetName)) }
         val probe=asset("studio-reflections.amibl")
         val session=RenderSession.open(primaryBytes,probe)
         try {
@@ -59,7 +78,7 @@ internal object FixedStagePreview {
             session.background(scene.background,scene.customBackgroundRgb)
             session.lighting(scene.lighting)
             session.finish(scene.finish)
-            session.attachFixedStage(snapshot,companionBytes)
+            session.attachFixedStage(snapshot,companionBytes,thirdBytes)
             return session
         } catch(fatal:NativeCleanupFailure) {
             throw fatal // Never guess ownership after a failed native mutation.

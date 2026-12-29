@@ -109,7 +109,11 @@ class StudioPushInstrumentationTest(unittest.TestCase):
 
     def test_two_device_proof_is_branch_scoped_and_cannot_pass_one_case(self):
         expected = SUITES["two-device-stage"]
-        self.assertEqual(2, len(verify_instrumentation(record(expected), expected)))
+        self.assertEqual(4, sum(map(len, expected.values())))
+        self.assertEqual(4, len(verify_instrumentation(record(expected), expected)))
+        removed_trio = {**expected, "FixedStageNativeTest": expected["FixedStageNativeTest"][:1]}
+        with self.assertRaises(ValueError):
+            verify_instrumentation(record(removed_trio), expected)
         for key in expected:
             with self.assertRaises(ValueError):
                 verify_instrumentation(record({key: expected[key]}), expected)

@@ -673,6 +673,7 @@ class MainActivity : ComponentActivity() {
                     projectForkRange!=null -> R.string.motion_copy_review
                     else -> R.string.project_list
                 }),
+                cancelEnabled=!busy,
                 onDismiss={ origin -> closeProjectDialog(generation,origin) },
                 status={
                     if(projectActionFailed) Text(stringResource(R.string.project_action_failed))
@@ -692,9 +693,10 @@ class MainActivity : ComponentActivity() {
                     }
                     if(projectForkRange!=null) Text(stringResource(R.string.motion_copy_review_note))
                     if(!reviewRecovery) {
+                        val copyNameIme=if(projectForkRange!=null) Modifier.saveCopyNameIme(enabled=!busy) else Modifier
                         OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
                             enabled=!busy,singleLine=true,
-                            modifier=Modifier.fillMaxWidth().studioActionId(StudioActionId.PROJECT_NAME),
+                            modifier=Modifier.fillMaxWidth().studioActionId(StudioActionId.PROJECT_NAME).then(copyNameIme),
                             label={ Text(stringResource(R.string.project_name)) },
                             keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
                             keyboardActions=KeyboardActions(onDone={ finishTyping() }))
@@ -730,11 +732,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 },
-                actions={ finishTyping,cancel ->
-                    TextButton(onClick=cancel,enabled=!busy,
-                        modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_PROJECTS)) {
-                        Text(stringResource(android.R.string.cancel))
-                    }
+                actions={ finishTyping ->
                     if(saved!=null && (reviewRecovery || projectName.isEmpty())) {
                         TextButton(onClick={ finishTyping(); openProject(saved) },enabled=!busy,
                             modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.OPEN_SAVED_COPY)) {

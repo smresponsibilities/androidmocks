@@ -559,6 +559,9 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var screenMaterial: com.google.android.filament.MaterialInstance? = null
     private var companionAsset: FilamentAsset? = null
     private var companionScreen: Pair<com.google.android.filament.MaterialInstance,Texture>? = null
+    private var trioDepth:Double?=null
+    private var thirdAsset: FilamentAsset? = null
+    private var thirdScreen: Pair<com.google.android.filament.MaterialInstance,Texture>? = null
     var studioDevice: StudioDevice? = null
     private var focusRig = CameraRig.Default
     private var backdrop: FilamentAsset? = null
@@ -650,10 +653,25 @@ internal class RenderSession private constructor(private val engine: Engine) {
                 loader.destroyAsset(it)
             }
         }
+        lifetime.register(Slot.THIRD_MODEL) {
+            thirdAsset?.let {
+                thirdAsset=null
+                world.removeEntities(it.entities)
+                loader.destroyAsset(it)
+            }
+        }
         lifetime.register(Slot.SCREEN_TEXTURE) { destroyScreenTexture() }
         lifetime.register(Slot.COMPANION_SCREEN) {
             companionScreen?.let { (material,texture) ->
                 companionScreen=null
+                engine.destroyMaterialInstance(material)
+                engine.destroyTexture(texture)
+                engine.flushAndWait()
+            }
+        }
+        lifetime.register(Slot.THIRD_SCREEN) {
+            thirdScreen?.let { (material,texture) ->
+                thirdScreen=null
                 engine.destroyMaterialInstance(material)
                 engine.destroyTexture(texture)
                 engine.flushAndWait()
@@ -800,49 +818,53 @@ internal class RenderSession private constructor(private val engine: Engine) {
         return requireNotNull(staged) to next
     }
 
-    /** Only the isolated fixed-stage session calls this. Attach distinct assets to one scene. */
-    internal fun attachFixedStage(snapshot:FixedStageSnapshot,companionBytes:ByteBuffer) {
+    /** Only the isolated fixed-stage session calls this. Every slot owns its own native assets. */
+    internal fun attachFixedStage(snapshot:FixedStageSnapshot,companionBytes:ByteBuffer,thirdBytes:ByteBuffer?=null) {
         lifetime.requireReady()
-        check(studioSession && companionAsset==null && !surfaceBound)
+        check(studioSession && companionAsset==null && thirdAsset==null && !surfaceBound)
         val primary=requireNotNull(model)
         val document=snapshot.document
         val second=checkNotNull(document.stageCompanion)
-        check(studioDevice==document.scene.device)
+        check((document.stageThird!=null)==(thirdBytes!=null) && studioDevice==document.scene.device)
         val world=requireNotNull(scene)
         val loader=requireNotNull(assets)
-        val asset=requireNotNull(loader.createAsset(companionBytes))
-        companionAsset=asset
-        requireNotNull(resources).loadResources(asset)
-        asset.releaseSourceData()
         val transforms=engine.transformManager
-        fun position(asset:FilamentAsset,x:Float) {
+        fun position(asset:FilamentAsset,x:Float,y:Float) {
             val instance=transforms.getInstance(asset.root)
             check(instance!=0)
             transforms.setTransform(instance,floatArrayOf(
-                1f,0f,0f,0f, 0f,1f,0f,0f, 0f,0f,1f,0f, x,0f,0f,1f))
+                1f,0f,0f,0f, 0f,1f,0f,0f, 0f,0f,1f,0f, x,y,0f,1f))
         }
-        position(primary,-snapshot.placement.offset)
-        position(asset,snapshot.placement.offset)
-        // Each glTF owns its finish and default screen. The override samples a
-        // separate texture; replacing the companion never mutates the primary.
-        finishModel(asset,second.finish)
-        val manager=engine.renderableManager
-        manager.setLayerMask(manager.getInstance(asset.getEntitiesByName("screen-glare").single()),0xff,0)
-        configureModelShadows(asset)
-        snapshot.companion?.let { pixels ->
-            val screen=manager.getInstance(asset.getEntitiesByName("screen").single())
-            check(screen!=0 && manager.getPrimitiveCount(screen)==1)
-            val staged=allocateStudioScreen(requireNotNull(manager.getMaterialInstanceAt(screen,0)),pixels)
-            companionScreen=staged
-            try {
-                manager.setMaterialInstanceAt(screen,0,staged.first)
-                engine.flushAndWait()
-            } catch(failure:RuntimeException) {
-                throw NativeCleanupFailure(Slot.COMPANION_SCREEN,failure)
+        fun attachSlot(bytes:ByteBuffer,slot:StageCompanion,pixels:ScreenPixels?,x:Float,y:Float,third:Boolean) {
+            val asset=requireNotNull(loader.createAsset(bytes))
+            if(third) thirdAsset=asset else companionAsset=asset
+            requireNotNull(resources).loadResources(asset)
+            asset.releaseSourceData()
+            position(asset,x,y)
+            finishModel(asset,slot.finish)
+            val manager=engine.renderableManager
+            manager.setLayerMask(manager.getInstance(asset.getEntitiesByName("screen-glare").single()),0xff,0)
+            configureModelShadows(asset)
+            pixels?.let {
+                val screen=manager.getInstance(asset.getEntitiesByName("screen").single())
+                check(screen!=0 && manager.getPrimitiveCount(screen)==1)
+                val staged=allocateStudioScreen(requireNotNull(manager.getMaterialInstanceAt(screen,0)),it)
+                if(third) thirdScreen=staged else companionScreen=staged
+                try {
+                    manager.setMaterialInstanceAt(screen,0,staged.first)
+                    engine.flushAndWait()
+                } catch(failure:RuntimeException) {
+                    throw NativeCleanupFailure(if(third) Slot.THIRD_SCREEN else Slot.COMPANION_SCREEN,failure)
+                }
             }
+            world.addEntities(asset.entities)
         }
+        val placement=snapshot.placement
+        trioDepth=placement.trio?.depth
+        position(primary,-placement.offset,placement.upperY)
+        attachSlot(companionBytes,second,snapshot.companion,placement.offset,placement.upperY,false)
+        if(thirdBytes!=null) attachSlot(thirdBytes,checkNotNull(document.stageThird),snapshot.third,0f,placement.thirdY,true)
         snapshot.primary?.let(::setScreen)
-        world.addEntities(asset.entities)
     }
 
     private fun setDiagnosticScreen(pixels: ScreenPixels) {
@@ -1071,7 +1093,12 @@ internal class RenderSession private constructor(private val engine: Engine) {
         val lens = camera ?: return
         val eye = rig.position
         val up = rig.up
-        val (near,far) = studioDevice?.clipping(rig,gradientActive) ?: (.001 to 100.0)
+        val (near,far) = trioDepth?.let { depth ->
+            // Stage cameras are fixed front-facing. Include the largest of
+            // all three models rather than only the primary device's depth.
+            val near=(rig.distanceMeters-depth-.02).coerceAtLeast(.001)
+            near to maxOf(near+.1,rig.distanceMeters+depth+.02,if(gradientActive) 12.0 else 2.5)
+        } ?: (studioDevice?.clipping(rig,gradientActive) ?: (.001 to 100.0))
         lens.setProjection(rig.verticalFovDegrees, width.toDouble() / height, near, far, Camera.Fov.VERTICAL)
         if (focusRig.verticalFovDegrees != rig.verticalFovDegrees) {
             focusRig = rig

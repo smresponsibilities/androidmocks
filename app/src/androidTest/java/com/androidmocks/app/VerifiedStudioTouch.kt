@@ -38,12 +38,15 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             val rootBounds=Rect().also(owner::getBoundsInScreen)
             val nodes=nodesIn(listOf(owner))
             val matches=nodes.filter(::tagged)
-            val candidate=matches.singleOrNull() ?: run {
-                last="tagged=${matches.size} matchingLabel=${nodes.count { labelMatches(it,label) }}"
-                return null
-            }
-            if(!candidate.refresh() || !tagged(candidate)) {
-                last="obsolete tagged node"
+            // A cached descendant is not an action. Require exactly one
+            // fresh, visible, same-window candidate; still fail for two live
+            // controls regardless of their bounds, labels or enabled state.
+            val fresh=matches.filter { it.refresh() && tagged(it) }
+            val owned=fresh.filter { it.windowId==owner.windowId && it.packageName?.toString()==studioPackage }
+            val eligible=owned.filter { it.isVisibleToUser }.distinct()
+            val candidate=eligible.singleOrNull() ?: run {
+                last="tagged=${matches.size} fresh=${fresh.size} owned=${owned.size} " +
+                    "liveOwnedVisible=${eligible.size} matchingLabel=${nodes.count { labelMatches(it,label) }}"
                 return null
             }
             val bounds=Rect().also(candidate::getBoundsInScreen)
@@ -186,7 +189,14 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         fun hasVisible(tag:String)=nodes.any {
             it.viewIdResourceName?.substringAfterLast('/')==tag && it.isVisibleToUser
         }
-        return "recoveryWindow{inspected=${windows.size} apps=${applicationWindows.size} " +
+        val activeKind=when(active?.packageName?.toString()) {
+            null -> "none"
+            studioPackage -> "studio"
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.packageName -> "test"
+            "android", "com.android.systemui" -> "system"
+            else -> "external"
+        }
+        return "recoveryWindow{inspected=${windows.size} apps=${applicationWindows.size} activeKind=$activeKind " +
             "studioActive=${active?.packageName?.toString()==studioPackage} " +
             "studioFocused=${focusedApplication?.root?.packageName?.toString()==studioPackage} " +
             "expectedWindowActive=${expectedWindowId!=null && active?.windowId==expectedWindowId} " +
@@ -290,6 +300,18 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
     fun tapAboveKeyboard(id:Int,tag:String,windowId:Int):TouchReceipt {
         val candidate=target(id,tag,imeRequired=true)
         assertEquals("The keyboard action must remain in the same project dialog",windowId,candidate.windowId)
+        return injectTouch(tag,candidate)
+    }
+
+    /** The real Cancel target must be in the fixed header, not the IME or scrollable form. */
+    fun tapProjectHeaderCancelAboveKeyboard(windowId:Int):TouchReceipt {
+        val tag=StudioActionId.CLOSE_PROJECTS
+        val candidate=target(android.R.string.cancel,tag,imeRequired=true)
+        val (owner,field)=editableField(StudioActionId.PROJECT_NAME)
+        assertEquals(windowId,owner.windowId)
+        assertEquals(windowId,candidate.windowId)
+        val fieldBounds=Rect().also(field::getBoundsInScreen)
+        assertTrue("The live Cancel target must be above the editable form",candidate.bounds.bottom<=fieldBounds.top)
         return injectTouch(tag,candidate)
     }
 

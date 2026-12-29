@@ -27,6 +27,10 @@ class DocumentationChecks(unittest.TestCase):
         (self.root / 'docs/PRIVACY.md').unlink()
         self.assertIn('required file missing', self.errors())
 
+    def test_missing_android_workflow(self):
+        (self.root / '.github/workflows/android.yml').unlink()
+        self.assertIn('.github/workflows/android.yml: required file missing', self.errors())
+
     def test_broken_link(self):
         self.append('README.md', '\n[missing](docs/no.md)\n')
         self.assertIn('broken local link', self.errors())

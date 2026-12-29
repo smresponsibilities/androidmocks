@@ -1,6 +1,6 @@
 # Image export
 
-Freeze scene and requested dimensions. Render offscreen using same camera/material pipeline; asynchronous readback with explicit stride, orientation and color format. PNG supports transparent background; JPEG requires explicit opaque background and quality. Offer aspect presets 1:1, 4:5, 3:4, 9:16, 16:9 and custom bounded dimensions. Start at 1080p-class sizes, query maximum texture/target sizes and estimated memory before 2K/4K or larger. No guaranteed 3x export until tested.
+Freeze scene and requested dimensions. Render offscreen using the same camera/material pipeline; asynchronous readback with explicit stride, orientation and color format. PNG supports transparent background; JPEG requires explicit opaque background and quality. The original GLES prototype exposed an opaque/transparent PNG choice: transparent output clears the background to alpha zero and excludes the preview-only focus-plane guide; opaque output uses the selected background preset. Offer aspect presets 1:1, 4:5, 3:4, 9:16, 16:9 and custom bounded dimensions. Start at 1080p-class sizes, query maximum texture/target sizes and estimated memory before 2K/4K or larger. No guaranteed 3x export until tested.
 
 ## Output transaction
 
@@ -123,3 +123,5 @@ does not undo the Sharesheet or interrupt an external provider write. No tempora
 URI grant or in-flight action is added to saved projects. The export-state
 regressions check all three destinations and stale callbacks; native control
 timing and provider UI remain device acceptance gates.
+
+The current Studio candidate uses its own Filament offscreen still path; see the [Studio shipping plan](STUDIO_SHIPPING_PLAN.md).

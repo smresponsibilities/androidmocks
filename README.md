@@ -2,7 +2,7 @@
 
 An independent, offline-first Android studio for turning screenshots and screen recordings into 3D device mockups.
 
-**Status: Studio integration candidate.** See [shipping plan](docs/STUDIO_SHIPPING_PLAN.md). No public release or supported-device certification yet.
+**Status: Studio integration candidate.** See [shipping plan](docs/STUDIO_SHIPPING_PLAN.md). No public release or supported-device certification yet. The original OpenGL prototype remains in the [decision history](docs/adr/README.md); it is not a second launcher in this build.
 
 ## Start here
 

@@ -1,5 +1,6 @@
 package com.androidmocks.app
 
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,13 +9,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -32,20 +34,38 @@ internal fun StudioProjectDialog(
     form:@Composable ColumnScope.(finishTyping:()->Unit)->Unit,
     actions:@Composable FlowRowScope.(finishTyping:()->Unit)->Unit,
 ) {
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(
+    // The platform back path can dismiss the dialog too. Scope its cleanup to
+    // the mounted dialog, exactly like its own Cancel, and drop it on disposal.
+    val inputCleanup=remember { arrayOfNulls<()->Unit>(1) }
+    val dismiss=rememberUpdatedState(onDismiss)
+    val close=remember {
+        {
+            inputCleanup[0]?.invoke()
+            dismiss.value()
+        }
+    }
+    Dialog(onDismissRequest=close,properties=DialogProperties(
         usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
         // These belong to the dialog Window, not the editor Activity it covers.
         val focus=LocalFocusManager.current
-        val keyboard=LocalSoftwareKeyboardController.current
-        val finishTyping=remember(focus,keyboard) {
-            { focus.clearFocus(); keyboard?.hide(); Unit }
+        val dialogView=LocalView.current
+        val finishTyping=remember(focus,dialogView) {
+            {
+                // Hide against this dialog's token before clearing its editable
+                // focus. A late or unfocused dialog must not hide a successor's IME.
+                val owner=dialogView.windowToken.takeIf { dialogView.hasWindowFocus() }
+                if(owner!=null) dialogView.context.getSystemService(InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(owner,0)
+                focus.clearFocus(force=true)
+            }
         }
-        val dismiss=rememberUpdatedState(onDismiss)
+        DisposableEffect(finishTyping) {
+            inputCleanup[0]=finishTyping
+            onDispose { inputCleanup[0]=null }
+        }
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),contentAlignment=Alignment.Center) {
-            // Dismissal lets the dialog window retire its own input connection.
-            // A late explicit hide from a cancelled form must not affect its successor.
-            Box(Modifier.matchParentSize().pointerInput(Unit) {
-                detectTapGestures { dismiss.value() }
+            Box(Modifier.matchParentSize().pointerInput(close) {
+                detectTapGestures { close() }
             })
             Surface(
                 modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)

@@ -24,7 +24,8 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
     /** A real screen touch in the exact labelled Android action, not a click
      * on a stale virtual node or coordinates inferred from the screenshot.
      */
-    private fun target(id:Int,tag:String,imeRequired:Boolean=false,expectEnabled:Boolean=true):CompactTapTarget {
+    private fun target(id:Int,tag:String,imeRequired:Boolean=false,expectEnabled:Boolean=true,
+        requireImeGone:Boolean=false):CompactTapTarget {
         val label=context.getString(id)
         val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()
         var last="no foreground Studio window"
@@ -56,7 +57,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             // An old IME can still cover a normal button during window handoff,
             // even when Android reports the Studio dialog as the active window.
             val aboveKeyboard=if(imeRequired) ime!=null && bounds.bottom<=ime.top
-                else ime==null || !Rect.intersects(ime,bounds)
+                else ime==null || !requireImeGone && !Rect.intersects(ime,bounds)
             last="labelled=$labelled directLabel=$directLabel visible=${candidate.isVisibleToUser} " +
                 "enabled=${candidate.isEnabled} clickable=${candidate.isClickable} clickAction=$canClick " +
                 "inForegroundBounds=$contained widthPx=${bounds.width()} heightPx=${bounds.height()} " +
@@ -95,7 +96,10 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
     }
 
     fun assertActionable(id:Int,tag:String) { target(id,tag) }
-    fun assertDisabled(id:Int,tag:String) { target(id,tag,expectEnabled=false) }
+    fun assertDisabled(id:Int,tag:String,windowId:Int?=null,requireImeGone:Boolean=false) {
+        val candidate=target(id,tag,expectEnabled=false,requireImeGone=requireImeGone)
+        if(windowId!=null) assertEquals("Disabled confirmation must still be in its original dialog",windowId,candidate.windowId)
+    }
 
     /** Used only after a positive, fresh assertion established this window. */
     fun assertAbsent(tag:String) {
@@ -114,7 +118,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         awaitVisibleLabel(StudioActionId.PROJECT_RECOVERY_COPY,label,ownedVisibleChild=true)
 
     fun awaitVisibleLabel(tag:String,label:String,windowId:Int?=null,selectedTab:Boolean=false,
-        ownedVisibleChild:Boolean=false,allowImeFocus:Boolean=false) {
+        ownedVisibleChild:Boolean=false,allowImeFocus:Boolean=false,requireImeGone:Boolean=false) {
         var last="no foreground Studio window"
         var lastClear=Long.MIN_VALUE
         val deadline=SystemClock.elapsedRealtime()+22_000L
@@ -143,12 +147,39 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
                             it.refresh() && it.isVisibleToUser && labelMatches(it,label)
                     }
                 }==true
-                last="tagged=${nodes.size} refreshed=$fresh owner=$sameOwner visible=$visible exactLabel=$exact selected=$selected"
-                if(visible && exact && selected) return
+                val imeGone=!requireImeGone || keyboardBounds()==null
+                last="tagged=${nodes.size} refreshed=$fresh owner=$sameOwner visible=$visible exactLabel=$exact " +
+                    "selected=$selected imeGone=$imeGone"
+                if(visible && exact && selected && imeGone) return
             } else last="no matching foreground Studio window"
             SystemClock.sleep(100L)
         } while(SystemClock.elapsedRealtime()<deadline)
-        throw AssertionError("Compact Studio state '$tag' did not expose the expected visible label: $last")
+        val witness=if(tag==StudioActionId.PROJECT_COPY_SAVED) "; ${recoveryWindowWitness(windowId)}" else ""
+        throw AssertionError("Compact Studio state '$tag' did not expose the expected visible label: $last$witness")
+    }
+
+    /** One failure snapshot. Only fixed field names, capped counts and booleans:
+     * never serialize window/node text, descriptions, IDs, coordinates, or other app names. */
+    fun recoveryWindowWitness(expectedWindowId:Int?=null):String {
+        val windows=ui.windows.take(8)
+        val active=ui.rootInActiveWindow
+        val applicationWindows=windows.filter { it.type==AccessibilityWindowInfo.TYPE_APPLICATION }
+        val focusedApplication=applicationWindows.singleOrNull { it.isFocused }
+        val studio=active?.takeIf { it.packageName?.toString()==studioPackage }
+            ?: focusedApplication?.root?.takeIf { it.packageName?.toString()==studioPackage }
+        val nodes=studio?.let { nodesIn(listOf(it)) }.orEmpty()
+        fun hasVisible(tag:String)=nodes.any {
+            it.viewIdResourceName?.substringAfterLast('/')==tag && it.isVisibleToUser
+        }
+        return "recoveryWindow{inspected=${windows.size} apps=${applicationWindows.size} " +
+            "studioActive=${active?.packageName?.toString()==studioPackage} " +
+            "studioFocused=${focusedApplication?.root?.packageName?.toString()==studioPackage} " +
+            "expectedWindowActive=${expectedWindowId!=null && active?.windowId==expectedWindowId} " +
+            "imeVisible=${keyboardBounds()!=null} " +
+            "fieldVisible=${hasVisible(StudioActionId.PROJECT_NAME)} " +
+            "confirmVisible=${hasVisible(StudioActionId.CREATE_PROJECT)} " +
+            "receiptVisible=${hasVisible(StudioActionId.PROJECT_COPY_SAVED)} " +
+            "openVisible=${hasVisible(StudioActionId.OPEN_SAVED_COPY)}}"
     }
 
     private fun inspectEditableField(id:String):Pair<AccessibilityNodeInfo,AccessibilityNodeInfo>? {
@@ -172,10 +203,11 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
     }
 
     /** Enter a synthetic name through Android's actual editable virtual node. */
-    fun enterProjectName(value:String)=replaceEditableText(StudioActionId.PROJECT_NAME,value)
+    fun enterProjectName(value:String,windowId:Int?=null)=replaceEditableText(StudioActionId.PROJECT_NAME,value,windowId)
 
-    fun replaceEditableText(id:String,value:String) {
+    fun replaceEditableText(id:String,value:String,windowId:Int?=null) {
         val (owner,field)=editableField(id)
+        if(windowId!=null) assertEquals("Text input must stay in its original real window",windowId,owner.windowId)
         val action=AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT.id
         val arguments=android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)

@@ -716,7 +716,7 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 actions={ finishTyping ->
-                    TextButton(onClick=dismiss,enabled=!busy,
+                    TextButton(onClick={ finishTyping(); dismiss() },enabled=!busy,
                         modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_PROJECTS)) {
                         Text(stringResource(android.R.string.cancel))
                     }

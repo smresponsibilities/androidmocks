@@ -1381,14 +1381,27 @@ class StudioIntegrationTest {
                 dismissStudioExport(scenario,"unsaved recreation")
                 fun recovery() = verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
                 recovery()
-                verifiedStudioWindow { it.enterProjectName(cancelledId) }
-                verifiedStudioAction(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS)
+                verifiedStudioWindow { touch ->
+                    val window=touch.focusProjectNameWithKeyboard()
+                    touch.enterProjectName(cancelledId,window)
+                    touch.tapAboveKeyboard(android.R.string.cancel,StudioActionId.CLOSE_PROJECTS,window)
+                }
                 assertEquals(ProjectStorage.Loaded.Missing,store.load(cancelledId).get(15,TimeUnit.SECONDS))
+                awaitResumedStudioFocus(scenario)
                 recovery()
-                verifiedStudioWindow { it.enterProjectName(copyId) }
-                verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
-                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
-                    context.getString(R.string.project_copy_saved,copyId)) }
+                verifiedStudioWindow { touch ->
+                    val window=touch.focusProjectNameWithKeyboard()
+                    touch.enterProjectName(copyId,window)
+                    touch.tapAboveKeyboard(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,window)
+                    try {
+                        touch.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
+                            context.getString(R.string.project_copy_saved,copyId),windowId=window,requireImeGone=true)
+                    } catch(failure:AssertionError) {
+                        // A completed file without a foreground receipt is distinct
+                        // from a confirmation that never reached the durable write.
+                        throw AssertionError("${failure.message}; copyOnDisk=${java.io.File(context.filesDir,"studio/projects/$copyId/project.json").isFile}",failure)
+                    }
+                }
                 expectedCopy=authored.fork(copyId,false)
                 assertEquals(expectedCopy,(store.load(copyId).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value)
                 assertArrayEquals(originalBytes,primary.readBytes())
@@ -1570,13 +1583,17 @@ class StudioIntegrationTest {
                 assertTrue(store.flush(sourceId).get(15,TimeUnit.SECONDS).isFailure)
                 verifiedStudioWindow { it.awaitRecoveryLabel(context.getString(R.string.project_recovery_copy)) }
                 verifiedStudioAction(R.string.project_recovery_copy,StudioActionId.PROJECT_RECOVERY_COPY)
-                verifiedStudioWindow { it.enterProjectName(copyId) }
-                verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,tap=false)
+                var copyWindow=-1
+                verifiedStudioWindow { touch ->
+                    copyWindow=touch.focusProjectNameWithKeyboard()
+                    touch.enterProjectName(copyId,copyWindow)
+                }
                 withProjectLoadBlocked(store) {
-                    verifiedStudioAction(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
-                    verifiedStudioWindow {
-                        it.assertDisabled(R.string.project_create_copy,StudioActionId.CREATE_PROJECT)
-                        it.assertAbsent(StudioActionId.PROJECT_COPY_SAVED)
+                    verifiedStudioWindow { touch ->
+                        touch.tapAboveKeyboard(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,copyWindow)
+                        touch.assertDisabled(R.string.project_create_copy,StudioActionId.CREATE_PROJECT,
+                            windowId=copyWindow,requireImeGone=true)
+                        touch.assertAbsent(StudioActionId.PROJECT_COPY_SAVED)
                     }
                     assertFalse("The test must rotate before the durable fork",copyFile.exists())
                     scenario.recreate()
@@ -2243,7 +2260,10 @@ class StudioIntegrationTest {
             if(focused) return
             SystemClock.sleep(40L)
         } while(SystemClock.elapsedRealtime()<deadline)
-        fail("The resumed Studio did not own input focus after the recovery handoff")
+        verifiedStudioWindow { touch ->
+            fail("The resumed Studio did not own input focus after the recovery handoff: " +
+                "activityState=${scenario.state} ${touch.recoveryWindowWitness()}")
+        }
     }
 
     private fun verifiedStudioWindow(block:(VerifiedStudioTouch)->Unit) {

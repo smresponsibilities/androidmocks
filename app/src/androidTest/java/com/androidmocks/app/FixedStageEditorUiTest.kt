@@ -103,7 +103,7 @@ class FixedStageEditorUiTest {
             click(id)
             actions.waitFor("the actual picker callback") { choice.get()==null }
         }
-        data class StageFrame(val pixels:IntArray,val width:Int,val height:Int) {
+        data class StageFrame(val pixels:IntArray,val width:Int,val height:Int,val viewWidth:Int,val viewHeight:Int) {
             fun changed(other:StageFrame,outer:Boolean):Int {
                 assertEquals(width,other.width)
                 assertEquals(height,other.height)
@@ -163,21 +163,31 @@ class FixedStageEditorUiTest {
             val revision=FixedStageRevision.of(loadStage())
             val idleAction=context.getString(R.string.stage_back_projects)
             val receipt=AtomicReference<FixedStageDraw?>()
-            actions.waitFor("a committed preview for the exact saved stage revision and its real visible bounds") {
-                val image=actions.label(label) ?: return@waitFor false
-                if(actions.label(idleAction)?.isEnabled!=true) return@waitFor false
-                val screen=Rect().also(image::getBoundsInScreen)
+            var proof="waiting-for-image"
+            actions.waitFor("a committed preview for the exact saved stage revision and its real visible bounds",
+                detail={ proof }) {
+                val image=actions.label(label)
+                val idle=actions.label(idleAction)?.isEnabled==true
+                val screen=image?.let { Rect().also(it::getBoundsInScreen) }
                 instrument.runOnMainSync {
                     val shown=owner.currentPreviewDraw()
-                    if(shown!=null && active.get()===owner && owner.hasWindowFocus() &&
-                        shown.frame.revision==revision) {
-                        val decor=owner.window.decorView
-                        val screenOrigin=IntArray(2)
-                        decor.getLocationOnScreen(screenOrigin)
-                        val native=Rect(shown.boundsInWindow).apply { offset(screenOrigin[0],screenOrigin[1]) }
-                        val visible=Rect()
-                        if(decor.getGlobalVisibleRect(visible) && visible.contains(native) &&
-                            native==screen && native.width()>=100 && native.height()>=72) receipt.set(shown)
+                    when {
+                        active.get()!==owner || !owner.hasWindowFocus() -> proof="owned-window-not-focused"
+                        shown==null -> proof="draw-not-committed imageVisible=${image!=null} editorIdle=$idle"
+                        shown.frame.revision!=revision -> proof="different-saved-revision"
+                        screen==null || !idle -> proof="committed-draw-awaiting-visible-image editorIdle=$idle"
+                        else -> {
+                            val decor=owner.window.decorView
+                            val screenOrigin=IntArray(2)
+                            decor.getLocationOnScreen(screenOrigin)
+                            val native=Rect(shown.boundsInWindow).apply { offset(screenOrigin[0],screenOrigin[1]) }
+                            val visible=Rect()
+                            val fullyVisible=decor.getGlobalVisibleRect(visible) && visible.contains(native)
+                            val boundsMatch=native==screen
+                            val largeEnough=native.width()>=100 && native.height()>=72
+                            proof="drawn-window fullyVisible=$fullyVisible boundsMatch=$boundsMatch sizeOK=$largeEnough"
+                            if(fullyVisible && boundsMatch && largeEnough) receipt.set(shown)
+                        }
                     }
                 }
                 receipt.get()!=null
@@ -215,7 +225,7 @@ class FixedStageEditorUiTest {
                 markers(bitmap,wanted).assertCorrect("Window PixelCopy generation ${shown.frame.generation}; crop=$crop source=$sourceMarkers")
                 val pixels=IntArray(bitmap.width*bitmap.height)
                 bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
-                return StageFrame(pixels,bitmap.width,bitmap.height)
+                return StageFrame(pixels,bitmap.width,bitmap.height,crop.width(),crop.height())
             } finally { bitmap.recycle() }
         }
 
@@ -269,6 +279,8 @@ class FixedStageEditorUiTest {
                     loadStage().scene.lighting==com.androidmocks.model.StudioLighting.WARM
                 }
                 val litPixels=preview(Color.GREEN)
+                assertEquals("Lighting updates within the same measured Stage width",beforePixels.viewWidth,litPixels.viewWidth)
+                assertEquals("Lighting updates within the same measured Stage height",beforePixels.viewHeight,litPixels.viewHeight)
                 assertTrue("A different lighting preset must change actual Studio pixels",
                     beforePixels.changed(litPixels,outer=false)>=48)
                 click(R.string.gradient_slate)
@@ -345,10 +357,11 @@ class FixedStageEditorUiTest {
             it.isVisibleToUser && (it.text?.toString()==text || it.contentDescription?.toString()==text)
         }?.singleOrNull()
 
-        fun waitFor(reason:String,ready:()->Boolean) {
+        fun waitFor(reason:String,detail:(()->String)?=null,ready:()->Boolean) {
             val until=SystemClock.elapsedRealtime()+22_000L
             do { if(ready()) return; SystemClock.sleep(80) } while(SystemClock.elapsedRealtime()<until)
-            fail("Missing $reason; Studio owns foreground=${root()!=null}")
+            fail("Missing $reason; Studio owns foreground=${root()!=null}" +
+                (detail?.let { "; ${it()}" } ?: ""))
         }
 
         fun enterText(text:String) {

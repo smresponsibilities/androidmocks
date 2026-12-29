@@ -49,13 +49,19 @@ class FixedStageActivity:ComponentActivity() {
     private var preview by mutableStateOf<FixedStageFrame?>(null)
     private var previewAspect by mutableFloatStateOf(0f)
     private val presentation=FixedStagePresentation<FixedStageDraw>()
+    private var previewBounds by mutableStateOf<Rect?>(null)
 
-    internal fun currentPreviewDraw():FixedStageDraw?=presentation.committed
+    internal fun currentPreviewDraw():FixedStageDraw?=presentation.committed?.takeIf {
+        it.frame===preview && it.boundsInWindow==previewBounds
+    }
 
     private fun clearPreview(resetAspect:Boolean=false) {
         presentation.target(null)
         preview=null
-        if(resetAspect) previewAspect=0f
+        if(resetAspect) {
+            previewAspect=0f
+            previewBounds=null
+        }
     }
     private var busy by mutableStateOf(false)
     private var pending by mutableStateOf<Pick?>(null)
@@ -275,9 +281,7 @@ class FixedStageActivity:ComponentActivity() {
                             PickScreen(source,FixedStageSlot.COMPANION,active() && issue!=R.string.stage_not_saved)
                         }
                     }
-                    val frame=preview
-                    if(frame!=null) StagePreviewImage(frame)
-                    else if(previewAspect>0f) Spacer(Modifier.fillMaxWidth().aspectRatio(previewAspect))
+                    if(previewAspect>0f) StagePreviewImage(preview,previewAspect)
                     if(issue!=0) TextButton({open(id)},enabled=active()) { Text(stringResource(R.string.stage_reopen)) }
                     if(source!=null && companion!=null) {
                         val ready=active() && issue!=R.string.stage_not_saved
@@ -303,44 +307,50 @@ class FixedStageActivity:ComponentActivity() {
         }
     }
 
-    @Composable private fun StagePreviewImage(frame:FixedStageFrame) {
-        val bitmap=remember(frame) { frame.bitmap.asImageBitmap() }
-        val placement=remember(frame) { Rect() }
-        val lastDraw=remember(frame) { arrayOfNulls<FixedStageDraw>(1) }
-        Image(bitmap,stringResource(R.string.stage_preview_description),Modifier.fillMaxWidth()
-            .aspectRatio(frame.bitmap.width.toFloat()/frame.bitmap.height)
+    @Composable private fun StagePreviewImage(frame:FixedStageFrame?,aspect:Float) {
+        // Keep one layout node while the old image is replaced. A bitmap update
+        // at the same dimensions need not deliver another placement callback.
+        val bitmap=remember(frame) { frame?.bitmap?.asImageBitmap() }
+        val lastDraw=remember { arrayOfNulls<FixedStageDraw>(1) }
+        Box(Modifier.fillMaxWidth().aspectRatio(aspect)
             .onGloballyPositioned { coordinates ->
                 val origin=coordinates.positionInWindow()
                 val x=origin.x.roundToInt()
                 val y=origin.y.roundToInt()
-                placement.set(x,y,x+coordinates.size.width,y+coordinates.size.height)
+                previewBounds=Rect(x,y,x+coordinates.size.width,y+coordinates.size.height)
             }.drawWithContent {
+                // Reading placement in the draw phase invalidates that exact
+                // node on scroll/reflow even when Compose reuses the bitmap layer.
+                val placement=previewBounds
                 drawContent()
-                if(preview!==frame || placement.isEmpty) return@drawWithContent
-                if(lastDraw[0]?.boundsInWindow==placement) return@drawWithContent
+                if(frame==null || preview!==frame || placement==null || placement.isEmpty ||
+                    placement.width()!=size.width.roundToInt() || placement.height()!=size.height.roundToInt()
+                ) return@drawWithContent
+                val previous=lastDraw[0]
+                if(previous!=null && previous.frame===frame && previous.boundsInWindow==placement) return@drawWithContent
                 val decor=window.decorView
                 val queuedProof=Build.VERSION.SDK_INT>=29 && decor.isHardwareAccelerated
                 val draw=FixedStageDraw(frame,Rect(placement),queuedProof)
                 lastDraw[0]=draw
                 presentation.target(draw)
+                fun currentDraw()=available() && preview===frame && previewBounds==draw.boundsInWindow &&
+                    lastDraw[0]===draw
                 if(queuedProof) {
-                    // PixelCopy needs the submitted Window buffer, not an updated semantics tree.
+                    // A bitmap draw is not a submitted Window buffer yet.
                     decor.post {
-                        if(available() && preview===frame && lastDraw[0]===draw && decor.isAttachedToWindow) {
+                        if(currentDraw() && decor.isAttachedToWindow) {
                             decor.viewTreeObserver.registerFrameCommitCallback {
-                                if(available() && preview===frame) presentation.commit(draw)
+                                if(currentDraw()) presentation.commit(draw)
                             }
-                            // Registration after draw targets the next real Window buffer,
-                            // including when the editor would otherwise be completely idle.
                             decor.postInvalidateOnAnimation()
                         }
                     }
                 } else {
-                    // Older devices have no frame-commit callback. Report the completed draw
-                    // separately and let the native PixelCopy check prove its actual pixels.
-                    decor.post { if(available() && preview===frame) presentation.commit(draw) }
+                    decor.post { if(currentDraw()) presentation.commit(draw) }
                 }
-            })
+            }) {
+            if(bitmap!=null) Image(bitmap,stringResource(R.string.stage_preview_description),Modifier.matchParentSize())
+        }
     }
 
     @Composable private fun StageLook(source:ProjectDocument,enabled:Boolean) {

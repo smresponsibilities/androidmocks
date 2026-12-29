@@ -354,3 +354,37 @@ a changed or deleted project rejects the result. The project store uses a
 single serialized write lane and the existing v8 manifest/migration format.
 Only the fixed-front still preview is exposed in this slice. It does not add
 multi-device motion, arbitrary transforms, or Gallery/MP4 export.
+
+### Physical motion proof is separate from the Stage preview
+
+The two-device Stage previews still images only. A passing hosted emulator
+cannot establish safe public MP4 on a physical device. Keep the public
+control off. [Filament #10832](https://github.com/google/filament/pull/10832)
+fixed an upstream native-window timestamp issue; it is not an APK-specific
+hardware compatibility receipt.
+
+For an authorized physical proof session, install the exact debug APK and
+its matching instrumentation APK on an explicitly selected disposable
+handset. Preserve both SHA-256s together with the build fingerprint and
+Android version, omitting device serials from shared receipts. From the
+debug app, run the test-owned
+`NativeMotionCandidateTest#studioFullHdPortraitGalleryCancellationLeavesNoOutputAndFreshRetryKeepsExactMotion`
+pipeline against the actual Gallery provider; obtain only the test-owned
+`cache/studio-motion-full-hd-portrait/gallery.mp4` and `receipt.txt` via
+`adb exec-out run-as com.androidmocks.app cat`. Independently decode them:
+
+```sh
+python3 -m scripts.video_studio_motion gallery.mp4 \
+  --profile full-hd-portrait --gallery-receipt receipt.txt
+```
+
+That probe must validate 30/30 authored frames and exact timestamps,
+nonzero pending bytes before cancel, zero visibility requests on cancel,
+no pending row or scratch residue, and a fresh verified retry. Record the
+codec that actually started and
+[Android's classification for that codec](https://developer.android.com/reference/android/media/MediaCodecInfo#isHardwareAccelerated());
+the advertised candidate logged before starting it is not enough. A
+separate pre-existing, test-owned Gallery row must remain visible with
+identical bytes through both cancellation and retry. None of a software
+emulator codec, a codec-naming heuristic, hand-written test inputs, or this
+checklist substitutes for that evidence.

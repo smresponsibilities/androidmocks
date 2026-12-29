@@ -1,6 +1,9 @@
 package com.androidmocks.app
 
 import com.androidmocks.model.ScreenFit
+import com.androidmocks.model.StillAspect
+import com.androidmocks.model.StudioLighting
+import com.androidmocks.model.StudioBackground
 import com.androidmocks.model.StudioDevice
 import com.androidmocks.model.StudioFinish
 import org.junit.Assert.*
@@ -35,6 +38,23 @@ class FixedStageEditTest {
     @Test fun selectingTheAlreadySavedModelDoesNotAdvanceRevision() {
         val before=stage()
         assertSame(before,FixedStageEdit.CompanionDevice(StudioDevice.TABLET).apply(before))
+    }
+
+    @Test fun lookAndFramingPreserveBothOwnedScreensAndTheAuthoredCamera() {
+        val original=stage()
+        val lighter=FixedStageEdit.Light(StudioLighting.EDGE).apply(original)
+        val scene=FixedStageEdit.Backdrop(StudioBackground.GRADIENT_AMBER).apply(lighter)
+        val framed=FixedStageEdit.Framing(StillAspect.STORY).apply(scene)
+        assertEquals(StudioLighting.EDGE,framed.scene.lighting)
+        assertEquals(StudioBackground.GRADIENT_AMBER,framed.scene.background)
+        assertEquals(StillAspect.STORY,framed.stillExport.aspect)
+        assertEquals(original.stillExport.copy(aspect=StillAspect.STORY),framed.stillExport)
+        assertEquals(original.screenMedia,framed.screenMedia)
+        assertEquals(original.stageCompanion,framed.stageCompanion)
+        assertEquals(original.scene.studioRig,framed.scene.studioRig)
+        assertEquals(original.mediaHashes,framed.mediaHashes)
+        assertEquals(original.revision+3,framed.revision)
+        assertSame(framed,FixedStageEdit.Framing(StillAspect.STORY).apply(framed))
     }
 
     @Test fun v7IsNotAnEditableStage() {

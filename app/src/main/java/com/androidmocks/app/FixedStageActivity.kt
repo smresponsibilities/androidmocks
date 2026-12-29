@@ -24,7 +24,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.ScreenFit
-import com.androidmocks.model.StillSize
+import com.androidmocks.model.StillAspect
+import com.androidmocks.model.StudioBackground
+import com.androidmocks.model.StudioLighting
 import com.androidmocks.model.StillPixels
 import com.androidmocks.model.StudioDevice
 import java.util.concurrent.Future
@@ -116,7 +118,7 @@ class FixedStageActivity:ComponentActivity() {
                 issue=R.string.stage_preview_error
                 return@await
             }
-            val frame=StillSize(640,400)
+            val frame=FixedStagePreview.frameSize(snapshot.document.stillExport.aspect)
             val handler=Handler(Looper.getMainLooper())
             val timedOut=Runnable {
                 if(available() && epoch==expected && busy) {
@@ -238,7 +240,7 @@ class FixedStageActivity:ComponentActivity() {
                     Text(id,style=MaterialTheme.typography.titleLarge)
                     Text(stringResource(R.string.stage_devices))
                     preview?.let { Image(it.asImageBitmap(),stringResource(R.string.stage_preview_description),
-                        Modifier.fillMaxWidth().aspectRatio(1.6f)) }
+                        Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height)) }
                     if(issue!=0) TextButton({open(id)},enabled=active()) { Text(stringResource(R.string.stage_reopen)) }
                     val companion=source?.stageCompanion
                     if(source!=null && companion!=null) {
@@ -257,8 +259,43 @@ class FixedStageActivity:ComponentActivity() {
                             }
                         }
                         Slot(source,FixedStageSlot.COMPANION,companion.screenFit,companion.screenMedia!=null,ready)
+                        HorizontalDivider()
+                        StageLook(source,ready)
                     }
                 }
+            }
+        }
+    }
+
+    @Composable private fun StageLook(source:ProjectDocument,enabled:Boolean) {
+        val lights=listOf(StudioLighting.NEUTRAL to R.string.light_neutral,
+            StudioLighting.WARM to R.string.light_warm,StudioLighting.EDGE to R.string.light_edge,
+            StudioLighting.REAR to R.string.light_rear)
+        val backdrops=listOf(StudioBackground.CHARCOAL to R.string.studio_charcoal,
+            StudioBackground.IVORY to R.string.studio_ivory,StudioBackground.BLUE to R.string.studio_blue,
+            StudioBackground.GRADIENT_SLATE to R.string.gradient_slate,
+            StudioBackground.GRADIENT_AMBER to R.string.gradient_amber)
+        val frames=listOf(StillAspect.MATCH to R.string.still_match,StillAspect.SQUARE to R.string.ratio_square,
+            StillAspect.PORTRAIT to R.string.ratio_portrait,StillAspect.STORY to R.string.ratio_story,
+            StillAspect.LANDSCAPE to R.string.ratio_landscape)
+        StageChoices(R.string.studio_lighting,source.scene.lighting,lights,enabled) {
+            update(source,FixedStageEdit.Light(it))
+        }
+        StageChoices(R.string.studio_background,source.scene.background,backdrops,enabled) {
+            update(source,FixedStageEdit.Backdrop(it))
+        }
+        StageChoices(R.string.still_aspect,source.stillExport.aspect,frames,enabled) {
+            update(source,FixedStageEdit.Framing(it))
+        }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable private fun <T> StageChoices(@StringRes title:Int,current:T,options:List<Pair<T,Int>>,enabled:Boolean,choose:(T)->Unit) {
+        Text(stringResource(title),style=MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            for((value,label) in options) {
+                FilterChip(selected=current==value,onClick={choose(value)},enabled=enabled,
+                    label={Text(stringResource(label))},modifier=Modifier.heightIn(min=48.dp))
             }
         }
     }

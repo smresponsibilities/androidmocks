@@ -102,7 +102,7 @@ class FixedStageEditorUiTest {
             click(id)
             actions.waitFor("the actual picker callback") { choice.get()==null }
         }
-        fun preview(wanted:Int) {
+        fun preview(wanted:Int,ratio:Double?=null) {
             actions.scrollToTop()
             val label=context.getString(R.string.stage_preview_description)
             val owner=checkNotNull(active.get()) { "No resumed stage Activity" }
@@ -114,6 +114,8 @@ class FixedStageEditorUiTest {
             val image=checkNotNull(actions.label(label))
             val screen=Rect().also(image::getBoundsInScreen)
             assertTrue("Preview has drawable bounds: $screen",screen.width()>=100 && screen.height()>=72)
+            if(ratio!=null) assertEquals("Rendered stage preview aspect",ratio,
+                screen.width().toDouble()/screen.height(),0.06)
             val bitmap=Bitmap.createBitmap(256,160,Bitmap.Config.ARGB_8888)
             val delivered=CountDownLatch(1)
             val status=AtomicInteger(-1)
@@ -189,8 +191,26 @@ class FixedStageEditorUiTest {
                 select(R.string.stage_pick_companion,green)
                 actions.waitFor("companion-only replacement") { loadStage().stageCompanion?.screenMedia?.sha256==green.digest }
                 assertEquals(magenta.digest,loadStage().screenMedia?.sha256)
-                val saved=manifest(stageId).readBytes()
                 preview(Color.GREEN)
+                val beforeLook=loadStage()
+                click(R.string.light_warm)
+                actions.waitFor("warm Stage light persisted") {
+                    loadStage().scene.lighting==com.androidmocks.model.StudioLighting.WARM
+                }
+                click(R.string.gradient_slate)
+                actions.waitFor("Stage gradient persisted") {
+                    loadStage().scene.background==com.androidmocks.model.StudioBackground.GRADIENT_SLATE
+                }
+                click(R.string.ratio_landscape)
+                actions.waitFor("Stage landscape frame persisted") {
+                    loadStage().stillExport.aspect==com.androidmocks.model.StillAspect.LANDSCAPE
+                }
+                val withLook=loadStage()
+                assertEquals(beforeLook.screenMedia,withLook.screenMedia)
+                assertEquals(beforeLook.stageCompanion,withLook.stageCompanion)
+                assertEquals(beforeLook.scene.camera,withLook.scene.camera)
+                val saved=manifest(stageId).readBytes()
+                preview(Color.GREEN,16.0/9.0)
 
                 val portrait=checkNotNull(active.get())
                 assertTrue("rotate the emulator display",
@@ -207,10 +227,10 @@ class FixedStageEditorUiTest {
                     active.get()?.let { next -> next!==landscape && next.hasWindowFocus() &&
                         next.resources.configuration.orientation==Configuration.ORIENTATION_PORTRAIT }==true
                 }
-                preview(Color.GREEN)
+                preview(Color.GREEN,16.0/9.0)
                 click(R.string.stage_back_projects)
                 actions.click(stageId)
-                preview(Color.GREEN)
+                preview(Color.GREEN,16.0/9.0)
 
                 assertEquals("The real controls must launch exactly four picker requests",4,starts.get())
                 assertArrayEquals(saved,manifest(stageId).readBytes())

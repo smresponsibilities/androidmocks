@@ -3,6 +3,7 @@ package com.androidmocks.app
 import android.content.Context
 import com.androidmocks.model.CameraRig
 import com.androidmocks.model.StillSize
+import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StudioDevice
 import com.google.android.filament.Filament
 import com.google.android.filament.gltfio.Gltfio
@@ -40,6 +41,9 @@ internal class FixedStageSnapshot(val document:ProjectDocument,val primary:Scree
 
 /** Render an immutable stage snapshot; no project write or export permission is involved. */
 internal object FixedStagePreview {
+    /** Use the authored preview ratio, not a crop of the old landscape frame. */
+    fun frameSize(aspect:StillAspect):StillSize = aspect.size(640) ?: StillSize(640,400)
+
     /** Returns a prepared but unbound native scene to an owner on the current thread. */
     fun open(context:Context,snapshot:FixedStageSnapshot):RenderSession {
         Filament.init()

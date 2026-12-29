@@ -1,6 +1,9 @@
 package com.androidmocks.app
 
 import com.androidmocks.model.ScreenFit
+import com.androidmocks.model.StillAspect
+import com.androidmocks.model.StudioBackground
+import com.androidmocks.model.StudioLighting
 import com.androidmocks.model.StudioDevice
 import java.security.MessageDigest
 
@@ -21,6 +24,27 @@ internal sealed interface FixedStageEdit {
     data class CompanionDevice(val device:StudioDevice):FixedStageEdit {
         override fun apply(document:ProjectDocument) =
             document.edit(stageCompanion=checkNotNull(document.stageCompanion).copy(device=device))
+    }
+
+    data class Light(val lighting:StudioLighting):FixedStageEdit {
+        override fun apply(document:ProjectDocument):ProjectDocument {
+            checkNotNull(document.stageCompanion)
+            return document.edit(scene=document.scene.copy(lighting=lighting))
+        }
+    }
+
+    data class Backdrop(val background:StudioBackground):FixedStageEdit {
+        override fun apply(document:ProjectDocument):ProjectDocument {
+            checkNotNull(document.stageCompanion)
+            return document.edit(scene=document.scene.copy(background=background,customBackgroundRgb=null))
+        }
+    }
+
+    data class Framing(val aspect:StillAspect):FixedStageEdit {
+        override fun apply(document:ProjectDocument):ProjectDocument {
+            checkNotNull(document.stageCompanion)
+            return document.edit(stillExport=document.stillExport.copy(aspect=aspect))
+        }
     }
 
     data class Fit(val slot:FixedStageSlot,val fit:ScreenFit):FixedStageEdit {

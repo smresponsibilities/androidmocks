@@ -1,5 +1,7 @@
 package com.androidmocks.app
 
+import android.content.pm.ApplicationInfo
+import android.util.Log
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -14,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
@@ -62,7 +65,22 @@ internal fun StudioProjectDialog(
             inputCleanup[0]=finishTyping
             onDispose { inputCleanup[0]=null }
         }
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),contentAlignment=Alignment.Center) {
+        // The platform can acknowledge an injected tap without this dialog
+        // receiving it. Collect only press phases in debug, without consuming
+        // input or logging coordinates, text, identifiers, or other windows.
+        val probe=if(dialogView.context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0)
+            Modifier.pointerInput(dialogView) {
+                awaitPointerEventScope {
+                    while(true) {
+                        val event=awaitPointerEvent(PointerEventPass.Final)
+                        if(event.changes.any { it.pressed!=it.previousPressed }) {
+                            val phase=if(event.changes.any { it.pressed && !it.previousPressed }) "down" else "up"
+                            Log.i("AndroidMocksRecovery","dialogTouch phase=$phase focus=${dialogView.hasWindowFocus()}")
+                        }
+                    }
+                }
+            } else Modifier
+        Box(Modifier.fillMaxSize().then(probe).windowInsetsPadding(WindowInsets.safeDrawing),contentAlignment=Alignment.Center) {
             Box(Modifier.matchParentSize().pointerInput(close) {
                 detectTapGestures { close(ProjectDialogExit.BACKDROP) }
             })

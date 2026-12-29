@@ -1570,9 +1570,15 @@ class StudioIntegrationTest {
         val primary=java.io.File(root,"$sourceId/project.json")
         val backup=java.io.File(root,"$sourceId/project.json.bak")
         val copyFile=java.io.File(root,"$copyId/project.json")
+        val automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        val portrait=android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val landscape=android.content.res.Configuration.ORIENTATION_LANDSCAPE
         try {
+            assertTrue("Freeze the original display orientation",
+                automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0))
             launchProject(sourceId).use { scenario ->
                 frame(scenario,0)
+                scenario.onActivity { assertEquals(portrait,it.resources.configuration.orientation) }
                 val originalBytes=primary.readBytes()
                 assertTrue(backup.mkdir())
                 val obstruction=java.io.File(backup,"keep").apply { writeText("original still blocked") }
@@ -1599,8 +1605,26 @@ class StudioIntegrationTest {
                     }
                     assertFalse("The test must rotate before the durable fork",copyFile.exists())
                     scenario.onActivity { previousActivity=it }
-                    scenario.recreate()
-                    scenario.onActivity { assertNull(it.activeDocument) }
+                    // This test is about physical display reconfiguration, not
+                    // ActivityScenario's synthetic relaunch path. The preceding
+                    // failed-autosave test still verifies explicit recreation.
+                    assertTrue("Rotate the display with the real fork held",
+                        automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90))
+                    val deadline=SystemClock.elapsedRealtime()+5_000L
+                    var recreatedInLandscape=false
+                    do {
+                        scenario.onActivity {
+                            if(it!==previousActivity && it.resources.configuration.orientation==landscape) {
+                                assertNull("The replacement must still be waiting for actual project storage",it.activeDocument)
+                                recreatedInLandscape=true
+                            }
+                        }
+                        if(recreatedInLandscape) break
+                        SystemClock.sleep(40L)
+                    } while(SystemClock.elapsedRealtime()<deadline)
+                    assertTrue("Rotation must create a different Studio activity in landscape while the fork is blocked",
+                        recreatedInLandscape)
+                    assertFalse("The held copy cannot be published before actual rotation",copyFile.exists())
                 }
                 // Attest the rebuilt scene and durable bytes independently of
                 // whether the new Activity has received real OS input focus.
@@ -1623,9 +1647,14 @@ class StudioIntegrationTest {
                 assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
             }
         } finally {
-            backup.deleteRecursively()
-            store.delete(sourceId).get(15,TimeUnit.SECONDS)
-            store.delete(copyId).get(15,TimeUnit.SECONDS)
+            try {
+                backup.deleteRecursively()
+                store.delete(sourceId).get(15,TimeUnit.SECONDS)
+                store.delete(copyId).get(15,TimeUnit.SECONDS)
+            } finally {
+                assertTrue("Release the display orientation lock",
+                    automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE))
+            }
         }
     }
 

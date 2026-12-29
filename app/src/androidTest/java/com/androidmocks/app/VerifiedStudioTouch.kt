@@ -38,12 +38,16 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             val rootBounds=Rect().also(owner::getBoundsInScreen)
             val nodes=nodesIn(listOf(owner))
             val matches=nodes.filter(::tagged)
-            val candidate=matches.singleOrNull() ?: run {
-                last="tagged=${matches.size} matchingLabel=${nodes.count { labelMatches(it,label) }}"
-                return null
-            }
-            if(!candidate.refresh() || !tagged(candidate)) {
-                last="obsolete tagged node"
+            // A cached descendant is not an action. Require exactly one
+            // fresh, visible, same-window candidate; still fail for two live
+            // controls regardless of their bounds, labels or enabled state.
+            val eligible=matches.filter {
+                it.refresh() && tagged(it) && it.windowId==owner.windowId &&
+                    it.packageName?.toString()==studioPackage && it.isVisibleToUser
+            }.distinct()
+            val candidate=eligible.singleOrNull() ?: run {
+                last="tagged=${matches.size} liveOwnedVisible=${eligible.size} " +
+                    "matchingLabel=${nodes.count { labelMatches(it,label) }}"
                 return null
             }
             val bounds=Rect().also(candidate::getBoundsInScreen)
@@ -186,7 +190,14 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         fun hasVisible(tag:String)=nodes.any {
             it.viewIdResourceName?.substringAfterLast('/')==tag && it.isVisibleToUser
         }
-        return "recoveryWindow{inspected=${windows.size} apps=${applicationWindows.size} " +
+        val activeKind=when(active?.packageName?.toString()) {
+            null -> "none"
+            studioPackage -> "studio"
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.packageName -> "test"
+            "android", "com.android.systemui" -> "system"
+            else -> "external"
+        }
+        return "recoveryWindow{inspected=${windows.size} apps=${applicationWindows.size} activeKind=$activeKind " +
             "studioActive=${active?.packageName?.toString()==studioPackage} " +
             "studioFocused=${focusedApplication?.root?.packageName?.toString()==studioPackage} " +
             "expectedWindowActive=${expectedWindowId!=null && active?.windowId==expectedWindowId} " +

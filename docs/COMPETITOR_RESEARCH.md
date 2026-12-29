@@ -13,3 +13,7 @@ Compare browser-based mockup editors, static frame generators and desktop Blende
 ## Clean-room method
 
 Record public requirements in independent terms. Do not decompile the competitor, copy its layout, brand, screenshots, shaders or models. Prefer original asset geometry. Revisit market assumptions before v1.0; avoid marketing claims until demonstrated. See [feature parity](FEATURE_PARITY.md).
+
+## Expanded evidence
+
+See the [PoseKit reference audit](POSEKIT_REFERENCE.md) for version history, screenshot links, a timestamped walkthrough and 16 independent acceptance-oriented requirements. The vendor feature summary is not the complete current feature set.

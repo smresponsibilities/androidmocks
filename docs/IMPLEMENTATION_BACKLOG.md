@@ -20,6 +20,10 @@ Each item is open. Dependencies and exit criteria are mandatory. Use issue IDs w
 | B14 | Multi-device and text layers | B06, B10 | Memory gate, T11 |
 | B15 | Release and accessibility | B11–B14 | T10–T12, physical matrix |
 
-## Current implementation status
+## First implementation PR
 
-The prototype includes an offline Compose studio, Photo Picker import, generic OpenGL ES phone, camera orbit/zoom, labeled UV fixture, 1080p PNG output, editable body lighting, four background presets, a visible focus-plane guide, screen-depth blur and transparent PNG export. Renderer and M3 prototype limits are recorded in [ADR 0005](adr/0005-prototype-renderer.md) and [ADR 0006](adr/0006-prototype-lighting-focus.md). M0/M1 hardware gates and M3 image-quality evidence remain open until checks are retained; hosted CI is not physical Adreno/Mali or low-memory-device evidence. Keep backlog rows open until each stated acceptance criterion is satisfied. See the [roadmap](../ROADMAP.md).
+B01 only: choose compatible dependencies, create minimal Compose screen, pure model types, CI build/lint/unit and emulator launch; do not add fake renderer or assets. B02 then proves actual rendering. Keep spike branches disposable; record failures and decision changes in ADRs. See [roadmap](../ROADMAP.md).
+
+See [reviewed executable master roadmap](MASTER_ROADMAP.md) and its machine-readable ticket ledger for the expanded implementation sequence.
+
+The original GLES prototype validated the Compose import, orbiting phone, lighting/focus controls and PNG export. Its historical scope is recorded in [ADR 0005](adr/0005-prototype-renderer.md) and [ADR 0006](adr/0006-prototype-lighting-focus.md). Track this integration candidate in the [Studio shipping plan](STUDIO_SHIPPING_PLAN.md). Neither hosted emulation nor the predecessor prototype certifies physical devices.

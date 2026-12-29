@@ -1,0 +1,162 @@
+package com.androidmocks.app
+
+import com.androidmocks.model.*
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+
+/** Strict schemas v1–v8. Android's built-in JSON reader; no external dependencies.
+ * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
+ */
+internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
+    const val VERSION = 8
+    private const val LAST_SINGLE_DEVICE_VERSION = 7
+    override fun id(value: ProjectDocument) = value.projectId
+    override fun revision(value: ProjectDocument) = value.revision
+    override fun media(value: ProjectDocument) = value.mediaHashes
+    override fun archivesPreviousGeneration(previous:ProjectDocument,next:ProjectDocument) =
+        previous.stageCompanion==null && next.stageCompanion!=null
+    override fun allowsReplacement(previous:ProjectDocument,next:ProjectDocument) =
+        previous.stageCompanion==null || next.stageCompanion!=null
+    override fun retainsSameMedia(previous: ProjectDocument,next: ProjectDocument,hash: String) =
+        hash in next.mediaHashes &&
+            (next.screenMedia?.sha256!=hash || next.screenMedia==previous.screenMedia) &&
+            (next.stageCompanion?.screenMedia?.sha256!=hash ||
+                next.stageCompanion.screenMedia==previous.stageCompanion?.screenMedia)
+    override fun recoveryMediaLength(value:ProjectDocument,hash:String):Long? =
+        (value.screenMedia?.takeIf { it.sha256==hash }
+            ?: value.stageCompanion?.screenMedia?.takeIf { it.sha256==hash })?.byteSize
+    private fun writeMedia(value: ProjectMedia?): Any = value?.let {
+        JSONObject().put("sha256",it.sha256).put("mimeType",it.mimeType)
+            .put("width",it.width).put("height",it.height).put("byteSize",it.byteSize)
+    } ?: JSONObject.NULL
+    private fun doubles(values: DoubleArray) = JSONArray().apply { values.forEach { put(it) } }
+    private fun rig(r: CameraRig): JSONArray {
+        val q = r.orientation
+        return doubles(doubleArrayOf(r.target.x,r.target.y,r.target.z,q.x,q.y,q.z,q.w,r.distanceMeters,r.verticalFovDegrees))
+    }
+    override fun encode(value: ProjectDocument): ByteArray {
+        val s = value.scene
+        val recipe = value.stillExport
+        val output = JSONObject().put("aspect",recipe.aspect.name).put("longEdge",recipe.longEdge)
+            .put("format",recipe.format.name).put("transparent",recipe.transparent)
+        val companion = value.stageCompanion
+        val version = if(companion==null) LAST_SINGLE_DEVICE_VERSION else VERSION
+        val manifest = JSONObject().put("schemaVersion",version).put("projectId",value.projectId)
+            .put("revision",value.revision).put("device",s.device.name)
+            .put("canvasWidth",s.canvas.width).put("canvasHeight",s.canvas.height).put("durationUs",s.durationUs)
+            .put("rig",rig(requireNotNull(s.studioRig))).put("background",s.background.name)
+            .put("customBackgroundRgb",s.customBackgroundRgb ?: JSONObject.NULL).put("glare",s.glare.name)
+            .put("savedPoses", JSONArray().apply {
+                s.poses.entries.forEach { pose -> put(JSONObject().put("name",pose.name).put("rig",rig(pose.rig))) }
+            })
+            .put("lighting",s.lighting.name).put("contactShadows",s.contactShadows).put("focus",s.focus.name)
+            .put("motion",s.motion?.let { doubles(it.encode()) } ?: JSONObject.NULL)
+            .put("finish",s.finish.name).put("motionIndex",value.motionIndex)
+            .put("screenMedia",writeMedia(value.screenMedia)).put("screenFit",value.screenFit)
+            .put("stillExport",output)
+        companion?.let {
+            manifest.put("stageCompanion",JSONObject().put("device",it.device.name).put("finish",it.finish.name)
+                .put("screenFit",it.screenFit.name).put("screenMedia",writeMedia(it.screenMedia)))
+        }
+        return manifest.toString().toByteArray(Charsets.UTF_8)
+    }
+    private fun keys(obj: JSONObject, vararg expected: String) {
+        require(obj.keys().asSequence().toSet() == expected.toSet()) { "Unknown or missing project fields" }
+    }
+    private fun string(obj: JSONObject, key: String) = obj.get(key) as? String ?: error("Expected string: $key")
+    private fun integer(obj: JSONObject, key: String, min: Long, max: Long): Long {
+        // Android JSONTokener parses integral literals as Integer or Long. Reject all floating and string coercions.
+        val raw = obj.get(key)
+        require(raw is Int || raw is Long) { "Expected integer: $key" }
+        return (raw as Number).toLong().also { require(it in min..max) }
+    }
+    private fun array(obj: JSONObject, key: String, max: Int): DoubleArray {
+        val a = obj.get(key) as? JSONArray ?: error("Expected array: $key")
+        require(a.length() in 1..max)
+        return DoubleArray(a.length()) { i ->
+            val n = a.get(i) as? Number ?: error("Expected number at $key/$i")
+            n.toDouble().also { require(it.isFinite()) }
+        }
+    }
+    private fun readRig(obj: JSONObject): CameraRig {
+        val values = array(obj,"rig",9)
+        require(values.size == 9)
+        return CameraRig(Vec3(values[0],values[1],values[2]),Rotation(values[3],values[4],values[5],values[6]),values[7],values[8])
+    }
+    private fun readShelf(obj: JSONObject): PoseShelf {
+        val a = obj.get("savedPoses") as? JSONArray ?: error("Expected saved poses array")
+        require(a.length() <= PoseShelf.LIMIT)
+        return PoseShelf.restore(List(a.length()) { i ->
+            val entry = a.get(i) as? JSONObject ?: error("Expected saved pose object")
+            keys(entry,"name","rig")
+            SavedPose(string(entry,"name"),readRig(entry))
+        })
+    }
+    private fun readMedia(obj: JSONObject): ProjectMedia? {
+        if(obj.isNull("screenMedia")) return null
+        val mo = obj.get("screenMedia") as? JSONObject ?: error("Expected media object")
+        keys(mo,"sha256","mimeType","width","height","byteSize")
+        return ProjectMedia(string(mo,"sha256"),string(mo,"mimeType"),integer(mo,"width",1,2048).toInt(),
+            integer(mo,"height",1,2048).toInt(),integer(mo,"byteSize",1,50L*1024*1024))
+    }
+    private fun readCompanion(obj: JSONObject): StageCompanion {
+        val companion = obj.get("stageCompanion") as? JSONObject ?: error("Expected stage companion object")
+        keys(companion,"device","finish","screenFit","screenMedia")
+        return StageCompanion(StudioDevice.valueOf(string(companion,"device")),
+            StudioFinish.valueOf(string(companion,"finish")),ScreenFit.valueOf(string(companion,"screenFit")),
+            readMedia(companion))
+    }
+    override fun decode(bytes: ByteArray): ProjectDocument {
+        require(bytes.size in 1..512*1024)
+        val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+        val tokener = JSONTokener(text)
+        val o = tokener.nextValue() as? JSONObject ?: error("Expected project object")
+        require(tokener.nextClean() == '\u0000') { "Trailing JSON content" }
+        val version = integer(o,"schemaVersion",1,Int.MAX_VALUE.toLong()).toInt()
+        if (version > VERSION) throw ProjectStorage.FutureSchema(version)
+        // v8 is a private app-owned manifest, not an import format. The Android
+        // parser accepts duplicate keys and other non-JSON spellings; never let
+        // either hide a second slot reference from recovery or collection.
+        if(version==8) require(o.toString()==text) { "Noncanonical stage manifest" }
+        val fields = arrayOf("schemaVersion","projectId","revision","device","canvasWidth","canvasHeight","durationUs","rig",
+            "background","lighting","contactShadows","focus","motion","motionIndex","screenMedia","screenFit")
+        keys(o, *(when(version) {
+            1 -> fields
+            2 -> fields + "finish"
+            3 -> fields + arrayOf("finish","customBackgroundRgb")
+            4 -> fields + arrayOf("finish","customBackgroundRgb","glare")
+            5 -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses")
+            6,7 -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport")
+            8 -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion")
+            else -> error("Unsupported project version")
+        }))
+        val r = readRig(o)
+        val timeline = if (o.isNull("motion")) null else MotionTimeline.decode(array(o,"motion",1+MotionTimeline.MAX_KEYFRAMES*15))
+        val s = Scene(canvas=CanvasSize(integer(o,"canvasWidth",1,8192).toInt(),integer(o,"canvasHeight",1,8192).toInt()),
+            durationUs=integer(o,"durationUs",0,MotionTimeline.MAX_DURATION_US),
+            device=StudioDevice.valueOf(string(o,"device")),background=StudioBackground.valueOf(string(o,"background")),
+            lighting=StudioLighting.valueOf(string(o,"lighting")),contactShadows=o.get("contactShadows") as? Boolean ?: error("Expected shadows boolean"),
+            focus=StudioFocus.valueOf(string(o,"focus")),motion=timeline,
+            finish=if(version == 1) StudioFinish.TITANIUM else StudioFinish.valueOf(string(o,"finish")),
+            customBackgroundRgb=if(version<3 || o.isNull("customBackgroundRgb")) null else integer(o,"customBackgroundRgb",0,0xffffff).toInt(),
+            poses=if(version<5) PoseShelf.Empty else readShelf(o),
+            glare=if(version<4) StudioGlare.OFF else StudioGlare.valueOf(string(o,"glare"))).withStudioRig(r)
+        val m = readMedia(o)
+        val recipe = if (version<6) StillExportRecipe() else {
+            val ro = o.get("stillExport") as? JSONObject ?: error("Expected still export object")
+            keys(ro,"aspect","longEdge","format","transparent")
+            StillExportRecipe(StillAspect.valueOf(string(ro,"aspect")),integer(ro,"longEdge",1080,2048).toInt(),
+                StillFormat.valueOf(string(ro,"format")),ro.get("transparent") as? Boolean ?: error("Expected transparency boolean"))
+        }
+        val fit=ScreenFit.valueOf(string(o,"screenFit"))
+        require(version>=7 || fit==ScreenFit.COVER || fit==ScreenFit.CONTAIN)
+        return ProjectDocument(string(o,"projectId"),integer(o,"revision",0,ProjectDocument.MAX_REVISION),
+            s.copy(screenFit=fit,stillExport=recipe),m,
+            integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt(),
+            if(version==8) readCompanion(o) else null)
+    }
+}

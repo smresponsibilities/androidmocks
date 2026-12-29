@@ -22,8 +22,10 @@ State flow: UI intent → reducer → immutable state → render command → ren
 
 ## Platform choices
 
-The current prototype uses Kotlin, Compose, Android Photo Picker, a GLSurfaceView/OpenGL ES 2 renderer and an offscreen framebuffer; it has no persistence or video modules yet. Filament/gltfio, Room and serialization remain candidates for later milestones. API 26 and target SDK 35 are the current prototype settings, not a supported-device or distribution claim. Compare surface clipping, alpha and compositing on physical hardware before selecting the production renderer. Do not introduce JNI until surface/PTS needs are demonstrated. See the [ADR index](adr/README.md).
+The historical GLES prototype used Kotlin, Compose, Android Photo Picker, a GLSurfaceView/OpenGL ES 2 renderer and an offscreen framebuffer; it had no persistence or video modules. API 26 and target SDK 35 were prototype settings, not a supported-device or distribution claim. Compare surface clipping, alpha and compositing on physical hardware before selecting the production renderer. Do not introduce JNI until surface/PTS needs are demonstrated. See the [ADR index](adr/README.md).
 
 ## Acceptance
 
 Pure reducer and timeline tests run without Android. No cyclic module dependency. Rotation, backgrounding, surface recreation and process death are tested. The same scene and timestamp produce equivalent preview/export composition within defined tolerances.
+
+The current Kotlin/Compose Studio candidate renders with Filament/gltfio, stores projects locally, and keeps public MP4 disabled. Its package is `com.androidmocks.app`; the original `com.androidmocks.studio` application stays in Git history.

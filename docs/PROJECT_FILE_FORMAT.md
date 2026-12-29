@@ -1,6 +1,55 @@
 # Project file format
 
-Room indexes project ID/title/modified time and export history; canonical scene JSON plus managed asset files support versioning. Proposed portable `.androidmocks` ZIP contains `project.json`, `media/`, optional `models/`, and `manifest.json` with SHA-256 and rights metadata. Export portable package is explicit and warns it contains original user media.
+## Shipping single-device format: version 7
+
+Each project now remembers the selected still aspect, resolution, PNG/JPEG and
+transparency as its `stillExport` recipe. Reopening or copying a project
+restores those values. Gallery, Files and Sharesheet destinations are not saved,
+and restoring a project never starts an export. JPEG recipes are always opaque.
+
+Schemas 1–5 open with the previous defaults (Match Preview, 1440, transparent
+PNG). Schema 6 stored the still recipe; schema 7 also permits positioned screen
+crop. Single-device edits still write version 7, including ordinary saves of
+older files. A read alone writes nothing; on save the previous valid manifest
+is copied byte for byte. Older builds refuse unsupported newer manifests instead of silently
+dropping settings. Unknown recipe keys, opacity/format conflicts and any other
+resolution are rejected without a partial write.
+
+## Two-device persistence candidate (B14, private; not shown in Studio)
+
+The original device and screen keep their existing top-level fields. An
+explicit companion adds one device, finish, screen fit and optional private
+media identity in schema 8. There is one fixed two-device layout contract; no
+freeform transforms, text, video screen source, or background blob in this
+format. Both slots may intentionally share exactly the same media identity, but
+cannot attach conflicting metadata to the same hash. Private v8 JSON is written
+in compact form and rejects duplicate keys or unknown fields. It is not a
+portable import format.
+
+Before transforming a committed single-device project, save verifies all
+referenced blobs and atomically saves a private rollback record with the exact
+previous primary and backup bytes. The current backup is still rotated
+normally. After interruption, a retry reuses the archive only for the exact
+same primary bytes and the original or already-rotated backup. A newer
+single-device write causes the next migration to archive that newer primary
+and backup instead. The successful migration record survives later v8 saves
+and pins its original media until project deletion. Missing/corrupt originals and unreadable/future
+manifests cannot start migration. A replacement changes only its target slot;
+cleanup includes both slots, active backups, the migration archive and the
+validated references in recovery drafts. Rollback must first preserve the v8
+candidate; restoring the older JSON is not a downgrade of its companion data.
+
+The current one-device renderer/editor refuses to open such a scene rather than
+rendering or exporting only the first device. No UI path creates one. Before
+unlocking it, verify independent screen-slot ownership from import through
+preview, replacement, undo, recreation, process death and PNG export. Verify
+both screens with distinguishable test art in preview and the decoded Gallery
+file. Test cancellation/retry and that the source and prior file remain intact.
+
+## Portable project proposal
+
+Room could index project ID/title/modified time and export history; canonical
+scene JSON plus managed asset files would support versioning. Proposed portable `.androidmocks` ZIP contains `project.json`, `media/`, optional `models/`, and `manifest.json` with SHA-256 and rights metadata. Export portable package is explicit and warns it contains original user media.
 
 ## Schema v1 proposal
 
@@ -8,7 +57,12 @@ Room indexes project ID/title/modified time and export history; canonical scene 
 
 ## Safety and durability
 
-Write temporary JSON then atomic replace where available; preserve last valid revision, reconcile index on startup. Migration copies original before transformation; unsupported newer schema opens read-only or fails with clear message, never destructive downgrade. ZIP import rejects absolute paths, `..`, symlinks, duplicates, oversized entries, decompression bombs and external URLs. Proposed limits: 500 MiB compressed, 1 GiB total extracted, 1000 entries, bounded ratio; refine with device testing. Verify hashes before commit and clean staging on failure.
+Each private manifest is written to a temporary file, file-synced, and atomically
+renamed. Archive, backup, and primary are separate renames. This covers
+process interruption at those boundaries, not guaranteed power-loss durability
+of directory entries; the parent directory is not explicitly synced.
+
+Preserve the last valid revision and reconcile the index on startup. Migration copies original before transformation; unsupported newer schema opens read-only or fails with clear message, never destructive downgrade. ZIP import rejects absolute paths, `..`, symlinks, duplicates, oversized entries, decompression bombs and external URLs. Proposed limits: 500 MiB compressed, 1 GiB total extracted, 1000 entries, bounded ratio; refine with device testing. Verify hashes before commit and clean staging on failure.
 
 ## Acceptance
 

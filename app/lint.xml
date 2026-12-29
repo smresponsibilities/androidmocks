@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- An available upgrade is not an incompatibility or a security advisory.
+         These messages apply only to the existing checksum-audited pins. -->
+    <issue id="AndroidGradlePluginVersion">
+        <ignore regexp="^A newer version of Gradle than 9\.9\.3 is available: [0-9]+\.[0-9]+(?:\.[0-9]+)?$" />
+    </issue>
+    <issue id="NewerVersionAvailable">
+        <ignore regexp="^A newer version of com\.google\.android\.filament:(?:filament-android|gltfio-android) than 1\.81\.1 is available: [0-9]+\.[0-9]+\.[0-9]+$" />
+    </issue>
+</lint>

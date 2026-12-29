@@ -92,14 +92,16 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
     }
     private fun read(file: File,id: String): T = decodeManifest(manifestBytes(file),id)
     private fun generationArchive(dir:File) = File(dir,"before-stage-v1")
-    private fun readArchivedGeneration(file:File,id:String):List<T> {
+    private data class ArchivedGeneration<T>(val bytes:ByteArray,val value:T)
+    private fun readArchivedGeneration(file:File,id:String):List<ArchivedGeneration<T>> {
         require(regular(file) && file.length() in 9L..(8L+2L*maxManifestBytes))
         return java.io.DataInputStream(file.inputStream()).use { input ->
-            fun payload(required:Boolean):T? {
+            fun payload(required:Boolean):ArchivedGeneration<T>? {
                 val size=input.readInt()
                 if(!required && size==0) return null
                 require(size in 1..maxManifestBytes)
-                return decodeManifest(ByteArray(size).also { input.readFully(it) },id)
+                val bytes=ByteArray(size).also(input::readFully)
+                return ArchivedGeneration(bytes,decodeManifest(bytes,id))
             }
             val primary=requireNotNull(payload(true))
             val backup=payload(false)
@@ -108,12 +110,18 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
         }
     }
     private fun archiveGeneration(file:File,id:String,primary:ByteArray,backup:File) {
-        if(present(file)) {
-            readArchivedGeneration(file,id)
-            return // Keep the first pre-migration bytes; deliberately never rotate this archive.
-        }
         val previousBackup=if(present(backup)) manifestBytes(backup) else byteArrayOf()
         if(previousBackup.isNotEmpty()) decodeManifest(previousBackup,id)
+        if(present(file)) {
+            val archived=readArchivedGeneration(file,id)
+            val archivedBackup=archived.getOrNull(1)?.bytes ?: byteArrayOf()
+            // A restart may find an archive from an incomplete migration. It
+            // applies only to this exact primary. A matching current backup is
+            // either the original or the primary written during backup rotation.
+            // In the latter case retain the true pre-attempt backup bytes.
+            if(archived.first().bytes.contentEquals(primary) &&
+                (previousBackup.contentEquals(archivedBackup) || previousBackup.contentEquals(primary))) return
+        }
         val bytes=java.nio.ByteBuffer.allocate(8+primary.size+previousBackup.size)
             .putInt(primary.size).put(primary).putInt(previousBackup.size).put(previousBackup).array()
         atomicWrite(file,bytes)
@@ -483,7 +491,7 @@ internal class ProjectStorage<T>(private val root: File, private val codec: Code
                 live.addAll(codec.media(committed))
                 if(present(backup)) live.addAll(codec.media(read(backup,dir.name)))
                 val archive=generationArchive(dir)
-                if(present(archive)) readArchivedGeneration(archive,dir.name).forEach { live.addAll(codec.media(it)) }
+                if(present(archive)) readArchivedGeneration(archive,dir.name).forEach { live.addAll(codec.media(it.value)) }
                 // A valid failed edit is a private reference even in a new
                 // process. A stale/damaged draft never pins arbitrary media.
                 // A damaged/missing blob cannot authorize a full copy, but don't throw away

@@ -158,7 +158,7 @@ internal class ProjectStore(
             is ProjectOpenRequest.SavedCopy -> {
                 val saved=requireExisting(plan.saved.projectId)
                 if(saved.recovered || saved.value!=plan.saved || saves.pendingValue(plan.saved.projectId)!=null)
-                    throw IOException("The saved copy changed")
+                    throw ProjectOpenException(ProjectOpenProblem.SAVED_COPY_CHANGED)
                 saved
             }
             is ProjectOpenRequest.Create -> create(plan.id)

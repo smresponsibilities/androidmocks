@@ -19,6 +19,63 @@ private object Codec:ProjectStorage.Codec<Doc> {
     }
 }
 class ProjectStorageTest {
+    @Test fun interruptedMigrationRebindsArchiveToTheExactCurrentPrimaryAndBackup() {
+        val root=Files.createTempDirectory("migration-generation").toFile()
+        val versioned=object:ProjectStorage.Codec<Doc> by Codec {
+            override fun archivesPreviousGeneration(previous:Doc,next:Doc)=
+                previous.label!="dual" && next.label=="dual"
+            override fun allowsReplacement(previous:Doc,next:Doc)=previous.label!="dual" || next.label=="dual"
+        }
+        try {
+            fun entry(dir:File,name:String)=File(dir,name)
+            fun archive(file:File,primary:ByteArray,backup:ByteArray) {
+                java.io.DataOutputStream(file.outputStream()).use {
+                    it.writeInt(primary.size); it.write(primary)
+                    it.writeInt(backup.size); it.write(backup)
+                }
+            }
+            fun assertArchive(file:File,primary:ByteArray,backup:ByteArray) {
+                java.io.DataInputStream(file.inputStream()).use {
+                    check(ByteArray(it.readInt()).also(it::readFully).contentEquals(primary))
+                    check(ByteArray(it.readInt()).also(it::readFully).contentEquals(backup))
+                    check(it.read()==-1)
+                }
+            }
+            for(stagedBackup in listOf(false,true)) {
+                for(editAfterInterrupt in listOf(false,true)) {
+                    val id="case-$stagedBackup-$editAfterInterrupt"
+                    val v1=Doc(id,1,emptySet())
+                    val v2=v1.copy(revision=2,label="before-interrupted-migration")
+                    val initialStore=ProjectStorage(root,versioned)
+                    initialStore.createNew(v1)
+                    initialStore.save(v2,existingOnly=true)
+                    val dir=File(root,"projects/$id")
+                    val primary=entry(dir,"project.json"); val backup=entry(dir,"project.json.bak")
+                    val rollback=entry(dir,"before-stage-v1")
+                    val firstPrimary=primary.readBytes(); val firstBackup=backup.readBytes()
+                    // Materialize the exact persisted cut after archive rename, optionally
+                    // after backup rename too, but never after the v8 primary rename.
+                    archive(rollback,firstPrimary,firstBackup)
+                    if(stagedBackup) backup.writeBytes(firstPrimary)
+                    val reopened=ProjectStorage(root,versioned)
+                    check(reopened.load(id)==ProjectStorage.Loaded.Found(v2,false))
+                    val current=if(editAfterInterrupt) v2.copy(revision=3,label="newer-single-stage") else v2
+                    if(editAfterInterrupt) reopened.save(current,existingOnly=true)
+                    val currentPrimary=primary.readBytes()
+                    val expectedBackup=if(editAfterInterrupt) firstPrimary else firstBackup
+                    val migrated=current.copy(revision=current.revision+1,label="dual")
+                    reopened.save(migrated,existingOnly=true)
+                    assertArchive(rollback,currentPrimary,expectedBackup)
+                    check(backup.readBytes().contentEquals(currentPrimary))
+                    check(ProjectStorage(root,versioned).load(id)==ProjectStorage.Loaded.Found(migrated,false))
+                    val migratedArchive=rollback.readBytes()
+                    reopened.save(migrated.copy(revision=migrated.revision+1),existingOnly=true)
+                    check(rollback.readBytes().contentEquals(migratedArchive))
+                }
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun motionBookmarkCannotRewriteOrResurrectProjectAndIsolatedCorruptionDoesNotBreakOpen() {
         val root=Files.createTempDirectory("motion-bookmark").toFile()
         try {

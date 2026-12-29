@@ -42,8 +42,10 @@ internal fun StudioProjectDialog(
         }
         val dismiss=rememberUpdatedState(onDismiss)
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),contentAlignment=Alignment.Center) {
-            Box(Modifier.matchParentSize().pointerInput(finishTyping) {
-                detectTapGestures { finishTyping(); dismiss.value() }
+            // Dismissal lets the dialog window retire its own input connection.
+            // A late explicit hide from a cancelled form must not affect its successor.
+            Box(Modifier.matchParentSize().pointerInput(Unit) {
+                detectTapGestures { dismiss.value() }
             })
             Surface(
                 modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)

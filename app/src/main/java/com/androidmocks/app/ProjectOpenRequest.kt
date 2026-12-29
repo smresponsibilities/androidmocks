@@ -14,7 +14,7 @@ internal sealed interface ProjectOpenRequest {
 }
 
 internal enum class ProjectOpenProblem {
-    MISSING, NEWER_SCHEMA, NO_READABLE_REVISION, ALREADY_EXISTS, CHOOSE_PROJECT, SELECTION_UNREADABLE,
+    MISSING, NEWER_SCHEMA, NO_READABLE_REVISION, ALREADY_EXISTS, CHOOSE_PROJECT, SELECTION_UNREADABLE, SAVED_COPY_CHANGED,
 }
 
 internal class ProjectOpenException(val problem: ProjectOpenProblem): IOException(problem.name)

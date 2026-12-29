@@ -1462,16 +1462,22 @@ class StudioIntegrationTest {
                 assertArrayEquals(exact,copyFile.readBytes())
                 assertArrayEquals(originalBytes,primary.readBytes())
                 verifiedStudioAction(R.string.project_review_saved_copy,StudioActionId.PROJECT_RECOVERY_COPY)
-                verifiedStudioWindow { it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
-                    context.getString(R.string.project_copy_saved,copyId)) }
+                verifiedStudioWindow {
+                    it.awaitVisibleLabel(StudioActionId.PROJECT_COPY_SAVED,
+                        context.getString(R.string.project_copy_saved,copyId))
+                    it.assertAbsent(StudioActionId.PROJECT_NAME)
+                }
                 assertArrayEquals(exact,copyFile.readBytes())
                 assertArrayEquals(originalBytes,primary.readBytes())
 
                 // A changed destination must not open or change the original. Replacing
                 // the exact test fixture again allows an explicit retry of the same receipt.
                 copyFile.writeBytes(ProjectJson.encode(expected.edit(screenFit="COVER")))
-                verifiedStudioAction(R.string.project_copy_open,StudioActionId.OPEN_SAVED_COPY)
-                clickStudioText(R.string.project_open_failed,performClick=false,visibleTextOnly=true,fresh=true)
+                verifiedStudioWindow { touch ->
+                    val receipt=touch.tapInWindow(R.string.project_copy_open,StudioActionId.OPEN_SAVED_COPY)
+                    touch.awaitVisibleLabel(StudioActionId.PROJECT_OPEN_ERROR,
+                        context.getString(R.string.project_open_copy_changed),windowId=receipt.windowId)
+                }
                 scenario.onActivity { assertEquals(draft,it.activeDocument) }
                 assertArrayEquals(originalBytes,primary.readBytes())
                 copyFile.writeBytes(exact)
@@ -1576,8 +1582,10 @@ class StudioIntegrationTest {
                     scenario.recreate()
                     scenario.onActivity { assertNull(it.activeDocument) }
                 }
-                awaitResumedStudioFocus(scenario)
+                // First prove the replacement Activity has rebuilt the exact
+                // editor/surface. Then require real OS window focus before input.
                 frame(scenario,0,expected=authored)
+                awaitResumedStudioFocus(scenario)
                 val saved=authored.fork(copyId,false)
                 assertArrayEquals(ProjectJson.encode(saved),copyFile.readBytes())
                 assertArrayEquals(originalBytes,primary.readBytes())

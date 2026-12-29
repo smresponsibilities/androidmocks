@@ -286,6 +286,7 @@
     <string name="project_selection_unreadable">Could not read the last selection. Open Projects to choose another.</string>
     <string name="project_list_empty">No saved projects.</string>
     <string name="project_open_failed">Project could not be opened. Your files have not been overwritten.</string>
+    <string name="project_open_copy_changed">The saved copy changed. Your original is still open.</string>
     <string name="project_retry">Retry</string>
     <string name="project_prior_failed_edit">An earlier unsaved edit is available to copy.</string>
     <string name="project_recovery_copy">Save recovery copy</string>

@@ -52,8 +52,11 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             }
             val canClick=candidate.actionList.any { it.id==AccessibilityNodeInfo.ACTION_CLICK }
             val contained=rootBounds.contains(bounds)
-            val ime=if(imeRequired) keyboardBounds() else null
-            val aboveKeyboard=!imeRequired || ime!=null && bounds.bottom<=ime.top
+            val ime=keyboardBounds()
+            // An old IME can still cover a normal button during window handoff,
+            // even when Android reports the Studio dialog as the active window.
+            val aboveKeyboard=if(imeRequired) ime!=null && bounds.bottom<=ime.top
+                else ime==null || !Rect.intersects(ime,bounds)
             last="labelled=$labelled directLabel=$directLabel visible=${candidate.isVisibleToUser} " +
                 "enabled=${candidate.isEnabled} clickable=${candidate.isClickable} clickAction=$canClick " +
                 "inForegroundBounds=$contained widthPx=${bounds.width()} heightPx=${bounds.height()} " +
@@ -62,7 +65,7 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
                 !contained || !labelled || !candidate.isVisibleToUser || candidate.isEnabled!=expectEnabled ||
                 expectEnabled && (!candidate.isClickable || !canClick) ||
                 !aboveKeyboard || bounds.width()<minimum || bounds.height()<minimum) return null
-            return CompactTapTarget(owner.windowId,bounds,ime?.top)
+            return CompactTapTarget(owner.windowId,bounds,ime?.top?.takeIf { imeRequired })
         }
 
         var previous:CompactTapTarget?=null
@@ -148,19 +151,21 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         throw AssertionError("Compact Studio state '$tag' did not expose the expected visible label: $last")
     }
 
-    private fun editableField(id:String):Pair<AccessibilityNodeInfo,AccessibilityNodeInfo> {
+    private fun inspectEditableField(id:String):Pair<AccessibilityNodeInfo,AccessibilityNodeInfo>? {
+        val owner=foregroundStudioRoots(allowImeFocus=true).singleOrNull() ?: return null
+        val field=nodesIn(listOf(owner)).singleOrNull { it.viewIdResourceName?.substringAfterLast('/')==id }
+            ?: return null
         val action=AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT.id
+        return if(field.refresh() && field.isVisibleToUser && field.isEnabled &&
+            field.isEditable && field.windowId==owner.windowId && field.packageName?.toString()==studioPackage &&
+            field.viewIdResourceName?.substringAfterLast('/')==id && field.actionList.any { it.id==action })
+            owner to field else null
+    }
+
+    private fun editableField(id:String):Pair<AccessibilityNodeInfo,AccessibilityNodeInfo> {
         val deadline=SystemClock.elapsedRealtime()+8_000L
         do {
-            val owner=foregroundStudioRoots(allowImeFocus=true).singleOrNull()
-            val field=owner?.let { root -> nodesIn(listOf(root)).singleOrNull {
-                it.viewIdResourceName?.substringAfterLast('/')==id
-            } }
-            if(owner!=null && field!=null && field.refresh() && field.isVisibleToUser && field.isEnabled &&
-                field.isEditable && field.windowId==owner.windowId && field.packageName?.toString()==studioPackage &&
-                field.viewIdResourceName?.substringAfterLast('/')==id && field.actionList.any { it.id==action }) {
-                return owner to field
-            }
+            inspectEditableField(id)?.let { return it }
             SystemClock.sleep(100L)
         } while(SystemClock.elapsedRealtime()<deadline)
         throw AssertionError("No editable field '$id' in the foreground Studio window")
@@ -188,23 +193,46 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
 
     /** Ask Android for a real software IME, rather than simulating keyboard insets. */
     fun focusProjectNameWithKeyboard():Int {
-        val (owner,field)=editableField(StudioActionId.PROJECT_NAME)
-        val bounds=Rect().also(field::getBoundsInScreen)
-        val root=Rect().also(owner::getBoundsInScreen)
+        val name=StudioActionId.PROJECT_NAME
         val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()
-        assertTrue("The verified editable name must itself be a valid touch target",
-            root.contains(bounds) && bounds.width()>=minimum && bounds.height()>=minimum)
-        injectTouch(StudioActionId.PROJECT_NAME,CompactTapTarget(owner.windowId,bounds))
+        fun nameTarget():CompactTapTarget? {
+            val (owner,field)=inspectEditableField(name) ?: return null
+            val bounds=Rect().also(field::getBoundsInScreen)
+            val root=Rect().also(owner::getBoundsInScreen)
+            val keyboard=keyboardBounds()
+            if(!root.contains(bounds) || bounds.width()<minimum || bounds.height()<minimum ||
+                keyboard!=null && Rect.intersects(keyboard,bounds)) return null
+            return CompactTapTarget(owner.windowId,bounds,keyboard?.top)
+        }
+        // Same attestation as for other controls: a newly reopened dialog can
+        // expose an editable node before its enter animation settles.
+        val touchDeadline=SystemClock.elapsedRealtime()+8_000L
+        var previous:CompactTapTarget?=null
+        var touched:TouchReceipt?=null
+        do {
+            val current=nameTarget()
+            if(current!=null && current==previous && current==nameTarget()) {
+                touched=injectTouch(name,current)
+                break
+            }
+            previous=current
+            SystemClock.sleep(100L)
+        } while(SystemClock.elapsedRealtime()<touchDeadline)
+        val owner=checkNotNull(touched) { "No stable, clear touch target for the Studio project name field" }.windowId
         val deadline=SystemClock.elapsedRealtime()+10_000L
         var foundKeyboard=false
+        var fieldFocused=false
         do {
             val keyboard=keyboardBounds()
+            val editable=inspectEditableField(name)
+            val focused=editable?.let { (root,field) -> root.windowId==owner && field.isFocused }==true
             foundKeyboard=foundKeyboard || keyboard!=null
-            if(keyboard!=null && foregroundStudioRoots(allowImeFocus=true).singleOrNull()?.windowId==owner.windowId)
-                return owner.windowId
+            fieldFocused=fieldFocused || focused
+            if(keyboard!=null && focused) return owner
             SystemClock.sleep(100L)
         } while(SystemClock.elapsedRealtime()<deadline)
-        throw AssertionError("The name field did not retain its Studio window with a real keyboard: keyboardSeen=$foundKeyboard")
+        throw AssertionError("The name field did not retain its Studio window with a real keyboard: " +
+            "keyboardSeen=$foundKeyboard fieldFocused=$fieldFocused")
     }
 
     fun assertDisabledAboveKeyboard(id:Int,tag:String,windowId:Int) {
@@ -230,9 +258,13 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
         val minimum=kotlin.math.ceil(48*context.resources.displayMetrics.density).toInt()
         assertTrue("Touch window lost foreground: $tag",
             foregroundStudioRoots(allowImeFocus=target.imeTop!=null).any { it.windowId==target.windowId })
+        val keyboard=keyboardBounds()
         if(target.imeTop!=null) {
-            val now=checkNotNull(keyboardBounds()) { "The keyboard must still be visible at the actual touch" }
-            assertTrue("Input would land in the keyboard: $tag",target.bounds.bottom<=now.top)
+            checkNotNull(keyboard) { "The keyboard must still be visible at the actual touch" }
+            assertTrue("Input would land in the keyboard: $tag",target.bounds.bottom<=keyboard.top)
+        } else {
+            assertTrue("Input would land in an overlapping keyboard: $tag",
+                keyboard==null || !Rect.intersects(keyboard,target.bounds))
         }
         val started=SystemClock.uptimeMillis()
         val observed=SystemClock.elapsedRealtime()

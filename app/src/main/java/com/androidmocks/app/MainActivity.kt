@@ -414,6 +414,7 @@ class MainActivity : ComponentActivity() {
                         ProjectOpenProblem.ALREADY_EXISTS -> R.string.project_open_exists
                         ProjectOpenProblem.CHOOSE_PROJECT -> R.string.project_choose_saved
                         ProjectOpenProblem.SELECTION_UNREADABLE -> R.string.project_selection_unreadable
+                        ProjectOpenProblem.SAVED_COPY_CHANGED -> R.string.project_open_copy_changed
                         null -> R.string.project_open_failed
                     }
                     if (reason?.problem == ProjectOpenProblem.MISSING && request is ProjectOpenRequest.Existing) {
@@ -655,6 +656,9 @@ class MainActivity : ComponentActivity() {
         if(projectsOpen && cleanupUi==null) key(projectDialogGeneration) {
             val busy=projectsLoading || projectLoading
             val saved=projectCopySaved
+            // A recovery receipt addresses one exact copy. Reviewing it must not
+            // reopen the draft name field or let lingering typing retarget Open.
+            val reviewRecovery=saved!=null && recovery!=null
             val dismiss:()->Unit={ if(!busy) closeProjectDialog() }
             StudioProjectDialog(
                 title=stringResource(when {
@@ -666,7 +670,8 @@ class MainActivity : ComponentActivity() {
                 status={
                     if(projectActionFailed) Text(stringResource(R.string.project_action_failed))
                     projectOpenMessage?.let { Text(stringResource(it),
-                        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }) }
+                        modifier=Modifier.studioActionId(StudioActionId.PROJECT_OPEN_ERROR)
+                            .semantics { liveRegion=LiveRegionMode.Polite }) }
                     if(saved!=null) Text(stringResource(R.string.project_copy_saved,saved.saved.projectId),
                         modifier=Modifier.studioActionId(StudioActionId.PROJECT_COPY_SAVED)
                             .semantics { liveRegion=LiveRegionMode.Polite })
@@ -679,22 +684,24 @@ class MainActivity : ComponentActivity() {
                             modifier=Modifier.studioActionId(StudioActionId.RECOVERY_MISSING_SCREEN))
                     }
                     if(projectForkRange!=null) Text(stringResource(R.string.motion_copy_review_note))
-                    OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
-                        enabled=!busy,singleLine=true,
-                        modifier=Modifier.fillMaxWidth().studioActionId(StudioActionId.PROJECT_NAME),
-                        label={ Text(stringResource(R.string.project_name)) },
-                        keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
-                        keyboardActions=KeyboardActions(onDone={ finishTyping() }))
-                    Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
-                    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        ProjectCreation.entries.filter { projectForkRange==null && recovery==null || it!=ProjectCreation.EMPTY }.forEach { mode ->
-                            FilterChip(selected=projectCreation==mode,onClick={projectCreation=mode},
-                                enabled=!busy && canCreateProject(mode),label={Text(stringResource(mode.label))})
+                    if(!reviewRecovery) {
+                        OutlinedTextField(value=projectName,onValueChange={ if(it.length<=64) projectName=it },
+                            enabled=!busy,singleLine=true,
+                            modifier=Modifier.fillMaxWidth().studioActionId(StudioActionId.PROJECT_NAME),
+                            label={ Text(stringResource(R.string.project_name)) },
+                            keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
+                            keyboardActions=KeyboardActions(onDone={ finishTyping() }))
+                        Text(stringResource(R.string.project_name_hint),style=MaterialTheme.typography.bodySmall)
+                        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            ProjectCreation.entries.filter { projectForkRange==null && recovery==null || it!=ProjectCreation.EMPTY }.forEach { mode ->
+                                FilterChip(selected=projectCreation==mode,onClick={projectCreation=mode},
+                                    enabled=!busy && canCreateProject(mode),label={Text(stringResource(mode.label))})
+                            }
                         }
+                        if(projectCreation!=ProjectCreation.EMPTY) Text(stringResource(if(projectCreation==ProjectCreation.LAYOUT)
+                            R.string.project_copy_layout_help else R.string.project_copy_image_help),
+                            style=MaterialTheme.typography.bodySmall)
                     }
-                    if(projectCreation!=ProjectCreation.EMPTY) Text(stringResource(if(projectCreation==ProjectCreation.LAYOUT)
-                        R.string.project_copy_layout_help else R.string.project_copy_image_help),
-                        style=MaterialTheme.typography.bodySmall)
                     if(projectForkRange==null && recovery==null) {
                         if(!busy && projectIds.isEmpty() && !projectActionFailed) Text(stringResource(R.string.project_list_empty))
                         TextButton(onClick={ finishTyping(); previewPrivateCleanup() },enabled=!busy,
@@ -709,11 +716,11 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 actions={ finishTyping ->
-                    TextButton(onClick={finishTyping();dismiss()},enabled=!busy,
+                    TextButton(onClick=dismiss,enabled=!busy,
                         modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.CLOSE_PROJECTS)) {
                         Text(stringResource(android.R.string.cancel))
                     }
-                    if(saved!=null && projectName.isEmpty()) {
+                    if(saved!=null && (reviewRecovery || projectName.isEmpty())) {
                         TextButton(onClick={ finishTyping(); openProject(saved) },enabled=!busy,
                             modifier=Modifier.heightIn(min=48.dp).studioActionId(StudioActionId.OPEN_SAVED_COPY)) {
                             Text(stringResource(R.string.project_copy_open))

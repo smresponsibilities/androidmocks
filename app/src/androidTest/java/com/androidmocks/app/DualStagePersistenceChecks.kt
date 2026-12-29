@@ -126,4 +126,51 @@ internal fun checkDualStagePersistence(parent: File) {
     assertArrayEquals(backupBefore,bak.readBytes())
     assertArrayEquals(archiveBytes,archive.readBytes())
     assertEquals(future,doc.readText())
+
+    checkSharedHashUnlink(File(parent,"shared-slot-test"))
+}
+
+private fun checkSharedHashUnlink(root:File) {
+    val storage=ProjectStorage(root,ProjectJson)
+    fun put(text:String):ProjectMedia = storage.ingest(text.byteInputStream(),1024){}.use {
+        ProjectMedia(it.hash,"image/png",100,200,it.bytes)
+    }
+    val archived=put("pre-stage image")
+    val shared=put("same bytes in both slots")
+    val original=ProjectDocument.empty("shared").edit(screenMedia=archived)
+    val companion=StageCompanion(StudioDevice.TABLET,StudioFinish.WARM_SAND,ScreenFit.CONTAIN,null)
+    storage.createNew(original)
+    val staged=original.edit(stageCompanion=companion)
+    storage.save(staged,existingOnly=true)
+    val both=staged.edit(screenMedia=shared,stageCompanion=companion.copy(screenMedia=shared))
+    storage.save(both,existingOnly=true)
+    val leftOnly=both.edit(stageCompanion=companion)
+    storage.save(leftOnly,existingOnly=true)
+
+    // Rotate the backup away from the two-slot reference to prove that
+    // primary-slot ownership alone keeps the exact bytes.
+    val rotated=leftOnly.edit(screenFit="COVER")
+    storage.save(rotated,existingOnly=true)
+    val reopened=ProjectStorage(root,ProjectJson)
+    fun collect() = reopened.collect(System.currentTimeMillis()+10_000,0)
+    val loaded=(reopened.load("shared") as ProjectStorage.Loaded.Found).value
+    assertEquals(shared,loaded.screenMedia)
+    assertNull(loaded.stageCompanion?.screenMedia)
+    val expected=requireNotNull(reopened.resolve(shared.sha256)).readBytes()
+    assertFalse(collect().blocked)
+    assertArrayEquals(expected,reopened.resolve(shared.sha256)?.readBytes())
+
+    val noScreen=rotated.edit(screenMedia=null)
+    reopened.save(noScreen,existingOnly=true)
+    assertFalse(collect().blocked)
+    assertArrayEquals(expected,reopened.resolve(shared.sha256)?.readBytes()) // last-good backup
+    reopened.lease(setOf(shared.sha256)).use {
+        val retainNone=noScreen.edit(screenFit="CONTAIN")
+        reopened.save(retainNone,existingOnly=true)
+        assertFalse(collect().blocked)
+        assertArrayEquals(expected,reopened.resolve(shared.sha256)?.readBytes()) // active snapshot pin
+    }
+    assertEquals(1,collect().deleted)
+    assertNull(reopened.resolve(shared.sha256))
+    assertNotNull(reopened.resolve(archived.sha256)) // exact rollback archive still names it
 }

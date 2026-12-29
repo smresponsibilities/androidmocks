@@ -29,8 +29,11 @@ portable import format.
 Before transforming a committed single-device project, save verifies all
 referenced blobs and atomically saves a private rollback record with the exact
 previous primary and backup bytes. The current backup is still rotated
-normally. The migration record survives later saves and pins its original media
-until project deletion. Missing/corrupt originals and unreadable/future
+normally. After interruption, a retry reuses the archive only for the exact
+same primary bytes and the original or already-rotated backup. A newer
+single-device write causes the next migration to archive that newer primary
+and backup instead. The successful migration record survives later v8 saves
+and pins its original media until project deletion. Missing/corrupt originals and unreadable/future
 manifests cannot start migration. A replacement changes only its target slot;
 cleanup includes both slots, active backups, the migration archive and the
 validated references in recovery drafts. Rollback must first preserve the v8
@@ -54,7 +57,12 @@ scene JSON plus managed asset files would support versioning. Proposed portable 
 
 ## Safety and durability
 
-Write temporary JSON then atomic replace where available; preserve last valid revision, reconcile index on startup. Migration copies original before transformation; unsupported newer schema opens read-only or fails with clear message, never destructive downgrade. ZIP import rejects absolute paths, `..`, symlinks, duplicates, oversized entries, decompression bombs and external URLs. Proposed limits: 500 MiB compressed, 1 GiB total extracted, 1000 entries, bounded ratio; refine with device testing. Verify hashes before commit and clean staging on failure.
+Each private manifest is written to a temporary file, file-synced, and atomically
+renamed. Archive, backup, and primary are separate renames. This covers
+process interruption at those boundaries, not guaranteed power-loss durability
+of directory entries; the parent directory is not explicitly synced.
+
+Preserve the last valid revision and reconcile the index on startup. Migration copies original before transformation; unsupported newer schema opens read-only or fails with clear message, never destructive downgrade. ZIP import rejects absolute paths, `..`, symlinks, duplicates, oversized entries, decompression bombs and external URLs. Proposed limits: 500 MiB compressed, 1 GiB total extracted, 1000 entries, bounded ratio; refine with device testing. Verify hashes before commit and clean staging on failure.
 
 ## Acceptance
 

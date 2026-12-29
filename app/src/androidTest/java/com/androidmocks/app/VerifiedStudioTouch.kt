@@ -41,13 +41,12 @@ internal class VerifiedStudioTouch(private val ui:UiAutomation,private val conte
             // A cached descendant is not an action. Require exactly one
             // fresh, visible, same-window candidate; still fail for two live
             // controls regardless of their bounds, labels or enabled state.
-            val eligible=matches.filter {
-                it.refresh() && tagged(it) && it.windowId==owner.windowId &&
-                    it.packageName?.toString()==studioPackage && it.isVisibleToUser
-            }.distinct()
+            val fresh=matches.filter { it.refresh() && tagged(it) }
+            val owned=fresh.filter { it.windowId==owner.windowId && it.packageName?.toString()==studioPackage }
+            val eligible=owned.filter { it.isVisibleToUser }.distinct()
             val candidate=eligible.singleOrNull() ?: run {
-                last="tagged=${matches.size} liveOwnedVisible=${eligible.size} " +
-                    "matchingLabel=${nodes.count { labelMatches(it,label) }}"
+                last="tagged=${matches.size} fresh=${fresh.size} owned=${owned.size} " +
+                    "liveOwnedVisible=${eligible.size} matchingLabel=${nodes.count { labelMatches(it,label) }}"
                 return null
             }
             val bounds=Rect().also(candidate::getBoundsInScreen)

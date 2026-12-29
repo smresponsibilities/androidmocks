@@ -26,8 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-/** A non-floating dialog receives real IME insets on older Android too.
- * The form scrolls, but its confirmation and the saved-copy receipt may not. */
+/** Keep the action row outside the scrollable body and measure it before
+ * the form consumes the height available above the keyboard. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StudioProjectDialog(
@@ -92,10 +92,15 @@ internal fun StudioProjectDialog(
                 tonalElevation=6.dp,
             ) {
                 Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text(title,style=MaterialTheme.typography.titleLarge)
+                    // A Column measures unweighted children before the weighted
+                    // body. Let title, status and form share that body so name
+                    // hints or other copy cannot clip Cancel into the IME area.
                     Column(Modifier.weight(1f,fill=false).fillMaxWidth().verticalScroll(rememberScrollState()),
-                        verticalArrangement=Arrangement.spacedBy(6.dp)) { form(finishTyping) }
-                    status()
+                        verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text(title,style=MaterialTheme.typography.titleLarge)
+                        status()
+                        form(finishTyping)
+                    }
                     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp,Alignment.End)) {
                         actions(finishTyping) { close(ProjectDialogExit.CANCEL_BUTTON) }
                     }

@@ -1652,8 +1652,14 @@ class StudioIntegrationTest {
                 store.delete(sourceId).get(15,TimeUnit.SECONDS)
                 store.delete(copyId).get(15,TimeUnit.SECONDS)
             } finally {
-                assertTrue("Release the display orientation lock",
-                    automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE))
+                try {
+                    // UNFREEZE by itself does not request portrait again.
+                    assertTrue("Restore the original portrait display",
+                        automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0))
+                } finally {
+                    assertTrue("Release the display orientation lock",
+                        automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE))
+                }
             }
         }
     }
@@ -1719,7 +1725,12 @@ class StudioIntegrationTest {
         val store=ProjectStore.get(context)
         var id:String?=null
         val copyId="clip-"+java.util.UUID.randomUUID().toString()
+        val automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
         try {
+            // Native still dimensions come from the displayed viewport. Do not
+            // compare differently shaped windows after an Activity recreation.
+            assertTrue("Keep one display orientation for the native pixel oracle",
+                automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0))
             launchProject().use { scenario ->
                 frame(scenario,0)
                 val inUs=230_011L
@@ -1733,27 +1744,30 @@ class StudioIntegrationTest {
                     scenario.onActivity { rig=checkNotNull(it.studioViewport?.displayedStudioRig) }
                     return rig
                 }
-                fun mask():BooleanArray {
-                    val result=java.util.concurrent.atomic.AtomicReference<BooleanArray>()
+                data class PoseMask(val size:com.androidmocks.model.StillSize,val pixels:BooleanArray)
+                fun mask():PoseMask {
+                    val result=java.util.concurrent.atomic.AtomicReference<PoseMask>()
                     val signal=CountDownLatch(1)
                     scenario.onActivity { activity ->
+                        assertEquals("The still oracle must keep portrait framing",
+                            android.content.res.Configuration.ORIENTATION_PORTRAIT,activity.resources.configuration.orientation)
                         val view=checkNotNull(activity.studioViewport)
                         assertTrue(view.captureStill(true,256) { size,rgba ->
-                            result.set(BooleanArray(size.width*size.height) { pixel ->
+                            result.set(PoseMask(size,BooleanArray(size.width*size.height) { pixel ->
                                 (rgba.get(pixel*4+3).toInt() and 255)>128
-                            })
+                            }))
                             signal.countDown()
                         })
                     }
                     assertTrue("Filament still readback",signal.await(15,TimeUnit.SECONDS))
-                    return checkNotNull(result.get()).also { pixels ->
-                        val opaque=pixels.count { it }
-                        assertTrue(opaque>30 && pixels.size-opaque>30)
+                    return checkNotNull(result.get()).also { mask ->
+                        val opaque=mask.pixels.count { it }
+                        assertTrue(opaque>30 && mask.pixels.size-opaque>30)
                     }
                 }
-                fun difference(left:BooleanArray,right:BooleanArray):Int {
-                    assertEquals(left.size,right.size)
-                    return left.indices.count { left[it]!=right[it] }
+                fun difference(left:PoseMask,right:PoseMask):Int {
+                    assertEquals("Compare the same viewport-derived still dimensions exactly",left.size,right.size)
+                    return left.pixels.indices.count { left.pixels[it]!=right.pixels[it] }
                 }
                 scenario.onActivity { studio ->
                     id=checkNotNull(studio.activeDocument).projectId
@@ -1889,8 +1903,13 @@ class StudioIntegrationTest {
                     difference(mask(),inMask)<=distinct/8)
             }
         } finally {
-            store.delete(copyId).get(15,TimeUnit.SECONDS)
-            id?.let { store.delete(it).get(15,TimeUnit.SECONDS) }
+            try {
+                store.delete(copyId).get(15,TimeUnit.SECONDS)
+                id?.let { store.delete(it).get(15,TimeUnit.SECONDS) }
+            } finally {
+                assertTrue("Release the pixel oracle display lock",
+                    automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE))
+            }
         }
     }
 

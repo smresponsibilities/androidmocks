@@ -50,18 +50,16 @@ internal data class MotionReviewOptions(val scope: MotionReviewScope,val custom:
 @Composable
 internal fun MotionTransport(timeline:MotionTimeline,time:Long?,playing:Boolean,index:Int,
     poseScope:MotionPoseEditScope?,enabled:Boolean,organizeReady:Boolean,review:MotionReviewOptions,
-    toggle:()->Unit,modifier:Modifier=Modifier) {
+    toggle:()->Unit,openRange:()->Unit,modifier:Modifier=Modifier) {
     val duration=timeline.durationUs
     val window=remember(timeline,index,review.scope,review.custom) {
         review.scope.window(timeline,index,review.custom)
     }
     val rangeEnabled=enabled && !playing && duration>0 && organizeReady && poseScope!=null
-    val configuredRange=review.custom?.forTimeline(timeline)
-    var editingRange by remember(poseScope,timeline,review.custom,rangeEnabled) { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            if(duration>0) TextButton(onClick={editingRange=true},enabled=rangeEnabled,
+            if(duration>0) TextButton(onClick=openRange,enabled=rangeEnabled,
                 modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).studioActionId(StudioActionId.EDIT_REVIEW_RANGE)) {
                 Text(stringResource(R.string.motion_review_range_action))
             }
@@ -77,10 +75,6 @@ internal fun MotionTransport(timeline:MotionTimeline,time:Long?,playing:Boolean,
         if(rangeEnabled && review.scope==MotionReviewScope.CUSTOM && custom!=null && window!=null) {
             TrimReviewedMotion(timeline,custom,window,poseScope,review.trimRange,review.copyRange)
         }
-    }
-    if (editingRange && rangeEnabled) ReviewRangeDialog(timeline,time,configuredRange,{editingRange=false}) { bounds ->
-        review.setRange(timeline,bounds.startUs,bounds.endUs)
-        editingRange=false
     }
 }
 
@@ -381,7 +375,7 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     )
 }
 
-@Composable private fun ReviewRangeDialog(timeline:MotionTimeline,cursor:Long?,previous:MotionPreviewWindow?,
+@Composable internal fun ReviewRangeDialog(timeline:MotionTimeline,cursor:Long?,previous:MotionPreviewWindow?,
     close:()->Unit,apply:(MotionPreviewWindow)->Unit) {
     var startText by remember(timeline) { mutableStateOf(MotionSeconds.format(previous?.startUs ?: 0L)) }
     var endText by remember(timeline) { mutableStateOf(MotionSeconds.format(previous?.endUs ?: timeline.durationUs)) }
@@ -389,7 +383,8 @@ internal fun VisualTimeline(timeline: MotionTimeline?, time: Long?, playing: Boo
     val end=MotionSeconds.parse(endText)
     val valid=if(start!=null && end!=null) MotionPreviewWindow.between(timeline,start,end) else null
     val playhead=cursor?.takeIf { it in 0..timeline.durationUs }
-    AlertDialog(onDismissRequest=close,title={Text(stringResource(R.string.motion_review_set_range))},
+    AlertDialog(onDismissRequest=close,title={Text(stringResource(R.string.motion_review_set_range),
+        modifier=Modifier.studioActionId("motion_review_range_title"))},
         text={Column(Modifier.heightIn(max=320.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.motion_review_range_help))
             OutlinedTextField(startText,{if(it.length<=12) startText=it},modifier=Modifier.fillMaxWidth(),singleLine=true,

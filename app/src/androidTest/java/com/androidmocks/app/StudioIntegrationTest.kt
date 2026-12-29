@@ -1741,7 +1741,8 @@ class StudioIntegrationTest {
                         com.androidmocks.model.MotionSeconds.format(timing.durationUs))) }
                 // Real compact touches prove Range, Trim and Save copy are not hidden in the scroll body.
                 verifiedStudioAction(R.string.motion_review_range_action,StudioActionId.EDIT_REVIEW_RANGE)
-                clickStudioText(R.string.motion_review_set_range,performClick=false,visibleTextOnly=true,fresh=true)
+                verifiedStudioWindow { it.awaitVisibleLabel("motion_review_range_title",
+                    context.getString(R.string.motion_review_set_range)) }
                 verifiedStudioAction(android.R.string.cancel,StudioActionId.CANCEL_REVIEW_RANGE)
                 scenario.onActivity { studio ->
                     assertSame(original,studio.activeDocument)

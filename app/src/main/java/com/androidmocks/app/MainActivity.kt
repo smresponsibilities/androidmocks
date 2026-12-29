@@ -1901,6 +1901,12 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
     val aspect = recipe.aspect
     val longEdge = recipe.longEdge
     var showExport by rememberSaveable { mutableStateOf(false) }
+    // StudioChrome can reparent its toolbar when constraints/insets change.
+    // A live range editor belongs to the motion source, not the button's dock.
+    val rangeOwner=MotionRangeDialogOwner.of(state.scene.motion,motion.poseScope,motion.review.custom,
+        tab.intValue==MOTION_INSPECTOR_TAB && !showExport && !output.exportBusy &&
+            !motion.motionPlaying && state.activeGestureId==null)
+    var editingRange by remember(rangeOwner) { mutableStateOf(false) }
     StudioChrome(tab, { next ->
         if (tab.intValue==MOTION_INSPECTOR_TAB && next!=tab.intValue) motion.pausePreview()
         tab.intValue=next
@@ -1912,6 +1918,7 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
             if(tab.intValue==MOTION_INSPECTOR_TAB) state.scene.motion?.let { timeline ->
                 MotionTransport(timeline,motion.motionTime,motion.motionPlaying,motion.motionIndex,motion.poseScope,
                     !output.exportBusy,state.activeGestureId==null,motion.review,motion.toggleMotion,
+                    { if(rangeOwner!=null) editingRange=true },
                     if(pinned) Modifier.padding(start=14.dp,end=14.dp,top=8.dp) else Modifier)
             }
         }) {
@@ -2071,6 +2078,11 @@ private fun StudioScreen(state:EditorState,status:Int,viewport:()->FixtureViewpo
                         motion.scrubMotion,motion.exitPreview,motion.movePose,motion.insertPose,motion.organize,motion.retime,motion.seekExact,motion.takePreviewCamera,
                         state.activeGestureId==null,motion.review,motion.reuseMotion)
             }
+    }
+    if(editingRange && rangeOwner!=null) ReviewRangeDialog(rangeOwner.source,motion.motionTime,
+        rangeOwner.bookmark?.forTimeline(rangeOwner.source),{editingRange=false}) { bounds ->
+        motion.review.setRange(rangeOwner.source,bounds.startUs,bounds.endUs)
+        editingRange=false
     }
     if(showExport || output.galleryPanel!=null) ExportSheet(aspect,longEdge,format.allowsTransparency(transparent),format,output.exportBusy,output.block,
         StillExportPreflight.dimensions(aspect,longEdge,output.surface),motion.motionTime,state.scene.focus,output.exportMessage,

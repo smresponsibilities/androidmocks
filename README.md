@@ -14,6 +14,8 @@ Choose **Make a Cinema copy** to edit a start and end keyframe for lighting and 
 
 On Android 10+, **Gallery PNGs** renders square (1024 × 1024), story (576 × 1024), wide (1024 × 576) and optional 21:9 panorama (1008 × 432) stills from the reviewed saved Stage. Each frame fits the full scene; choosing export sizes does not edit the project. Select one or more to create separate Gallery files. Cancelling stops the remaining frames; previously verified PNGs stay in Gallery. **Retry unfinished PNGs** is available only if the last row is known not to have published. If visibility cannot be confirmed, inspect Gallery first. The short-lived batch receipt is not a process-death recovery receipt. This workflow does not enable public video export.
 
+Choose **Panorama · 3 square slides** for a carousel. The app renders one full 1008 × 336 composition and splits it left to right into three 336 × 336 PNGs without stretching or overlapping pixels. A retry in the same batch reuses that readback so saved and retried slides keep the same seams. Reopening the project starts a fresh batch.
+
 ## Start here
 
 - [Product specification](docs/PRODUCT_SPEC.md) and [feature parity](docs/FEATURE_PARITY.md)

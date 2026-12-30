@@ -109,6 +109,8 @@ class FixedStageEditorUiTest {
 
         val actions=OwnedStageActions(automation,context.packageName)
         fun click(id:Int) = actions.click(context.getString(id))
+        fun gallerySelection(vararg formats:Int) = actions.waitForVisible(context.getString(
+            R.string.stage_gallery_selection,formats.joinToString { context.getString(it) }))
         fun select(id:Int,input:InputPhoto?) {
             val result=if(input==null) Instrumentation.ActivityResult(Activity.RESULT_CANCELED,null)
                 else Instrumentation.ActivityResult(Activity.RESULT_OK,Intent().setData(input.uri)
@@ -412,6 +414,7 @@ class FixedStageEditorUiTest {
                 preview(Color.GREEN,16.0/9.0,scrollToPreview=false)
                 val copiedBytes=manifest(stageId).readBytes()
                 if(Build.VERSION.SDK_INT>=29) {
+                    gallerySelection(R.string.stage_png_square,R.string.stage_png_story,R.string.stage_png_landscape)
                     click(R.string.stage_gallery_save)
                     actions.waitFor("three published Gallery files") {
                         (galleryRows()-beforeGallery).count { !it.pending }==3
@@ -440,7 +443,9 @@ class FixedStageEditorUiTest {
                     assertTrue(opened.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION!=0)
                     actions.scrollToTop()
                     click(R.string.stage_png_story)
+                    gallerySelection(R.string.stage_png_square,R.string.stage_png_landscape)
                     click(R.string.stage_png_landscape)
+                    gallerySelection(R.string.stage_png_square)
                     click(R.string.stage_gallery_save)
                     actions.waitFor("one additional published Gallery file") {
                         (galleryRows()-beforeGallery-rows).any { !it.pending }
@@ -458,14 +463,17 @@ class FixedStageEditorUiTest {
                     // standalone re-export must stay byte-for-byte unchanged.
                     actions.scrollToTop()
                     click(R.string.stage_png_square)
+                    actions.waitForVisible(context.getString(R.string.stage_gallery_no_selection))
                     click(R.string.stage_png_panorama)
+                    gallerySelection(R.string.stage_png_panorama)
                     click(R.string.stage_gallery_save)
                     actions.waitFor("one independently published panoramic PNG") {
                         (galleryRows()-beforeGallery-rows-again).count { !it.pending }==1
                     }
                     actions.waitForVisible(context.getString(R.string.stage_gallery_saved,1))
                     val panorama=(galleryRows()-beforeGallery-rows-again).single()
-                    assertTrue(panorama.name.endsWith("-panorama.png"))
+                    assertTrue("Only the selected panorama may publish, got ${panorama.name}",
+                        panorama.name.endsWith("-panorama.png"))
                     assertFalse(panorama.pending)
                     val bytes=galleryBytes(panorama)
                     val panoramic=checkNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
@@ -553,16 +561,25 @@ class FixedStageEditorUiTest {
 
                 data class Presented(val draw:FixedStageDraw,val composed:IntArray)
                 fun presented(revision:FixedStageRevision):Presented {
-                    actions.scrollToTop()
                     val witnessed=AtomicReference<FixedStageDraw>()
+                    var reveals=0
+                    var nextReveal=0L
                     actions.waitFor("an exact fully visible view of the three-device revision") {
+                        var clipped=false
                         scenario.onActivity { activity ->
                             val draw=activity.currentPreviewDraw()
                             val decor=activity.window.decorView
                             val bounds=draw?.boundsInWindow
-                            if(draw?.frame?.revision==revision && activity.hasWindowFocus() && bounds!=null &&
-                                bounds.left>=0 && bounds.top>=0 && bounds.right<=decor.width && bounds.bottom<=decor.height)
-                                witnessed.set(draw)
+                            if(draw?.frame?.revision==revision && activity.hasWindowFocus() && bounds!=null) {
+                                if(bounds.left>=0 && bounds.top>=0 && bounds.right<=decor.width && bounds.bottom<=decor.height)
+                                    witnessed.set(draw)
+                                else clipped=true
+                            }
+                        }
+                        val now=SystemClock.elapsedRealtime()
+                        if(clipped && reveals<5 && now>=nextReveal) {
+                            if(actions.scrollBackward()) reveals++
+                            nextReveal=now+500L
                         }
                         witnessed.get()!=null
                     }
@@ -624,7 +641,9 @@ class FixedStageEditorUiTest {
                     oldMagenta<24 && upperMagenta<24 && upperChanges<35 && newLowerMagenta>180)
                 click(R.string.stage_back_projects)
                 actions.click(trioId)
-                actions.waitForVisible(context.getString(R.string.stage_pick_third))
+                val reopened=presented(FixedStageRevision.of(saved))
+                assertTrue("Reopening must present a fresh render",reopened.draw.frame.generation>after.draw.frame.generation)
+                actions.waitForVisible(context.getString(R.string.stage_pick_third),backward=true)
                 assertEquals(saved,load(trioId))
                 assertArrayEquals(original,manifest(pairId).readBytes())
             }
@@ -676,7 +695,7 @@ class FixedStageEditorUiTest {
             }
         }
 
-        fun waitForVisible(text:String) {
+        fun waitForVisible(text:String,backward:Boolean=false) {
             var scrolled=0
             var nextScroll=SystemClock.elapsedRealtime()+300L
             waitFor("visible receipt '$text'") {
@@ -684,7 +703,8 @@ class FixedStageEditorUiTest {
                 val active=root()
                 val now=SystemClock.elapsedRealtime()
                 if(active!=null && scrolled<6 && now>=nextScroll &&
-                    scroll(active,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                    scroll(active,if(backward) AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                        else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
                     scrolled++
                     nextScroll=now+420L
                 }
@@ -692,7 +712,7 @@ class FixedStageEditorUiTest {
             }
         }
 
-        fun click(text:String,revealExactTarget:Boolean=false) {
+        fun click(text:String,revealExactTarget:Boolean=false,allowScroll:Boolean=true) {
             var accepted=false
             var scrolled=0
             var requestedExactReveal=false
@@ -714,7 +734,7 @@ class FixedStageEditorUiTest {
                     }
                 }
                 val now=SystemClock.elapsedRealtime()
-                if(l==null && active!=null && scrolled<5 && now>=nextScroll) {
+                if(allowScroll && l==null && active!=null && scrolled<5 && now>=nextScroll) {
                     // Prefer Android's targeted reveal when the actual node can
                     // be seen in the owned hierarchy, but never click it hidden.
                     val targeted=revealExactTarget && !requestedExactReveal && revealHiddenLabel(active,text)

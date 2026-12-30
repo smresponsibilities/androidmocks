@@ -8,6 +8,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.androidmocks.model.StageCinemaEasing
 import com.androidmocks.model.StageCinemaKeyframe
+import com.androidmocks.model.StagePanoramaSlides
 import com.androidmocks.model.StillSize
 import com.androidmocks.model.StudioLighting
 import org.json.JSONObject
@@ -25,6 +26,72 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
 class FixedStageCinemaTest {
+    @Test fun nativePanoramaRetryKeepsTheFirstSlideAndReusesItsExactSeams() {
+        val instrument=InstrumentationRegistry.getInstrumentation()
+        val context=instrument.targetContext
+        val root=File(context.cacheDir,"panorama-retry-"+UUID.randomUUID()).also { assertTrue(it.mkdir()) }
+        val io=ScheduledThreadPoolExecutor(1)
+        val storage=ProjectStorage(root,ProjectJson)
+        val store=ProjectStore({storage},{null},io,root)
+        val receipts=mutableListOf<GalleryStillIdentity>()
+        try {
+            val source=store.createFixedStage("panorama",threeDevices=true).get(10,TimeUnit.SECONDS)
+            val revision=FixedStageRevision.of(source)
+            val image=store.loadFixedStageSnapshot(source.projectId,revision).get(10,TimeUnit.SECONDS)
+            if(Build.VERSION.SDK_INT<29) {
+                // Verify native panel capture at minimum SDK without claiming Gallery.
+                val captured=AtomicReference<ByteBuffer>()
+                val done=CountDownLatch(1)
+                instrument.runOnMainSync {
+                    FixedStagePreview.render(context,image,StagePanoramaSlides.CAPTURE_SIZE) {
+                        captured.set(it); done.countDown()
+                    }
+                }
+                assertTrue(done.await(15,TimeUnit.SECONDS))
+                val slides=StagePanoramaSlides.capture(checkNotNull(captured.get()))
+                for(i in 0 until StagePanoramaSlides.COUNT)
+                    assertEquals(StagePanoramaSlides.SLIDE_SIZE.byteCount,slides.slide(i).remaining())
+                return
+            }
+
+            fun launch(batch:FixedStageStillBatch,interrupt:Boolean):FixedStageBatchProgress.State<GalleryStillIdentity> {
+                val done=CountDownLatch(1)
+                val result=AtomicReference<FixedStageBatchProgress.State<GalleryStillIdentity>>()
+                lateinit var run:FixedStageGalleryRun
+                run=FixedStageGalleryRun(context,batch,{image},
+                    { index -> if(interrupt && index==2) run.cancel() },
+                    { state,poisoned -> if(!poisoned) result.set(state); done.countDown() })
+                run.start()
+                assertTrue("The exact panorama batch completed",done.await(35,TimeUnit.SECONDS))
+                return checkNotNull(result.get()).also { state -> receipts.addAll(state.verified.map { it.output }) }
+            }
+            fun read(item:GalleryStillIdentity)=checkNotNull(StillPng.readPublishedGallery(context.contentResolver,item))
+            val panels=FixedStageStillFrame.slideChoices
+            val cancelled=launch(FixedStageStillBatch(revision,panels),true)
+            assertEquals(FixedStageBatchProgress.Stop.CANCELLED,cancelled.stopped)
+            val first=cancelled.verified.single()
+            assertEquals(panels.first(),first.frame)
+            assertEquals(panels.drop(1),cancelled.retry)
+            val before=read(first.output)
+            val original=checkNotNull(cancelled.retainedSlides)
+            val retried=launch(FixedStageStillBatch(revision,cancelled.retry,retainedSlides=original),false)
+            assertNull(retried.stopped)
+            assertNull(retried.retainedSlides)
+            assertEquals(panels.drop(1),retried.verified.map { it.frame })
+            assertEquals(3,receipts.map { it.uri }.toSet().size)
+            assertArrayEquals(before,read(first.output))
+            for(written in listOf(first)+retried.verified) {
+                val png=read(written.output)
+                val expected=StillPng.encode(written.frame.size,original.image.slide(checkNotNull(written.frame.slideIndex)))
+                assertArrayEquals("Gallery bytes must match its exact panel from the original native canvas",expected,png)
+            }
+        } finally {
+            receipts.forEach { context.contentResolver.delete(it.uri,null,null) }
+            io.shutdownNow()
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun reviewsAndReopensAnEditedCinemaKeyframeWithoutChangingTheSourceStage() {
         val instrument=InstrumentationRegistry.getInstrumentation()
         val context=instrument.targetContext
@@ -62,13 +129,25 @@ class FixedStageCinemaTest {
                 assertNull(authored.scene.motion)
                 assertArrayEquals(original,manifest(sourceId).readBytes())
                 val current=FixedStageRevision.of(authored)
-                actions.scrollToTop()
-                actions.click(context.getString(R.string.stage_cinema_seek,50))
+                actions.waitFor("the saved Cinema revision presented in the focused editor") {
+                    var presented=false
+                    activity.onActivity {
+                        presented=it.hasWindowFocus() && it.currentPreviewDraw()?.frame?.revision==current
+                    }
+                    presented
+                }
+                // Saving returns to the preview without a test-side scroll of
+                // the dismissing picker. Only the real visible control can fire.
+                actions.click(context.getString(R.string.stage_cinema_seek,50),allowScroll=false)
                 actions.waitFor("the real committed preview of the chosen Cinema moment") {
                     var matches=false
                     activity.onActivity {
                         val draw=it.currentPreviewDraw()
-                        matches=draw!=null && draw.frame.revision==current && draw.frame.cinemaPercent==50
+                        val bounds=draw?.boundsInWindow
+                        val owner=it.window.decorView
+                        matches=it.hasWindowFocus() && draw!=null && draw.frame.revision==current &&
+                            draw.frame.cinemaPercent==50 && bounds!=null && !bounds.isEmpty &&
+                            bounds.left>=0 && bounds.top>=0 && bounds.right<=owner.width && bounds.bottom<=owner.height
                     }
                     matches
                 }

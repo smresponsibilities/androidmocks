@@ -3,6 +3,7 @@ package com.androidmocks.app
 import com.androidmocks.model.StudioDevice
 import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StillSize
+import com.androidmocks.model.StagePanoramaSlides
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -39,8 +40,9 @@ class FixedStagePreviewTest {
                 maxOf(left.boundingRadius,right.boundingRadius))
             assertTrue(plan.extent>=-plan.thirdY+third.boundingRadius)
             val bounds=checkNotNull(plan.trio)
-            for(frame in FixedStageStillFrame.entries) {
-                val aspect=frame.size.width.toDouble()/frame.size.height
+            val sizes=FixedStageStillFrame.entries.map { it.size }.distinct()+StagePanoramaSlides.CAPTURE_SIZE
+            for(frame in sizes) {
+                val aspect=frame.width.toDouble()/frame.height
                 val rig=plan.frontRig(aspect)
                 val halfHeight=(rig.distanceMeters-bounds.depth)*kotlin.math.tan(Math.toRadians(rig.verticalFovDegrees/2))
                 assertTrue("$frame clips vertically",halfHeight>bounds.vertical)

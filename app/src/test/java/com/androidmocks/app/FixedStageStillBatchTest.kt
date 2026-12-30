@@ -1,8 +1,10 @@
 package com.androidmocks.app
 
 import com.androidmocks.model.StillSize
+import com.androidmocks.model.StagePanoramaSlides
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -27,13 +29,33 @@ class FixedStageStillBatchTest {
 
     @Test fun framePackReframesAtExactSizesAndNeverReusesARequestedName() {
         assertEquals(listOf(StillSize(1024,1024),StillSize(576,1024),StillSize(1024,576),StillSize(1008,432)),
-            all.map { it.size })
+            FixedStageStillFrame.stillChoices.map { it.size })
         assertEquals(all.take(3),FixedStageStillFrame.defaultSelection)
+        assertEquals(listOf(0,1,2),FixedStageStillFrame.slideChoices.map { it.slideIndex })
+        assertTrue(FixedStageStillFrame.slideChoices.all { it.size==StillSize(336,336) })
         val one=FixedStageStillBatch(revision,listOf(all[0]))
         assertNotEquals(batch.name(all[0]),one.name(all[0]))
         assertThrows(IllegalArgumentException::class.java) { one.name(all[1]) }
         assertThrows(IllegalArgumentException::class.java) { FixedStageStillBatch(revision,listOf(all[0],all[0])) }
         assertThrows(IllegalArgumentException::class.java) { FixedStageStillBatch(revision,emptyList()) }
+    }
+
+    @Test fun pendingPanoramaSlidesRequireTheOriginalReadbackAndReviewedSample() {
+        val source=FixedStageSlideSource(revision,50,StagePanoramaSlides.capture(
+            ByteBuffer.allocate(StagePanoramaSlides.CAPTURE_SIZE.byteCount)))
+        val slides=FixedStageStillFrame.slideChoices
+        val retry=FixedStageStillBatch(revision,slides.drop(1),cinemaPercent=50,retainedSlides=source)
+        assertSame(source,retry.retainedSlides)
+        assertTrue(retry.name(slides[1]).endsWith("-panorama-slide-2.png"))
+        assertThrows(IllegalArgumentException::class.java) { FixedStageStillBatch(revision,slides.drop(1)) }
+        assertThrows(IllegalArgumentException::class.java) { FixedStageStillBatch(revision,slides.reversed()) }
+        assertThrows(IllegalArgumentException::class.java) { FixedStageStillBatch(revision,listOf(slides[0],slides[2])) }
+        assertThrows(IllegalArgumentException::class.java) {
+            FixedStageStillBatch(revision,slides.drop(1),cinemaPercent=0,retainedSlides=source)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            FixedStageStillBatch(FixedStageRevision("other","digest"),slides.drop(1),cinemaPercent=50,retainedSlides=source)
+        }
     }
 
     @Test fun cancelSecondPendingImageAndRetryOnlyUnfinishedWithoutTouchingTheFirst() {

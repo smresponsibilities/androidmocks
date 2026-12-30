@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.core.graphics.createBitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -250,8 +252,10 @@ class FixedStageActivity:ComponentActivity() {
         val frame=preview ?: return
         val revision=FixedStageRevision.of(source)
         if(frame.revision!=revision || frame.cinemaPercent!=cinemaPercent) return
-        val batch=FixedStageStillBatch(revision,frames,cinemaPercent=frame.cinemaPercent)
-        val preserve=galleryReceipt?.takeIf { retry && it.retry==frames }?.verified.orEmpty()
+        val resumed=galleryReceipt?.takeIf { retry && it.retry==frames }
+        if(retry && resumed==null) return
+        val batch=FixedStageStillBatch(revision,frames,cinemaPercent=frame.cinemaPercent,retainedSlides=resumed?.retainedSlides)
+        val preserve=resumed?.verified.orEmpty()
         galleryReceipt=null
         galleryOpenFailed=false
         galleryStopping=false
@@ -333,11 +337,14 @@ class FixedStageActivity:ComponentActivity() {
         }
     }
 
-    private fun update(source:ProjectDocument,edit:FixedStageEdit) {
+    private fun update(source:ProjectDocument,edit:FixedStageEdit,revealAfterSave:Boolean=false) {
         if(!active() || document!=source) return
         issue=0
         busy=true
-        await(store.editFixedStage(FixedStageRevision.of(source),edit)) { open(it.projectId) }
+        await(store.editFixedStage(FixedStageRevision.of(source),edit)) {
+            open(it.projectId)
+            if(revealAfterSave) lookHandoff++
+        }
     }
 
     private fun launchPicker(source:ProjectDocument,slot:FixedStageSlot) {
@@ -570,14 +577,22 @@ class FixedStageActivity:ComponentActivity() {
         var selected by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) {
             mutableIntStateOf(FixedStageStillFrame.defaultSelection.sumOf { 1 shl it.ordinal })
         }
-        val selection=FixedStageStillFrame.entries.filter { selected and (1 shl it.ordinal)!=0 }
+        var slides by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) { mutableStateOf(false) }
+        val selection=FixedStageStillFrame.stillChoices.filter { selected and (1 shl it.ordinal)!=0 }+
+            FixedStageStillFrame.slideChoices.takeIf { slides }.orEmpty()
         Text(stringResource(R.string.stage_gallery_help))
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            for(choice in FixedStageStillFrame.entries) FilterChip(
+            for(choice in FixedStageStillFrame.stillChoices) FilterChip(
                 selected=choice in selection,onClick={selected=selected xor (1 shl choice.ordinal)},
                 enabled=enabled,label={Text(stringResource(choice.label()))},
                 modifier=Modifier.heightIn(min=48.dp))
+            FilterChip(selected=slides,onClick={slides=!slides},enabled=enabled,
+                label={Text(stringResource(R.string.stage_png_slides))},modifier=Modifier.heightIn(min=48.dp))
         }
+        val readyLabels=selection.map { stringResource(it.label()) }
+        Text(if(readyLabels.isEmpty()) stringResource(R.string.stage_gallery_no_selection)
+            else stringResource(R.string.stage_gallery_selection,readyLabels.joinToString()),
+            Modifier.semantics { liveRegion=LiveRegionMode.Polite })
         val ready=enabled && preview!=null && !previewAborted
         Button({saveStills(source,selection)},enabled=ready && selection.isNotEmpty(),
             modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.stage_gallery_save)) }
@@ -589,8 +604,15 @@ class FixedStageActivity:ComponentActivity() {
             }
         }
         galleryReceipt?.let { receipt ->
+            val receiptTarget=remember { BringIntoViewRequester() }
             Text(stringResource(R.string.stage_gallery_saved,receipt.verified.size),
-                Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                Modifier.bringIntoViewRequester(receiptTarget).semantics { liveRegion=LiveRegionMode.Polite })
+            LaunchedEffect(receipt) {
+                // Keep the completed result in the Gallery viewport even when
+                // the temporary progress controls disappear above it.
+                withFrameNanos { }
+                receiptTarget.bringIntoView()
+            }
             val result=when(receipt.stopped) {
                 null -> null
                 FixedStageBatchProgress.Stop.CANCELLED -> R.string.stage_gallery_cancelled
@@ -615,6 +637,9 @@ class FixedStageActivity:ComponentActivity() {
         FixedStageStillFrame.STORY -> R.string.stage_png_story
         FixedStageStillFrame.LANDSCAPE -> R.string.stage_png_landscape
         FixedStageStillFrame.PANORAMA -> R.string.stage_png_panorama
+        FixedStageStillFrame.PANORAMA_SLIDE_1 -> R.string.stage_png_slide_1
+        FixedStageStillFrame.PANORAMA_SLIDE_2 -> R.string.stage_png_slide_2
+        FixedStageStillFrame.PANORAMA_SLIDE_3 -> R.string.stage_png_slide_3
     }
 
     @OptIn(ExperimentalLayoutApi::class)
@@ -694,7 +719,9 @@ class FixedStageActivity:ComponentActivity() {
                     TextButton({
                         editing=null
                         val revised=if(start) track.copy(start=draft) else track.copy(end=draft)
-                        update(source,FixedStageEdit.Cinema(revised))
+                        // Saving a keyframe returns to the preview for inspection;
+                        // timing/easing chips keep the user's editing position.
+                        update(source,FixedStageEdit.Cinema(revised),revealAfterSave=true)
                     },enabled=enabled && draft!=prior) { Text(stringResource(R.string.stage_cinema_save_keyframe)) }
                 },
                 dismissButton={TextButton({editing=null}) { Text(stringResource(android.R.string.cancel)) }})

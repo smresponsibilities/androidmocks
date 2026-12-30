@@ -138,9 +138,9 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         shell = Path("scripts/studio_push_acceptance.sh").read_text()
         self.assertIn('if [[ "$mode" == two-device-proof ]]; then\n  run_suite two-device-stage', shell)
 
-    def test_cinema_stage_requires_both_native_cases_in_addition_to_the_existing_stage_gate(self):
+    def test_cinema_stage_requires_editing_optical_and_panorama_cases_after_stage(self):
         expected = SUITES["stage-cinema"]
-        self.assertEqual(2, len(verify_instrumentation(record(expected), expected)))
+        self.assertEqual(3, len(verify_instrumentation(record(expected), expected)))
         with self.assertRaises(ValueError):
             verify_instrumentation(record({"FixedStageCinemaTest": expected["FixedStageCinemaTest"][:1]}), expected)
         shell = Path("scripts/studio_push_acceptance.sh").read_text()

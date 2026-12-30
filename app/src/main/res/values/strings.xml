@@ -449,7 +449,13 @@
     <string name="stage_png_story">Story PNG</string>
     <string name="stage_png_landscape">Wide PNG</string>
     <string name="stage_png_panorama">Panorama 21:9 PNG</string>
+    <string name="stage_png_slides">Panorama · 3 square slides</string>
+    <string name="stage_png_slide_1">Panorama slide 1 of 3</string>
+    <string name="stage_png_slide_2">Panorama slide 2 of 3</string>
+    <string name="stage_png_slide_3">Panorama slide 3 of 3</string>
     <string name="stage_gallery_save">Save selected PNGs</string>
+    <string name="stage_gallery_selection">Selected for Gallery: %1$s</string>
+    <string name="stage_gallery_no_selection">Select at least one PNG format.</string>
     <string name="stage_gallery_saving">Saving image %1$d of %2$d…</string>
     <string name="stage_gallery_saved">Verified Gallery images: %1$d</string>
     <string name="stage_gallery_cancel">Cancel remaining PNGs</string>

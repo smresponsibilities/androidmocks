@@ -2,20 +2,31 @@ package com.androidmocks.app
 
 import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StillSize
+import com.androidmocks.model.StagePanoramaSlides
 import java.util.UUID
 
 /** Gallery output sizes, not persisted Stage authoring aspects. */
-internal enum class FixedStageStillFrame(val size:StillSize) {
+internal enum class FixedStageStillFrame(val size:StillSize,val slideIndex:Int?=null) {
     SQUARE(checkNotNull(StillAspect.SQUARE.size(1024))),
     STORY(checkNotNull(StillAspect.STORY.size(1024))),
     LANDSCAPE(checkNotNull(StillAspect.LANDSCAPE.size(1024))),
     // Keep 21:9 exact and stay inside the native 1024-pixel capture cap.
-    PANORAMA(StillSize(21*48,9*48));
+    PANORAMA(StillSize(21*48,9*48)),
+    PANORAMA_SLIDE_1(StagePanoramaSlides.SLIDE_SIZE,0),
+    PANORAMA_SLIDE_2(StagePanoramaSlides.SLIDE_SIZE,1),
+    PANORAMA_SLIDE_3(StagePanoramaSlides.SLIDE_SIZE,2);
 
     companion object {
         val defaultSelection:List<FixedStageStillFrame> = listOf(SQUARE,STORY,LANDSCAPE)
+        val stillChoices:List<FixedStageStillFrame> = entries.filter { it.slideIndex==null }
+        val slideChoices:List<FixedStageStillFrame> = entries.filter { it.slideIndex!=null }
     }
 }
+
+/** Only kept while the same reviewed Gallery batch is eligible to retry. */
+internal data class FixedStageSlideSource(
+    val revision:FixedStageRevision,val cinemaPercent:Int,val image:StagePanoramaSlides,
+)
 
 /** One reviewed revision, independently published PNGs with no target reuse. */
 internal class FixedStageStillBatch(
@@ -23,13 +34,21 @@ internal class FixedStageStillBatch(
     requested:List<FixedStageStillFrame>,
     private val token:UUID=UUID.randomUUID(),
     val cinemaPercent:Int=0,
+    val retainedSlides:FixedStageSlideSource?=null,
 ) {
     val frames=requested.toList()
-    init { require(frames.isNotEmpty() && frames.distinct()==frames && cinemaPercent in 0..100) }
+    init {
+        require(frames.isNotEmpty() && frames.distinct()==frames && cinemaPercent in 0..100)
+        val slides=frames.mapNotNull { it.slideIndex }
+        require(slides.isEmpty() || slides==(slides.first() until StagePanoramaSlides.COUNT).toList())
+        require(slides.isEmpty() || slides.first()==0 || retainedSlides!=null)
+        require(retainedSlides==null || (slides.isNotEmpty() &&
+            retainedSlides.revision==revision && retainedSlides.cinemaPercent==cinemaPercent))
+    }
 
     fun name(frame:FixedStageStillFrame):String {
         require(frame in frames)
-        return "AndroidMocks-Stage-$token-${frame.name.lowercase(java.util.Locale.ROOT)}.png"
+        return "AndroidMocks-Stage-$token-${frame.name.lowercase(java.util.Locale.ROOT).replace('_','-')}.png"
     }
 }
 
@@ -37,7 +56,8 @@ internal class FixedStageStillBatch(
  * A cancellation that races publication leaves that completed image in Gallery. */
 internal class FixedStageBatchProgress<T:Any>(private val batch:FixedStageStillBatch) {
     data class Written<T>(val frame:FixedStageStillFrame,val output:T)
-    data class State<T>(val verified:List<Written<T>>,val stopped:Stop?,val retry:List<FixedStageStillFrame>)
+    data class State<T>(val verified:List<Written<T>>,val stopped:Stop?,val retry:List<FixedStageStillFrame>,
+        val retainedSlides:FixedStageSlideSource?=null)
     enum class Stop { CANCELLED, FAILED, UNCONFIRMED }
 
     private val verified=mutableListOf<Written<T>>()

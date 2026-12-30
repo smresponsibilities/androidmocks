@@ -3,6 +3,8 @@ package com.androidmocks.app
 import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
+import com.androidmocks.model.StagePanoramaSlides
+import com.androidmocks.model.StillSize
 import java.nio.ByteBuffer
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -29,6 +31,7 @@ internal class FixedStageGalleryRun(
         var owned:RenderSession?=null
         var active:PendingGalleryWrite?=null
         var poisoned=false
+        var slideSource=batch.retainedSlides
         try {
             var snapshot:FixedStageSnapshot?=null
             for((index,frame) in batch.frames.withIndex()) {
@@ -40,10 +43,17 @@ internal class FixedStageGalleryRun(
                     snapshot=it
                 }
                 attempt.checkPending()
-                val session=owned ?: FixedStagePreview.open(context,image,batch.cinemaPercent).also { owned=it }
-                val data=CompletableFuture<ByteBuffer>()
-                FixedStagePreview.capture(session,image,frame.size) { data.complete(it) }
-                val rgba=data.get(15,TimeUnit.SECONDS)
+                fun capture(size:StillSize):ByteBuffer {
+                    val session=owned ?: FixedStagePreview.open(context,image,batch.cinemaPercent).also { owned=it }
+                    val data=CompletableFuture<ByteBuffer>()
+                    FixedStagePreview.capture(session,image,size) { data.complete(it) }
+                    return data.get(15,TimeUnit.SECONDS)
+                }
+                val rgba=frame.slideIndex?.let { index ->
+                    val source=slideSource ?: FixedStageSlideSource(batch.revision,batch.cinemaPercent,
+                        StagePanoramaSlides.capture(capture(StagePanoramaSlides.CAPTURE_SIZE))).also { slideSource=it }
+                    source.image.slide(index)
+                } ?: capture(frame.size)
                 attempt.checkPending()
                 val png=StillPng.encode(frame.size,rgba)
                 val written=try {
@@ -71,7 +81,10 @@ internal class FixedStageGalleryRun(
                 else FixedStageBatchProgress.Stop.FAILED)
         } finally {
             if(!poisoned) try { owned?.close() } catch (_:RuntimeException) { poisoned=true }
-            completed(progress.state(),poisoned)
+            val state=progress.state()
+            completed(state.copy(retainedSlides=slideSource?.takeIf { _ ->
+                !poisoned && state.retry.any { it.slideIndex!=null }
+            }),poisoned)
         }
     }
 }

@@ -10,6 +10,7 @@ from pathlib import Path
 SUITES = {
     "stage-cinema": {
         "FixedStageCinemaTest": (
+            "nativePanoramaRetryKeepsTheFirstSlideAndReusesItsExactSeams",
             "reviewsAndReopensAnEditedCinemaKeyframeWithoutChangingTheSourceStage",
             "samplesRealFilamentLightAndLensBlurAndExportsTheSameSelectedMoment",
         ),

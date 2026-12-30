@@ -139,15 +139,21 @@ class FixedStageCinemaTest {
                 // Saving returns to the preview without a test-side scroll of
                 // the dismissing picker. Only the real visible control can fire.
                 actions.click(context.getString(R.string.stage_cinema_seek,50),allowScroll=false)
-                actions.waitFor("the real committed preview of the chosen Cinema moment") {
+                var presentationDetail="not sampled"
+                actions.waitFor("the real committed preview of the chosen Cinema moment",detail={presentationDetail}) {
                     var matches=false
                     activity.onActivity {
                         val draw=it.currentPreviewDraw()
                         val bounds=draw?.boundsInWindow
                         val owner=it.window.decorView
-                        matches=it.hasWindowFocus() && draw!=null && draw.frame.revision==current &&
-                            draw.frame.cinemaPercent==50 && bounds!=null && !bounds.isEmpty &&
+                        val focused=it.hasWindowFocus()
+                        val exact=draw?.frame?.revision==current
+                        val selected=draw?.frame?.cinemaPercent==50
+                        val contained=bounds!=null && !bounds.isEmpty &&
                             bounds.left>=0 && bounds.top>=0 && bounds.right<=owner.width && bounds.bottom<=owner.height
+                        matches=focused && exact && selected && contained
+                        if(!matches) presentationDetail="exactRevision=$exact selectedMoment=$selected " +
+                            "contained=$contained; ${it.describeCinemaPresentation()}"
                     }
                     matches
                 }

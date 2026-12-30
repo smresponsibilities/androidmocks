@@ -54,6 +54,7 @@ class FixedStageActivity:ComponentActivity() {
     private var preview by mutableStateOf<FixedStageFrame?>(null)
     private var previewAspect by mutableFloatStateOf(0f)
     private var cinemaPercent by mutableIntStateOf(0)
+    private var cinemaRevealGeneration by mutableStateOf<Long?>(null)
     private val presentation=FixedStagePresentation<FixedStageDraw>()
     private var previewBounds by mutableStateOf<Rect?>(null)
 
@@ -61,7 +62,21 @@ class FixedStageActivity:ComponentActivity() {
         it.frame===preview && it.boundsInWindow==previewBounds
     }
 
+    // The emulator failure combines four separate proof boundaries. Report
+    // only render status and geometry, never project names or image contents.
+    internal fun describeCinemaPresentation():String {
+        val ready=preview
+        val committed=presentation.committed
+        val drawn=currentPreviewDraw()
+        val decor=window.decorView
+        return "focus=${hasWindowFocus()} busy=$busy issue=$issue requested=$cinemaPercent " +
+            "bitmap=${ready?.cinemaPercent} canvas=${decor.width}x${decor.height} " +
+            "submitted=${committed?.frame?.cinemaPercent} current=${drawn?.frame?.cinemaPercent} " +
+            "placement=$previewBounds submittedBounds=${committed?.boundsInWindow}"
+    }
+
     private fun clearPreview(resetAspect:Boolean=false) {
+        cinemaRevealGeneration=null
         presentation.target(null)
         preview=null
         if(resetAspect) {
@@ -149,7 +164,8 @@ class FixedStageActivity:ComponentActivity() {
         await(store.listFixedStageIds()) { value -> listing=value; listingLoaded=true; busy=false }
     }
 
-    private fun open(id:String,requestedPercent:Int=if(id==openedId) cinemaPercent else 0) {
+    private fun open(id:String,requestedPercent:Int=if(id==openedId) cinemaPercent else 0,
+        revealCinemaFrame:Boolean=false) {
         resetLookAndGallery()
         val expected=++epoch
         if(openedId!=id) document=null
@@ -189,6 +205,11 @@ class FixedStageActivity:ComponentActivity() {
                             for(y in 0 until frame.height) {
                                 StillPixels.rowToStraightArgb(rgba,frame,y,row)
                                 bitmap.setPixels(row,0,frame.width,0,y,frame.width,1)
+                            }
+                            // Reveal only a fresh, successful user-requested
+                            // seek, never the placeholder or a superseded draw.
+                            cinemaRevealGeneration=expected.takeIf {
+                                revealCinemaFrame && snapshot.document.stageCinema!=null
                             }
                             preview=FixedStageFrame(expected,revision,bitmap,sample)
                         } catch (_:RuntimeException) { issue=R.string.stage_preview_error }
@@ -471,7 +492,18 @@ class FixedStageActivity:ComponentActivity() {
         // at the same dimensions need not deliver another placement callback.
         val bitmap=remember(frame) { frame?.bitmap?.asImageBitmap() }
         val lastDraw=remember { arrayOfNulls<FixedStageDraw>(1) }
-        Box(Modifier.fillMaxWidth().aspectRatio(aspect)
+        val reveal=remember { BringIntoViewRequester() }
+        val seekGeneration=cinemaRevealGeneration
+        LaunchedEffect(frame,seekGeneration) {
+            if(frame!=null && seekGeneration!=null && frame.generation==seekGeneration) {
+                // The controls precede the canvas, so a perfectly visible
+                // action can produce a preview below the viewport. Wait for
+                // layout of the new render, then reveal the actual image.
+                withFrameNanos { }
+                if(preview===frame && cinemaRevealGeneration==seekGeneration) reveal.bringIntoView()
+            }
+        }
+        Box(Modifier.fillMaxWidth().aspectRatio(aspect).bringIntoViewRequester(reveal)
             .onGloballyPositioned { coordinates ->
                 val origin=coordinates.positionInWindow()
                 val x=origin.x.roundToInt()
@@ -676,7 +708,9 @@ class FixedStageActivity:ComponentActivity() {
         Text(stringResource(R.string.stage_cinema_preview,elapsed/1_000.0,track.durationMs/1_000.0))
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             for(mark in listOf(0,25,50,75,100)) FilterChip(
-                selected=mark==cinemaPercent,onClick={if(active() && cinemaPercent!=mark) open(source.projectId,mark)},
+                selected=mark==cinemaPercent,onClick={
+                    if(active() && document==source && cinemaPercent!=mark) open(source.projectId,mark,revealCinemaFrame=true)
+                },
                 enabled=enabled,label={Text(stringResource(R.string.stage_cinema_seek,mark))},
                 modifier=Modifier.heightIn(min=48.dp))
         }

@@ -41,6 +41,8 @@ import kotlin.math.sin
 import com.androidmocks.model.CameraRig
 import com.androidmocks.model.Scene as EditorScene
 import com.androidmocks.model.StudioBackground
+import com.androidmocks.model.StageCinemaSample
+import com.androidmocks.model.StageCinemaTrack
 import com.androidmocks.model.StudioLighting
 import com.androidmocks.model.StudioFocus
 import com.androidmocks.model.StudioFinish
@@ -560,6 +562,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
     private var companionAsset: FilamentAsset? = null
     private var companionScreen: Pair<com.google.android.filament.MaterialInstance,Texture>? = null
     private var trioDepth:Double?=null
+    private var cinemaBlur:Float?=null
     private var thirdAsset: FilamentAsset? = null
     private var thirdScreen: Pair<com.google.android.filament.MaterialInstance,Texture>? = null
     var studioDevice: StudioDevice? = null
@@ -973,21 +976,28 @@ internal class RenderSession private constructor(private val engine: Engine) {
         target.setShadowingEnabled(contactShadowsEnabled)
     }
 
-    fun lighting(preset: StudioLighting) {
+    fun lighting(preset:StudioLighting)=applyLight(preset.x,preset.y,preset.z,preset.red,preset.green,preset.blue,
+        preset.lux,StageCinemaTrack.reflectionYaw(preset))
+
+    /** A fixed Stage sample drives the native light and optics used by both still paths. */
+    fun cinemaLook(sample:StageCinemaSample) {
+        lifetime.requireReady()
+        check(studioSession && companionAsset!=null && !surfaceBound)
+        cinemaBlur=sample.blur
+        applyLight(sample.directionX,sample.directionY,sample.directionZ,sample.red,sample.green,sample.blue,
+            sample.lux,sample.reflectionYawDegrees)
+    }
+
+    private fun applyLight(x:Float,y:Float,z:Float,red:Float,green:Float,blue:Float,lux:Float,yawDegrees:Float) {
         lifetime.requireReady()
         val manager = engine.lightManager
         val instance = manager.getInstance(lightEntity)
         check(instance != 0)
-        manager.setDirection(instance,preset.x,preset.y,preset.z)
-        manager.setColor(instance,preset.red,preset.green,preset.blue)
-        manager.setIntensity(instance,preset.lux)
+        manager.setDirection(instance,x,y,z)
+        manager.setColor(instance,red,green,blue)
+        manager.setIntensity(instance,lux)
         scene?.indirectLight?.let { ibl ->
-            val yaw = when (preset) {
-                StudioLighting.NEUTRAL -> 0.0
-                StudioLighting.WARM -> -30.0
-                StudioLighting.EDGE -> 55.0
-                StudioLighting.REAR -> 180.0
-            } * Math.PI / 180.0
+            val yaw=yawDegrees.toDouble()*Math.PI/180.0
             val c = kotlin.math.cos(yaw).toFloat()
             val s = kotlin.math.sin(yaw).toFloat()
             ibl.setRotation(floatArrayOf(c,0f,-s,0f,1f,0f,s,0f,c))
@@ -1078,8 +1088,12 @@ internal class RenderSession private constructor(private val engine: Engine) {
     /** Keep the existing exposure; vary only the optical circle of confusion scale. */
     private fun configureFocus(target: View, width: Int, height: Int, transparentStill: Boolean = false) {
         target.setDepthOfFieldOptions(View.DepthOfFieldOptions().apply {
-            enabled = focusMode.enabledForStill(width,height,transparentStill)
-            cocScale = focusMode.scaleFor(focusRig)
+            val blur=cinemaBlur
+            enabled = if(blur==null) focusMode.enabledForStill(width,height,transparentStill)
+                else blur>0f && !transparentStill && minOf(width,height)>=64
+            // Cinema is deliberately stronger than static portrait focus but
+            // retains the same optical pass and maximum sampling radius.
+            cocScale = if(blur==null) focusMode.scaleFor(focusRig) else StudioFocus.PORTRAIT.scaleFor(focusRig)*10f*blur
             foregroundRingCount = 3
             backgroundRingCount = 3
             fastGatherRingCount = 3
@@ -1105,7 +1119,14 @@ internal class RenderSession private constructor(private val engine: Engine) {
             if (focusMode != StudioFocus.OFF) view?.let { configureFocus(it,previewWidth,previewHeight) }
         }
         lens.lookAt(eye.x, eye.y, eye.z, rig.target.x, rig.target.y, rig.target.z, up.x, up.y, up.z)
-        if (focusMode != StudioFocus.OFF) lens.setFocusDistance(focusMode.distanceMeters(rig,lens.focalLength))
+        val blur=cinemaBlur
+        if(blur!=null && blur>0f) {
+            // A small focus pull toward the viewer adds visible lens softness
+            // to the fixed Stage, while the exposure and camera pose stay fixed.
+            val opticalDistance=rig.distanceMeters*(1.0-.45*blur)
+            val focal=lens.focalLength
+            lens.setFocusDistance(maxOf(opticalDistance,focal+maxOf(.01,focal*.05)).toFloat())
+        } else if (focusMode != StudioFocus.OFF) lens.setFocusDistance(focusMode.distanceMeters(rig,lens.focalLength))
         if (gradientActive && updateBackdrop) backdrop?.let {
             val manager = engine.transformManager
             manager.setTransform(manager.getInstance(it.root),GradientBackdrop.transform(rig,width,height))

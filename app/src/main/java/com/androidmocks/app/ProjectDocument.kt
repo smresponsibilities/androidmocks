@@ -30,7 +30,8 @@ internal data class StageCompanion(
 /** Studio project contract. Render and export jobs use immutable snapshots. */
 internal data class ProjectDocument(val projectId: String, val revision: Long,
     val scene: Scene, val screenMedia: ProjectMedia?, val motionIndex: Int = 0,
-    val stageCompanion: StageCompanion? = null, val stageThird: StageCompanion? = null) {
+    val stageCompanion: StageCompanion? = null, val stageThird: StageCompanion? = null,
+    val stageCinema:StageCinemaTrack?=null) {
     init {
         require(projectId.matches(Regex("[A-Za-z0-9_-]{1,64}")))
         require(revision in 0..MAX_REVISION)
@@ -41,6 +42,7 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
         // Do not clamp legacy camera poses, nor silently discard a timeline on restore.
         require((scene.motion?.keyframes?.size ?: 0) <= MotionTimeline.MAX_KEYFRAMES)
         require(stageThird==null || stageCompanion!=null) { "A third screen requires a Stage companion" }
+        require(stageCinema==null || stageCompanion!=null) { "Cinema requires a Stage project" }
         val references=listOfNotNull(screenMedia,stageCompanion?.screenMedia,stageThird?.screenMedia)
         require(references.groupBy(ProjectMedia::sha256).values.all { it.distinct().size==1 }) {
             "Conflicting metadata for the same shared media"
@@ -55,9 +57,10 @@ internal data class ProjectDocument(val projectId: String, val revision: Long,
         screenFit: String = scene.screenFit.name, motionIndex: Int = this.motionIndex,
         stillExport: StillExportRecipe = scene.stillExport,
         stageCompanion: StageCompanion? = this.stageCompanion,
-        stageThird: StageCompanion? = this.stageThird): ProjectDocument {
+        stageThird: StageCompanion? = this.stageThird,
+        stageCinema:StageCinemaTrack?=this.stageCinema): ProjectDocument {
         val next = copy(scene=scene.copy(screenFit=ScreenFit.valueOf(screenFit),stillExport=stillExport),
-            screenMedia=screenMedia,motionIndex=motionIndex,stageCompanion=stageCompanion,stageThird=stageThird)
+            screenMedia=screenMedia,motionIndex=motionIndex,stageCompanion=stageCompanion,stageThird=stageThird,stageCinema=stageCinema)
         return if (next == this) this else next.copy(revision = Math.addExact(revision, 1))
     }
 

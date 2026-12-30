@@ -10,7 +10,9 @@ In **Projects → Stage projects**, set up independent screen images and choose 
 
 Create a three-device Stage directly, or in a two-device Stage choose **Make a three-device copy**. The copy starts with the two existing screens and a separate empty third screen. The original project and its backup stay untouched. New trio projects require format v9; older app versions cannot edit them.
 
-On Android 10+, **Gallery PNGs** renders square (1024 × 1024), story (576 × 1024) and wide (1024 × 576) stills from the reviewed saved Stage. Select one or more to create separate Gallery files. Cancelling stops the remaining frames; previously verified PNGs stay in Gallery. **Retry unfinished PNGs** is available only if the last row is known not to have published. If visibility cannot be confirmed, inspect Gallery first. The short-lived batch receipt is not a process-death recovery receipt. This workflow does not enable public video export.
+Choose **Make a Cinema copy** to edit a start and end keyframe for lighting and lens blur. Set the transition time and easing; review points through it and save the chosen moment as a still. Cinema keeps the original Stage unchanged and uses format v10.
+
+On Android 10+, **Gallery PNGs** renders square (1024 × 1024), story (576 × 1024), wide (1024 × 576) and optional 21:9 panorama (1008 × 432) stills from the reviewed saved Stage. Each frame fits the full scene; choosing export sizes does not edit the project. Select one or more to create separate Gallery files. Cancelling stops the remaining frames; previously verified PNGs stay in Gallery. **Retry unfinished PNGs** is available only if the last row is known not to have published. If visibility cannot be confirmed, inspect Gallery first. The short-lived batch receipt is not a process-death recovery receipt. This workflow does not enable public video export.
 
 ## Start here
 

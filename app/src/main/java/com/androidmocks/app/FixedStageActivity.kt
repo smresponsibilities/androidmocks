@@ -32,6 +32,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.ScreenFit
+import com.androidmocks.model.StageCinemaEasing
+import com.androidmocks.model.StageCinemaTrack
 import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StudioBackground
 import com.androidmocks.model.StudioLighting
@@ -40,7 +42,7 @@ import com.androidmocks.model.StudioDevice
 import java.util.concurrent.Future
 import kotlin.math.roundToInt
 
-/** Small, isolated v8 still-preview workflow. It never opens or exports through the v7 editor. */
+/** Isolated Stage still workflow. It never opens or exports through the v7 editor. */
 class FixedStageActivity:ComponentActivity() {
     private data class Pick(val revision:FixedStageRevision,val slot:FixedStageSlot)
     private val store by lazy { ProjectStore.get(this) }
@@ -49,6 +51,7 @@ class FixedStageActivity:ComponentActivity() {
     private var document by mutableStateOf<ProjectDocument?>(null)
     private var preview by mutableStateOf<FixedStageFrame?>(null)
     private var previewAspect by mutableFloatStateOf(0f)
+    private var cinemaPercent by mutableIntStateOf(0)
     private val presentation=FixedStagePresentation<FixedStageDraw>()
     private var previewBounds by mutableStateOf<Rect?>(null)
 
@@ -92,13 +95,14 @@ class FixedStageActivity:ComponentActivity() {
         }
         if(restored!=null && requestedId==restored && requestedDigest!=null && requestedSlot!=null)
             pending=Pick(FixedStageRevision(restored,requestedDigest),requestedSlot)
-        if(restored==null) showLibrary() else open(restored)
+        if(restored==null) showLibrary() else open(restored,(savedInstanceState?.getInt("stageSample",0) ?: 0).coerceIn(0,100))
         setContent { StudioTheme { Screen() } }
     }
 
     override fun onSaveInstanceState(outState:Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("stageId",openedId)
+        outState.putInt("stageSample",cinemaPercent)
         pending?.let {
             outState.putString("pickId",it.revision.id)
             outState.putString("pickDigest",it.revision.digest)
@@ -134,6 +138,7 @@ class FixedStageActivity:ComponentActivity() {
         resetLookAndGallery()
         epoch++
         openedId=null
+        cinemaPercent=0
         document=null
         clearPreview(resetAspect=true)
         issue=0
@@ -142,7 +147,7 @@ class FixedStageActivity:ComponentActivity() {
         await(store.listFixedStageIds()) { value -> listing=value; listingLoaded=true; busy=false }
     }
 
-    private fun open(id:String) {
+    private fun open(id:String,requestedPercent:Int=if(id==openedId) cinemaPercent else 0) {
         resetLookAndGallery()
         val expected=++epoch
         if(openedId!=id) document=null
@@ -153,6 +158,8 @@ class FixedStageActivity:ComponentActivity() {
         await(store.loadFixedStageSnapshot(id)) { snapshot ->
             if(openedId!=id) return@await
             document=snapshot.document
+            val sample=requestedPercent.takeIf { snapshot.document.stageCinema!=null } ?: 0
+            cinemaPercent=sample
             if(previewAborted) {
                 busy=false
                 issue=R.string.stage_preview_error
@@ -171,7 +178,7 @@ class FixedStageActivity:ComponentActivity() {
             }
             handler.postDelayed(timedOut,15_000L)
             try {
-                FixedStagePreview.render(this,snapshot,frame) { rgba ->
+                FixedStagePreview.render(this,snapshot,frame,sample) { rgba ->
                     handler.removeCallbacks(timedOut)
                     if(available() && epoch==expected && document==snapshot.document && openedId==id) {
                         try {
@@ -181,7 +188,7 @@ class FixedStageActivity:ComponentActivity() {
                                 StillPixels.rowToStraightArgb(rgba,frame,y,row)
                                 bitmap.setPixels(row,0,frame.width,0,y,frame.width,1)
                             }
-                            preview=FixedStageFrame(expected,revision,bitmap)
+                            preview=FixedStageFrame(expected,revision,bitmap,sample)
                         } catch (_:RuntimeException) { issue=R.string.stage_preview_error }
                         busy=false
                     }
@@ -242,8 +249,8 @@ class FixedStageActivity:ComponentActivity() {
         if(Build.VERSION.SDK_INT<29 || !active() || document!=source || previewAborted) return
         val frame=preview ?: return
         val revision=FixedStageRevision.of(source)
-        if(frame.revision!=revision) return
-        val batch=FixedStageStillBatch(revision,frames)
+        if(frame.revision!=revision || frame.cinemaPercent!=cinemaPercent) return
+        val batch=FixedStageStillBatch(revision,frames,cinemaPercent=frame.cinemaPercent)
         val preserve=galleryReceipt?.takeIf { retry && it.retry==frames }?.verified.orEmpty()
         galleryReceipt=null
         galleryOpenFailed=false
@@ -313,6 +320,15 @@ class FixedStageActivity:ComponentActivity() {
         issue=0
         busy=true
         await(store.createThreeDeviceCopy(FixedStageRevision.of(source),name),R.string.stage_copy_unavailable) {
+            open(it.projectId)
+        }
+    }
+
+    private fun duplicateAsCinema(source:ProjectDocument,name:String) {
+        if(!active() || document!=source || source.stageCinema!=null) return
+        issue=0
+        busy=true
+        await(store.createCinemaCopy(FixedStageRevision.of(source),name),R.string.stage_copy_unavailable) {
             open(it.projectId)
         }
     }
@@ -414,6 +430,7 @@ class FixedStageActivity:ComponentActivity() {
                                 active() && issue!=R.string.stage_not_saved)
                         }
                     }
+                    if(source!=null && source.stageCinema!=null) CinemaSeek(source,source.stageCinema,active())
                     if(previewAspect>0f) StagePreviewImage(preview,previewAspect)
                     if(issue!=0 || galleryReceipt?.stopped==FixedStageBatchProgress.Stop.FAILED)
                         TextButton({open(id)},enabled=active()) { Text(stringResource(R.string.stage_reopen)) }
@@ -430,6 +447,10 @@ class FixedStageActivity:ComponentActivity() {
                             HorizontalDivider()
                             DeviceSlot(source,FixedStageSlot.THIRD,third,ready)
                         } ?: TrioCopy(source,ready)
+                        HorizontalDivider()
+                        source.stageCinema?.let { CinemaEditor(source,it,ready) } ?: NamedStageCopy(
+                            source,ready,R.string.stage_cinema_copy,R.string.stage_cinema_copy_help,
+                            R.string.stage_cinema_copy_name,R.string.stage_cinema_copy_save,::duplicateAsCinema)
                         HorizontalDivider()
                         StageGallery(source,ready)
                     }
@@ -547,7 +568,7 @@ class FixedStageActivity:ComponentActivity() {
             return
         }
         var selected by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) {
-            mutableIntStateOf((1 shl FixedStageStillFrame.entries.size)-1)
+            mutableIntStateOf(FixedStageStillFrame.defaultSelection.sumOf { 1 shl it.ordinal })
         }
         val selection=FixedStageStillFrame.entries.filter { selected and (1 shl it.ordinal)!=0 }
         Text(stringResource(R.string.stage_gallery_help))
@@ -593,6 +614,7 @@ class FixedStageActivity:ComponentActivity() {
         FixedStageStillFrame.SQUARE -> R.string.stage_png_square
         FixedStageStillFrame.STORY -> R.string.stage_png_story
         FixedStageStillFrame.LANDSCAPE -> R.string.stage_png_landscape
+        FixedStageStillFrame.PANORAMA -> R.string.stage_png_panorama
     }
 
     @OptIn(ExperimentalLayoutApi::class)
@@ -623,24 +645,86 @@ class FixedStageActivity:ComponentActivity() {
         Slot(source,slot,value.screenFit,value.screenMedia!=null,enabled)
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable private fun CinemaSeek(source:ProjectDocument,track:StageCinemaTrack,enabled:Boolean) {
+        val elapsed=track.durationMs*cinemaPercent/100
+        Text(stringResource(R.string.stage_cinema_preview,elapsed/1_000.0,track.durationMs/1_000.0))
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            for(mark in listOf(0,25,50,75,100)) FilterChip(
+                selected=mark==cinemaPercent,onClick={if(active() && cinemaPercent!=mark) open(source.projectId,mark)},
+                enabled=enabled,label={Text(stringResource(R.string.stage_cinema_seek,mark))},
+                modifier=Modifier.heightIn(min=48.dp))
+        }
+    }
+
+    @Composable private fun CinemaEditor(source:ProjectDocument,track:StageCinemaTrack,enabled:Boolean) {
+        var editing by remember(source.revision) { mutableStateOf<Boolean?>(null) }
+        Text(stringResource(R.string.stage_cinema_editor),style=MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.stage_cinema_editor_help))
+        for(start in listOf(true,false)) {
+            val frame=if(start) track.start else track.end
+            val title=if(start) R.string.stage_cinema_edit_start else R.string.stage_cinema_edit_end
+            TextButton({editing=start},Modifier.heightIn(min=48.dp),enabled=enabled) {
+                Text(stringResource(title))
+            }
+            Text(stringResource(R.string.stage_cinema_frame_details,stringResource(cinemaLightLabel(frame.light)),frame.blurPercent))
+        }
+        StageChoices(R.string.stage_cinema_duration,track.durationMs,cinemaDurations,enabled) {
+            update(source,FixedStageEdit.Cinema(track.copy(durationMs=it)))
+        }
+        StageChoices(R.string.stage_cinema_easing,track.easing,cinemaEasings,enabled) {
+            update(source,FixedStageEdit.Cinema(track.copy(easing=it)))
+        }
+        editing?.let { start ->
+            val prior=if(start) track.start else track.end
+            var draft by remember(start,prior) { mutableStateOf(prior) }
+            val title=if(start) R.string.stage_cinema_edit_start else R.string.stage_cinema_edit_end
+            AlertDialog(onDismissRequest={editing=null},title={Text(stringResource(title))},
+                text={
+                    Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
+                        StageChoices(R.string.studio_lighting,draft.light,cinemaLights,enabled) {
+                            draft=draft.copy(light=it)
+                        }
+                        StageChoices(R.string.stage_cinema_blur,draft.blurPercent,cinemaBlurLevels,enabled) {
+                            draft=draft.copy(blurPercent=it)
+                        }
+                    }
+                },
+                confirmButton={
+                    TextButton({
+                        editing=null
+                        val revised=if(start) track.copy(start=draft) else track.copy(end=draft)
+                        update(source,FixedStageEdit.Cinema(revised))
+                    },enabled=enabled && draft!=prior) { Text(stringResource(R.string.stage_cinema_save_keyframe)) }
+                },
+                dismissButton={TextButton({editing=null}) { Text(stringResource(android.R.string.cancel)) }})
+        }
+    }
+
     @Composable private fun TrioCopy(source:ProjectDocument,enabled:Boolean) {
+        NamedStageCopy(source,enabled,R.string.stage_trio_copy,R.string.stage_trio_copy_help,
+            R.string.stage_trio_copy_name,R.string.stage_trio_copy_save,::duplicateAsTrio)
+    }
+
+    @Composable private fun NamedStageCopy(source:ProjectDocument,enabled:Boolean,@StringRes title:Int,
+        @StringRes help:Int,@StringRes label:Int,@StringRes confirm:Int,copy:(ProjectDocument,String)->Unit) {
         var show by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) { mutableStateOf(false) }
         var name by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) { mutableStateOf("") }
         TextButton({name=""; show=true},Modifier.heightIn(min=48.dp),enabled=enabled) {
-            Text(stringResource(R.string.stage_trio_copy))
+            Text(stringResource(title))
         }
         if(show) AlertDialog(onDismissRequest={ show=false },
-            title={Text(stringResource(R.string.stage_trio_copy))},
+            title={Text(stringResource(title))},
             text={
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.stage_trio_copy_help))
+                    Text(stringResource(help))
                     OutlinedTextField(name,{ if(it.length<=64) name=it },Modifier.fillMaxWidth(),
-                        label={Text(stringResource(R.string.stage_trio_copy_name))},singleLine=true)
+                        label={Text(stringResource(label))},singleLine=true)
                 }
             },
-            confirmButton={TextButton({show=false; duplicateAsTrio(source,name)},
+            confirmButton={TextButton({show=false; copy(source,name)},
                 enabled=enabled && stageNamePattern.matches(name) && name!=source.projectId) {
-                Text(stringResource(R.string.stage_trio_copy_save))
+                Text(stringResource(confirm))
             }},
             dismissButton={TextButton({show=false}) { Text(stringResource(android.R.string.cancel)) }})
     }
@@ -682,3 +766,19 @@ private val stageDefaultLooks=listOf(
     FixedStageAppearance(StudioLighting.WARM,StudioBackground.GRADIENT_AMBER,null,StillAspect.STORY) to R.string.stage_look_story,
     FixedStageAppearance(StudioLighting.EDGE,StudioBackground.GRADIENT_SLATE,null,StillAspect.LANDSCAPE) to R.string.stage_look_showcase,
 )
+
+@StringRes private fun cinemaLightLabel(value:StudioLighting)=when(value) {
+    StudioLighting.NEUTRAL -> R.string.light_neutral
+    StudioLighting.WARM -> R.string.light_warm
+    StudioLighting.EDGE -> R.string.light_edge
+    StudioLighting.REAR -> R.string.light_rear
+}
+
+private val cinemaLights=StudioLighting.entries.map { it to cinemaLightLabel(it) }
+private val cinemaBlurLevels=listOf(0 to R.string.stage_cinema_blur_off,
+    35 to R.string.stage_cinema_blur_soft,70 to R.string.stage_cinema_blur_medium,100 to R.string.stage_cinema_blur_full)
+private val cinemaDurations=listOf(1_000 to R.string.stage_cinema_second,2_000 to R.string.stage_cinema_two_seconds,
+    4_000 to R.string.stage_cinema_four_seconds)
+private val cinemaEasings=listOf(StageCinemaEasing.LINEAR to R.string.stage_cinema_linear,
+    StageCinemaEasing.SMOOTH to R.string.stage_cinema_smooth,StageCinemaEasing.EASE_IN to R.string.stage_cinema_ease_in,
+    StageCinemaEasing.EASE_OUT to R.string.stage_cinema_ease_out)

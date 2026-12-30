@@ -7,11 +7,12 @@ import org.json.JSONTokener
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-/** Strict schemas v1–v9. Android's built-in JSON reader; no external dependencies.
+/** Strict schemas v1–v10. Android's built-in JSON reader; no external dependencies.
  * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
  */
 internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
-    const val VERSION = 9
+    const val VERSION = 10
+    private const val THREE_DEVICE_VERSION = 9
     private const val TWO_DEVICE_VERSION = 8
     private const val LAST_SINGLE_DEVICE_VERSION = 7
     override fun id(value: ProjectDocument) = value.projectId
@@ -23,7 +24,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
         (previous.stageCompanion==null || next.stageCompanion!=null) &&
             // All v9 projects originate as new projects or explicit copies. A
             // saved revision may neither lose a slot nor migrate in place.
-            ((previous.stageThird!=null)==(next.stageThird!=null))
+            ((previous.stageThird!=null)==(next.stageThird!=null)) &&
+            ((previous.stageCinema!=null)==(next.stageCinema!=null))
     override fun retainsSameMedia(previous: ProjectDocument,next: ProjectDocument,hash: String) =
         hash in next.mediaHashes &&
             (next.screenMedia?.sha256!=hash || next.screenMedia==previous.screenMedia) &&
@@ -46,6 +48,11 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
     private fun writeSlot(slot:StageCompanion)=JSONObject().put("device",slot.device.name)
         .put("finish",slot.finish.name).put("screenFit",slot.screenFit.name).put("screenMedia",writeMedia(slot.screenMedia))
 
+    private fun writeCinema(track:StageCinemaTrack):JSONObject {
+        fun key(frame:StageCinemaKeyframe)=JSONObject().put("light",frame.light.name).put("blur",frame.blurPercent)
+        return JSONObject().put("durationMs",track.durationMs).put("easing",track.easing.name)
+            .put("start",key(track.start)).put("end",key(track.end))
+    }
     override fun encode(value: ProjectDocument): ByteArray {
         val s = value.scene
         val recipe = value.stillExport
@@ -53,7 +60,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             .put("format",recipe.format.name).put("transparent",recipe.transparent)
         val companion = value.stageCompanion
         val version = when {
-            value.stageThird!=null -> VERSION
+            value.stageCinema!=null -> VERSION
+            value.stageThird!=null -> THREE_DEVICE_VERSION
             companion!=null -> TWO_DEVICE_VERSION
             else -> LAST_SINGLE_DEVICE_VERSION
         }
@@ -74,6 +82,10 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             manifest.put("stageCompanion",writeSlot(it))
         }
         value.stageThird?.let { manifest.put("stageThird",writeSlot(it)) }
+        value.stageCinema?.let {
+            if(value.stageThird==null) manifest.put("stageThird",JSONObject.NULL)
+            manifest.put("stageCinema",writeCinema(it))
+        }
         return manifest.toString().toByteArray(Charsets.UTF_8)
     }
     private fun keys(obj: JSONObject, vararg expected: String) {
@@ -122,6 +134,18 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             StudioFinish.valueOf(string(companion,"finish")),ScreenFit.valueOf(string(companion,"screenFit")),
             readMedia(companion))
     }
+    private fun readCinema(obj:JSONObject):StageCinemaTrack {
+        val track=obj.get("stageCinema") as? JSONObject ?: error("Expected Cinema track object")
+        keys(track,"durationMs","easing","start","end")
+        fun key(name:String):StageCinemaKeyframe {
+            val frame=track.get(name) as? JSONObject ?: error("Expected Cinema keyframe")
+            keys(frame,"light","blur")
+            return StageCinemaKeyframe(StudioLighting.valueOf(string(frame,"light")),integer(frame,"blur",0,100).toInt())
+        }
+        return StageCinemaTrack(key("start"),key("end"),integer(track,"durationMs",
+            StageCinemaTrack.MIN_DURATION_MS.toLong(),StageCinemaTrack.MAX_DURATION_MS.toLong()).toInt(),
+            StageCinemaEasing.valueOf(string(track,"easing")))
+    }
     override fun decode(bytes: ByteArray): ProjectDocument {
         require(bytes.size in 1..512*1024)
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
@@ -145,7 +169,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             5 -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses")
             6,7 -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport")
             TWO_DEVICE_VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion")
-            VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird")
+            THREE_DEVICE_VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird")
+            VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird","stageCinema")
             else -> error("Unsupported project version")
         }))
         val r = readRig(o)
@@ -172,6 +197,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             s.copy(screenFit=fit,stillExport=recipe),m,
             integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt(),
             if(version>=TWO_DEVICE_VERSION) readSlot(o,"stageCompanion") else null,
-            if(version==VERSION) readSlot(o,"stageThird") else null)
+            if(version==THREE_DEVICE_VERSION || (version==VERSION && !o.isNull("stageThird")))
+                readSlot(o,"stageThird") else null,
+            if(version==VERSION) readCinema(o) else null)
     }
 }

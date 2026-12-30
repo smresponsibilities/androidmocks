@@ -11,7 +11,7 @@ import java.nio.ByteBuffer
 import kotlin.math.hypot
 import kotlin.math.tan
 
-/** Derived presentation geometry only. v8 remains the sole saved stage format. */
+/** Derived presentation geometry only. Saving a Stage never serializes native transforms. */
 internal data class FixedStagePlacement(val offset:Float,val extent:Double,val upperY:Float=0f,val thirdY:Float=0f,
     val trio:TrioFrameBounds?=null) {
     data class TrioFrameBounds(val horizontal:Double,val vertical:Double,val depth:Double)
@@ -63,7 +63,11 @@ internal object FixedStagePreview {
     fun frameSize(aspect:StillAspect):StillSize = aspect.size(640) ?: StillSize(640,400)
 
     /** Returns a prepared but unbound native scene to an owner on the current thread. */
-    fun open(context:Context,snapshot:FixedStageSnapshot):RenderSession {
+    fun open(context:Context,snapshot:FixedStageSnapshot,cinemaPercent:Int=0):RenderSession {
+        require(cinemaPercent in 0..100)
+        val track=snapshot.document.stageCinema
+        check(track!=null || cinemaPercent==0)
+        val sample=track?.sampleAt(track.durationMs*cinemaPercent/100)
         Filament.init()
         Gltfio.init()
         fun asset(name:String)=context.assets.open(name).use { it.readBytes() }
@@ -79,6 +83,7 @@ internal object FixedStagePreview {
             session.lighting(scene.lighting)
             session.finish(scene.finish)
             session.attachFixedStage(snapshot,companionBytes,thirdBytes)
+            sample?.let(session::cinemaLook)
             return session
         } catch(fatal:NativeCleanupFailure) {
             throw fatal // Never guess ownership after a failed native mutation.
@@ -93,8 +98,8 @@ internal object FixedStagePreview {
         session.captureStill(rig,size.width,size.height,size,false,rig,done)
     }
 
-    fun render(context:Context,snapshot:FixedStageSnapshot,size:StillSize,done:(ByteBuffer)->Unit) {
-        val session=open(context,snapshot)
+    fun render(context:Context,snapshot:FixedStageSnapshot,size:StillSize,cinemaPercent:Int=0,done:(ByteBuffer)->Unit) {
+        val session=open(context,snapshot,cinemaPercent)
         try {
             capture(session,snapshot,size,done)
         } catch(fatal:NativeCleanupFailure) {

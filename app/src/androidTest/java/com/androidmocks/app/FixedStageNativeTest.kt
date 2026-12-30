@@ -233,7 +233,7 @@ class FixedStageNativeTest {
             assertArrayEquals(v8,manifest("pair").readBytes())
             assertArrayEquals(pairBackup,File(manifest("pair").parentFile,"project.json.bak").readBytes())
             assertThrows(ProjectStorage.FutureSchema::class.java) {
-                ProjectJson.decode(JSONObject(raw.decodeToString()).put("schemaVersion",10).toString().encodeToByteArray())
+                ProjectJson.decode(JSONObject(raw.decodeToString()).put("schemaVersion",ProjectJson.VERSION+1).toString().encodeToByteArray())
             }
             assertThrows(IllegalArgumentException::class.java) {
                 val corrupted=JSONObject(raw.decodeToString()).apply { remove("stageThird") }.toString()

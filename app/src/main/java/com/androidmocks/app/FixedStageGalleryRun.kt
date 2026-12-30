@@ -40,7 +40,7 @@ internal class FixedStageGalleryRun(
                     snapshot=it
                 }
                 attempt.checkPending()
-                val session=owned ?: FixedStagePreview.open(context,image).also { owned=it }
+                val session=owned ?: FixedStagePreview.open(context,image,batch.cinemaPercent).also { owned=it }
                 val data=CompletableFuture<ByteBuffer>()
                 FixedStagePreview.capture(session,image,frame.size) { data.complete(it) }
                 val rgba=data.get(15,TimeUnit.SECONDS)

@@ -1,6 +1,7 @@
 package com.androidmocks.app
 
 import com.androidmocks.model.ScreenFit
+import com.androidmocks.model.StageCinemaTrack
 import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StudioBackground
 import com.androidmocks.model.StudioLighting
@@ -46,6 +47,13 @@ internal sealed interface FixedStageEdit {
             return document.edit(scene=document.scene.copy(lighting=value.lighting,
                 background=value.background,customBackgroundRgb=value.customRgb),
                 stillExport=document.stillExport.copy(aspect=value.aspect))
+        }
+    }
+
+    data class Cinema(val track:StageCinemaTrack):FixedStageEdit {
+        override fun apply(document:ProjectDocument):ProjectDocument {
+            checkNotNull(document.stageCinema)
+            return document.edit(stageCinema=track)
         }
     }
 

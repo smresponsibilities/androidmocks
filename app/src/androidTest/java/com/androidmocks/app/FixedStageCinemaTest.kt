@@ -1,0 +1,202 @@
+package com.androidmocks.app
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.os.Build
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.androidmocks.model.StageCinemaEasing
+import com.androidmocks.model.StageCinemaKeyframe
+import com.androidmocks.model.StillSize
+import com.androidmocks.model.StudioLighting
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
+
+class FixedStageCinemaTest {
+    @Test fun reviewsAndReopensAnEditedCinemaKeyframeWithoutChangingTheSourceStage() {
+        val instrument=InstrumentationRegistry.getInstrumentation()
+        val context=instrument.targetContext
+        val store=(context.applicationContext as StudioApplication).projectStore
+        val suffix=UUID.randomUUID().toString().take(10)
+        val sourceId="source-$suffix"
+        val cinemaId="cinema-$suffix"
+        val projects=File(context.filesDir,"studio/projects")
+        fun manifest(id:String)=File(projects,"$id/project.json")
+        fun load(id:String)=(store.load(id).get(15,TimeUnit.SECONDS) as ProjectStorage.Loaded.Found).value
+        val actions=FixedStageEditorUiTest.OwnedStageActions(instrument.uiAutomation,context.packageName)
+        fun click(id:Int)=actions.click(context.getString(id))
+        store.createFixedStage(sourceId,threeDevices=true).get(10,TimeUnit.SECONDS)
+        val original=manifest(sourceId).readBytes()
+        try {
+            ActivityScenario.launch(FixedStageActivity::class.java).use { activity ->
+                actions.click(sourceId)
+                click(R.string.stage_cinema_copy)
+                actions.enterText(cinemaId)
+                click(R.string.stage_cinema_copy_save)
+                actions.waitFor("a saved Cinema copy") { manifest(cinemaId).isFile }
+                assertNotNull(load(cinemaId).stageThird)
+                assertNotNull(load(cinemaId).stageCinema)
+                actions.scrollToTop()
+                click(R.string.stage_cinema_edit_end)
+                click(R.string.light_warm)
+                click(R.string.stage_cinema_blur_full)
+                click(R.string.stage_cinema_save_keyframe)
+                actions.waitFor("the edited actual Cinema end keyframe") {
+                    load(cinemaId).stageCinema?.end==StageCinemaKeyframe(StudioLighting.WARM,100)
+                }
+                val authored=load(cinemaId)
+                assertEquals(StageCinemaKeyframe(StudioLighting.NEUTRAL,0),authored.stageCinema?.start)
+                assertEquals(0,authored.scene.durationUs)
+                assertNull(authored.scene.motion)
+                assertArrayEquals(original,manifest(sourceId).readBytes())
+                val current=FixedStageRevision.of(authored)
+                actions.scrollToTop()
+                actions.click(context.getString(R.string.stage_cinema_seek,50))
+                actions.waitFor("the real committed preview of the chosen Cinema moment") {
+                    var matches=false
+                    activity.onActivity {
+                        val draw=it.currentPreviewDraw()
+                        matches=draw!=null && draw.frame.revision==current && draw.frame.cinemaPercent==50
+                    }
+                    matches
+                }
+                click(R.string.stage_back_projects)
+                actions.click(cinemaId)
+                actions.waitForVisible(context.getString(R.string.stage_cinema_seek,0))
+                assertEquals(authored,load(cinemaId))
+                assertArrayEquals(original,manifest(sourceId).readBytes())
+            }
+        } finally {
+            for(id in listOf(cinemaId,sourceId)) if(manifest(id).exists()) store.delete(id).get(15,TimeUnit.SECONDS)
+        }
+    }
+
+    @Test fun samplesRealFilamentLightAndLensBlurAndExportsTheSameSelectedMoment() {
+        val instrument=InstrumentationRegistry.getInstrumentation()
+        val context=instrument.targetContext
+        val root=File(context.cacheDir,"fixed-cinema-"+UUID.randomUUID()).also { assertTrue(it.mkdir()) }
+        val io=ScheduledThreadPoolExecutor(1)
+        val storage=ProjectStorage(root,ProjectJson)
+        val store=ProjectStore({storage},{null},io,root)
+        val probes=mutableListOf<Bitmap>()
+        var gallery:GalleryStillIdentity?=null
+        val size=StillSize(640,640)
+        fun render(image:FixedStageSnapshot,at:Int):Bitmap {
+            val done=CountDownLatch(1)
+            val rgba=AtomicReference<ByteBuffer>()
+            instrument.runOnMainSync {
+                FixedStagePreview.render(context,image,size,at) { bytes -> rgba.set(bytes); done.countDown() }
+            }
+            assertTrue("Native Cinema buffer readback",done.await(15,TimeUnit.SECONDS))
+            val png=StillPng.encode(size,checkNotNull(rgba.get()))
+            return checkNotNull(BitmapFactory.decodeByteArray(png,0,png.size)).also(probes::add)
+        }
+        fun energy(b:Bitmap):Long {
+            var contrasts=0L
+            for(y in 0 until b.height) for(x in 1 until b.width) {
+                val q=b.getPixel(x-1,y)
+                val p=b.getPixel(x,y)
+                contrasts+=abs(Color.red(p)-Color.red(q))+abs(Color.green(p)-Color.green(q))+abs(Color.blue(p)-Color.blue(q))
+            }
+            return contrasts
+        }
+        fun delta(a:Bitmap,b:Bitmap):Long {
+            assertEquals(a.width,b.width)
+            assertEquals(a.height,b.height)
+            var delta=0L
+            for(y in 0 until a.height) for(x in 0 until a.width) {
+                val p=a.getPixel(x,y)
+                val q=b.getPixel(x,y)
+                delta+=abs(Color.red(p)-Color.red(q))+abs(Color.green(p)-Color.green(q))+abs(Color.blue(p)-Color.blue(q))
+            }
+            return delta
+        }
+        try {
+            val blank=store.createFixedStage("stock",threeDevices=true).get(10,TimeUnit.SECONDS)
+            val stripes=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
+            val packed=try {
+                for(y in 0 until 128) for(x in 0 until 128)
+                    stripes.setPixel(x,y,if(x/8%2==0) Color.WHITE else Color.BLACK)
+                ByteArrayOutputStream().use {
+                    assertTrue(stripes.compress(Bitmap.CompressFormat.PNG,100,it))
+                    it.toByteArray()
+                }
+            } finally { stripes.recycle() }
+            val import=store.importPhotoStream { ByteArrayInputStream(packed) }.get(15,TimeUnit.SECONDS)
+            val source=store.attachFixedStagePhoto(FixedStageRevision.of(blank),FixedStageSlot.PRIMARY,import)
+                .get(10,TimeUnit.SECONDS)
+            val original=File(root,"projects/stock/project.json").readBytes()
+            val copied=store.createCinemaCopy(FixedStageRevision.of(source),"cinema").get(10,TimeUnit.SECONDS)
+            val track=checkNotNull(copied.stageCinema)
+            fun save(from:ProjectDocument,next:com.androidmocks.model.StageCinemaTrack)=
+                store.editFixedStage(FixedStageRevision.of(from),FixedStageEdit.Cinema(next)).get(10,TimeUnit.SECONDS)
+            val authored=save(copied,track.copy(end=StageCinemaKeyframe(StudioLighting.WARM,0),
+                durationMs=4_000,easing=StageCinemaEasing.EASE_IN))
+            val light=store.loadFixedStageSnapshot("cinema").get(10,TimeUnit.SECONDS)
+            val a=render(light,0)
+            val m=render(light,50)
+            val b=render(light,100)
+            assertTrue("Both native light samples and the eased middle change rendered pixels",
+                delta(a,m)>1_600L && delta(m,b)>1_600L && delta(a,b)>3_200L)
+
+            val optical=save(authored,track.copy(end=StageCinemaKeyframe(StudioLighting.NEUTRAL,100)))
+            val exact=store.loadFixedStageSnapshot("cinema",FixedStageRevision.of(optical)).get(10,TimeUnit.SECONDS)
+            val sharp=render(exact,0)
+            val soft=render(exact,100)
+            assertTrue("A real lens pass must soften the test bars without a lighting change: ${energy(sharp)} vs ${energy(soft)}",
+                delta(sharp,soft)>4_000L && energy(soft)<energy(sharp)*.97)
+            val stored=File(root,"projects/cinema/project.json")
+            val bytes=stored.readBytes()
+            val encoded=JSONObject(bytes.decodeToString())
+            assertEquals(10,encoded.getInt("schemaVersion"))
+            assertEquals(optical,ProjectJson.decode(bytes))
+            assertArrayEquals(original,File(root,"projects/stock/project.json").readBytes())
+            val malformed=JSONObject(bytes.decodeToString())
+            malformed.getJSONObject("stageCinema").put("durationMs",0)
+            assertThrows(IllegalArgumentException::class.java) { ProjectJson.decode(malformed.toString().encodeToByteArray()) }
+            assertTrue(runCatching { storage.save(optical.copy(revision=optical.revision+1,stageCinema=null),existingOnly=true) }.isFailure)
+            assertArrayEquals(bytes,stored.readBytes())
+
+            if(Build.VERSION.SDK_INT>=29) {
+                val revision=FixedStageRevision.of(optical)
+                val batch=FixedStageStillBatch(revision,listOf(FixedStageStillFrame.SQUARE),cinemaPercent=100)
+                val done=CountDownLatch(1)
+                val result=AtomicReference<FixedStageBatchProgress.State<GalleryStillIdentity>>()
+                val run=FixedStageGalleryRun(context,batch,{exact},{}) { state,poisoned ->
+                    if(!poisoned) result.set(state)
+                    done.countDown()
+                }
+                run.start()
+                assertTrue("The real Cinema Gallery batch finished",done.await(25,TimeUnit.SECONDS))
+                val state=checkNotNull(result.get())
+                assertNull(state.stopped)
+                val image=state.verified.single().output.also { gallery=it }
+                val png=checkNotNull(StillPng.readPublishedGallery(context.contentResolver,image))
+                val output=checkNotNull(BitmapFactory.decodeByteArray(png,0,png.size)).also(probes::add)
+                assertEquals(1024,output.width)
+                val scaled=Bitmap.createScaledBitmap(output,size.width,size.height,true)
+                try {
+                    assertTrue("The published PNG should match the reviewed soft frame more closely than the sharp frame",
+                        delta(scaled,soft)<delta(scaled,sharp))
+                } finally { if(scaled!==output) scaled.recycle() }
+            }
+        } finally {
+            gallery?.let { context.contentResolver.delete(it.uri,null,null) }
+            probes.forEach(Bitmap::recycle)
+            io.shutdownNow()
+            root.deleteRecursively()
+        }
+    }
+}

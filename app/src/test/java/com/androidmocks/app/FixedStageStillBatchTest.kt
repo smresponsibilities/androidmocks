@@ -26,7 +26,9 @@ class FixedStageStillBatchTest {
     }
 
     @Test fun framePackReframesAtExactSizesAndNeverReusesARequestedName() {
-        assertEquals(listOf(StillSize(1024,1024),StillSize(576,1024),StillSize(1024,576)),all.map { it.size })
+        assertEquals(listOf(StillSize(1024,1024),StillSize(576,1024),StillSize(1024,576),StillSize(1008,432)),
+            all.map { it.size })
+        assertEquals(all.take(3),FixedStageStillFrame.defaultSelection)
         val one=FixedStageStillBatch(revision,listOf(all[0]))
         assertNotEquals(batch.name(all[0]),one.name(all[0]))
         assertThrows(IllegalArgumentException::class.java) { one.name(all[1]) }
@@ -63,7 +65,7 @@ class FixedStageStillBatchTest {
                 StillPublication.saveGallery(scrim,row.output(),attempt) { !row.pending })
             retryRun.verified(attempt,row)
         }
-        assertEquals(listOf(all[1],all[2]),retryRun.state().verified.map { it.frame })
+        assertEquals(all.drop(1),retryRun.state().verified.map { it.frame })
         assertNull(retryRun.state().stopped)
         assertArrayEquals(scrim,first.contents.toByteArray())
     }

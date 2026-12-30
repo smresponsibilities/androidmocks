@@ -418,6 +418,20 @@ internal class ProjectStore(
         copy
     })
 
+    /** Cinema is a new format. Keep the authored v8/v9 source and its backup untouched. */
+    fun createCinemaCopy(expected:FixedStageRevision,newId:String):Future<ProjectDocument> = io.submit(Callable {
+        require(newId!=expected.id)
+        val saved=requireExisting(expected.id)
+        val source=saved.value
+        if(saved.recovered || source.stageCompanion==null || source.stageCinema!=null ||
+            saves.pendingValue(expected.id)!=null || FixedStageRevision.of(source)!=expected)
+            throw IOException("Review an exact Stage before making its Cinema copy")
+        val copy=source.copy(projectId=newId,revision=0,
+            stageCinema=com.androidmocks.model.StageCinemaTrack.from(source.scene.lighting))
+        storage.createNew(copy)
+        copy
+    })
+
     fun editFixedStage(expected:FixedStageRevision,edit:FixedStageEdit):Future<ProjectDocument> =
         io.submit(Callable {
             // New media may only arrive with a still-live import lease.

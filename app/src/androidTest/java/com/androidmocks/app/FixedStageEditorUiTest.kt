@@ -420,7 +420,7 @@ class FixedStageEditorUiTest {
                     val rows=galleryRows()-beforeGallery
                     assertEquals("Only the three visible PNGs may remain",3,rows.size)
                     val firstContents=rows.associateWith(::galleryBytes)
-                    for(choice in FixedStageStillFrame.entries) {
+                    for(choice in FixedStageStillFrame.defaultSelection) {
                         val row=rows.single { it.name.endsWith("-${choice.name.lowercase(java.util.Locale.ROOT)}.png") }
                         assertFalse("Published image is still pending",row.pending)
                         val png=firstContents.getValue(row)
@@ -453,10 +453,37 @@ class FixedStageEditorUiTest {
                     assertFalse(new.pending)
                     assertFalse(rows.any { it.uri==new.uri || it.name==new.name })
                     for((row,bytes) in firstContents) assertArrayEquals(bytes,galleryBytes(row))
+                    val againBytes=galleryBytes(new)
+                    // Panorama is opt-in. The older three default outputs and
+                    // standalone re-export must stay byte-for-byte unchanged.
+                    actions.scrollToTop()
+                    click(R.string.stage_png_square)
+                    click(R.string.stage_png_panorama)
+                    click(R.string.stage_gallery_save)
+                    actions.waitFor("one independently published panoramic PNG") {
+                        (galleryRows()-beforeGallery-rows-again).count { !it.pending }==1
+                    }
+                    actions.waitForVisible(context.getString(R.string.stage_gallery_saved,1))
+                    val panorama=(galleryRows()-beforeGallery-rows-again).single()
+                    assertTrue(panorama.name.endsWith("-panorama.png"))
+                    assertFalse(panorama.pending)
+                    val bytes=galleryBytes(panorama)
+                    val panoramic=checkNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+                    try {
+                        assertEquals(1008,panoramic.width)
+                        assertEquals(432,panoramic.height)
+                        val sample=Bitmap.createScaledBitmap(panoramic,256,160,true)
+                        try { markers(sample,Color.GREEN).assertCorrect("Panoramic Gallery") }
+                        finally { if(sample!==panoramic) sample.recycle() }
+                    } finally { panoramic.recycle() }
+                    for((row,original) in firstContents) assertArrayEquals(original,galleryBytes(row))
+                    assertArrayEquals(againBytes,galleryBytes(new))
                 } else {
                     actions.waitForVisible(context.getString(R.string.stage_gallery_unavailable))
                     assertNull("Unsupported platform exposes no save action",
                         actions.label(context.getString(R.string.stage_gallery_save)))
+                    assertNull("Unsupported platform exposes no panoramic format",
+                        actions.label(context.getString(R.string.stage_png_panorama)))
                 }
                 assertArrayEquals(copiedBytes,manifest(stageId).readBytes())
                 assertArrayEquals(templateBytes,manifest(templateId).readBytes())
@@ -608,7 +635,7 @@ class FixedStageEditorUiTest {
         }
     }
 
-    private class OwnedStageActions(private val ui:UiAutomation,private val pkg:String) {
+    internal class OwnedStageActions(private val ui:UiAutomation,private val pkg:String) {
         private fun root()=ui.rootInActiveWindow?.takeIf { it.packageName?.toString()==pkg }
 
         private fun nodes(root:AccessibilityNodeInfo):List<AccessibilityNodeInfo> {

@@ -121,17 +121,30 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         fast = (workflows / "studio-fast.yml").read_text()
         native = (workflows / "android.yml").read_text()
         branch = "refs/heads/feat/posekit-two-device"
-        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks]", fast)
+        fast_push = next(line for line in fast.splitlines() if "branches:" in line)
+        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks, feat/stage-cinema-panorama]", fast_push)
         self.assertIn(branch, fast.split("candidate-native:", 1)[1])
         mode = next(line for line in native.splitlines() if "MOCKS_EMULATOR_SUITE:" in line)
         self.assertIn(branch, mode)
         stack = "refs/heads/feat/posekit-stage-looks"
         self.assertIn(stack, fast.split("candidate-native:", 1)[1])
-        self.assertIn(stack + "') && 'two-device-proof'", mode)
-        self.assertIn(stack + ") branch=", native)
+        self.assertIn(stack, mode)
+        self.assertIn(stack + "|", native)
+        cinema = "refs/heads/feat/stage-cinema-panorama"
+        self.assertIn(cinema, fast.split("candidate-native:", 1)[1])
+        self.assertIn(cinema + "') && 'two-device-proof'", mode)
+        self.assertIn(cinema + ") branch=", native)
         self.assertIn("studio-min-sdk", mode)
         shell = Path("scripts/studio_push_acceptance.sh").read_text()
         self.assertIn('if [[ "$mode" == two-device-proof ]]; then\n  run_suite two-device-stage', shell)
+
+    def test_cinema_stage_requires_both_native_cases_in_addition_to_the_existing_stage_gate(self):
+        expected = SUITES["stage-cinema"]
+        self.assertEqual(2, len(verify_instrumentation(record(expected), expected)))
+        with self.assertRaises(ValueError):
+            verify_instrumentation(record({"FixedStageCinemaTest": expected["FixedStageCinemaTest"][:1]}), expected)
+        shell = Path("scripts/studio_push_acceptance.sh").read_text()
+        self.assertIn("run_suite two-device-stage\n  run_suite stage-cinema", shell)
 
     def test_min_sdk_retains_supported_contracts_without_claiming_gated_apis(self):
         expected = SUITES["persistence-min-sdk"]

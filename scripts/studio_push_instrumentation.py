@@ -8,6 +8,12 @@ from pathlib import Path
 
 
 SUITES = {
+    "stage-cinema": {
+        "FixedStageCinemaTest": (
+            "reviewsAndReopensAnEditedCinemaKeyframeWithoutChangingTheSourceStage",
+            "samplesRealFilamentLightAndLensBlurAndExportsTheSameSelectedMoment",
+        ),
+    },
     "two-device-stage": {
         "FixedStageEditorUiTest": (
             "projectsRouteTwoIndependentScreensThroughRotationAndReopen",

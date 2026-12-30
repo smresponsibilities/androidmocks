@@ -4,20 +4,28 @@ import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StillSize
 import java.util.UUID
 
-/** One reviewed revision, up to three independently published PNGs. */
-internal enum class FixedStageStillFrame(val aspect:StillAspect) {
-    SQUARE(StillAspect.SQUARE), STORY(StillAspect.STORY), LANDSCAPE(StillAspect.LANDSCAPE);
+/** Gallery output sizes, not persisted Stage authoring aspects. */
+internal enum class FixedStageStillFrame(val size:StillSize) {
+    SQUARE(checkNotNull(StillAspect.SQUARE.size(1024))),
+    STORY(checkNotNull(StillAspect.STORY.size(1024))),
+    LANDSCAPE(checkNotNull(StillAspect.LANDSCAPE.size(1024))),
+    // Keep 21:9 exact and stay inside the native 1024-pixel capture cap.
+    PANORAMA(StillSize(21*48,9*48));
 
-    val size:StillSize get()=checkNotNull(aspect.size(1024))
+    companion object {
+        val defaultSelection:List<FixedStageStillFrame> = listOf(SQUARE,STORY,LANDSCAPE)
+    }
 }
 
+/** One reviewed revision, independently published PNGs with no target reuse. */
 internal class FixedStageStillBatch(
     val revision:FixedStageRevision,
     requested:List<FixedStageStillFrame>,
     private val token:UUID=UUID.randomUUID(),
+    val cinemaPercent:Int=0,
 ) {
     val frames=requested.toList()
-    init { require(frames.isNotEmpty() && frames.distinct()==frames) }
+    init { require(frames.isNotEmpty() && frames.distinct()==frames && cinemaPercent in 0..100) }
 
     fun name(frame:FixedStageStillFrame):String {
         require(frame in frames)

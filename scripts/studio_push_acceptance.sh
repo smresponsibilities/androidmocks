@@ -32,6 +32,7 @@ run_suite() {
 
 if [[ "$mode" == two-device-proof ]]; then
   run_suite two-device-stage
+  run_suite stage-cinema
   adb_cmd logcat -b crash -d -v brief > "$out/crashes.txt"
   python3 scripts/fixture_smoke.py crashes "$out/crashes.txt"
   exit 0

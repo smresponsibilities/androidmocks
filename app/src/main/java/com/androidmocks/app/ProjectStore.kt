@@ -394,11 +394,42 @@ internal class ProjectStore(
     })
 
     /** Dedicated v8 project; never upgrades or changes the selected single-device editor. */
-    fun createFixedStage(id:String):Future<ProjectDocument> = io.submit(Callable {
+    fun createFixedStage(id:String,threeDevices:Boolean=false):Future<ProjectDocument> = io.submit(Callable {
         val value=ProjectDocument.empty(id).copy(stageCompanion=StageCompanion(
-            StudioDevice.TABLET,com.androidmocks.model.StudioFinish.TITANIUM,ScreenFit.CONTAIN,null))
+            StudioDevice.TABLET,com.androidmocks.model.StudioFinish.TITANIUM,ScreenFit.CONTAIN,null),
+            stageThird=defaultThird().takeIf { threeDevices })
         storage.createNew(value)
         value
+    })
+
+    private fun defaultThird()=StageCompanion(StudioDevice.PHONE,com.androidmocks.model.StudioFinish.TITANIUM,
+        ScreenFit.CONTAIN,null)
+
+    /** Upgrade by creating a separate identity. The exact v8 source, its backup and archive are untouched. */
+    fun createThreeDeviceCopy(expected:FixedStageRevision,newId:String):Future<ProjectDocument> = io.submit(Callable {
+        require(newId!=expected.id)
+        val saved=requireExisting(expected.id)
+        val source=saved.value
+        if(saved.recovered || source.stageCompanion==null || source.stageThird!=null ||
+            saves.pendingValue(expected.id)!=null || FixedStageRevision.of(source)!=expected)
+            throw IOException("Review an exact two-device Stage before copying")
+        val copy=source.copy(projectId=newId,revision=0,stageThird=defaultThird())
+        storage.createNew(copy)
+        copy
+    })
+
+    /** Cinema is a new format. Keep the authored v8/v9 source and its backup untouched. */
+    fun createCinemaCopy(expected:FixedStageRevision,newId:String):Future<ProjectDocument> = io.submit(Callable {
+        require(newId!=expected.id)
+        val saved=requireExisting(expected.id)
+        val source=saved.value
+        if(saved.recovered || source.stageCompanion==null || source.stageCinema!=null ||
+            saves.pendingValue(expected.id)!=null || FixedStageRevision.of(source)!=expected)
+            throw IOException("Review an exact Stage before making its Cinema copy")
+        val copy=source.copy(projectId=newId,revision=0,
+            stageCinema=com.androidmocks.model.StageCinemaTrack.from(source.scene.lighting))
+        storage.createNew(copy)
+        copy
     })
 
     fun editFixedStage(expected:FixedStageRevision,edit:FixedStageEdit):Future<ProjectDocument> =
@@ -406,6 +437,28 @@ internal class ProjectStore(
             // New media may only arrive with a still-live import lease.
             require(edit !is FixedStageEdit.Screen || edit.media==null)
             commitFixedStage(expected,edit)
+        })
+
+    /** Bind the displayed source and the destination under the same serialized I/O lane. */
+    fun listFixedStageLooks(exclude:String):Future<List<FixedStageLookSource>> = io.submit(Callable {
+        storage.listIds().asSequence().filter { it!=exclude }.mapNotNull { id ->
+            val found=storage.load(id) as? ProjectStorage.Loaded.Found
+            val source=found?.value
+            if(found==null || found.recovered || source?.stageCompanion==null) null
+            else FixedStageLookSource(FixedStageRevision.of(source),FixedStageAppearance.of(source))
+        }.toList()
+    })
+
+    fun applyFixedStageLook(destination:FixedStageRevision,source:FixedStageLookSource):Future<ProjectDocument> =
+        io.submit(Callable {
+            require(destination.id!=source.revision.id)
+            val template=requireExisting(source.revision.id)
+            if(template.recovered || template.value.stageCompanion==null ||
+                saves.pendingValue(source.revision.id)!=null ||
+                FixedStageRevision.of(template.value)!=source.revision ||
+                FixedStageAppearance.of(template.value)!=source.appearance)
+                throw IOException("Stage look changed; reopen the template list")
+            commitFixedStage(destination,FixedStageEdit.Appearance(source.appearance))
         })
 
     /** Hold the verified app-owned blob until the exact targeted slot is durably saved. */
@@ -423,11 +476,13 @@ internal class ProjectStore(
     }
 
     /** Read the actual v8 manifest on the project I/O lane. No writer, selection, or partial scene. */
-    fun loadFixedStageSnapshot(id:String):Future<FixedStageSnapshot> = io.submit(Callable {
+    fun loadFixedStageSnapshot(id:String,expected:FixedStageRevision?=null):Future<FixedStageSnapshot> = io.submit(Callable {
         val saved=requireExisting(id)
         if(saved.recovered) throw IOException("Two-device preview requires the current manifest")
         val document=saved.value
         val companion=document.stageCompanion ?: throw IOException("Expected a two-device project")
+        if(expected!=null && (expected.id!=id || saves.pendingValue(id)!=null ||
+            FixedStageRevision.of(document)!=expected)) throw IOException("Stage changed; review before saving")
         fun prepare(media:ProjectMedia?,device:StudioDevice,fit:ScreenFit):ScreenPixels? = media?.let {
             val image=decodeVerified(it)
             try {
@@ -437,7 +492,8 @@ internal class ProjectStore(
         }
         FixedStageSnapshot(document,
             prepare(document.screenMedia,document.scene.device,document.scene.screenFit),
-            prepare(companion.screenMedia,companion.device,companion.screenFit))
+            prepare(companion.screenMedia,companion.device,companion.screenFit),
+            document.stageThird?.let { prepare(it.screenMedia,it.device,it.screenFit) })
     })
 
     /** Render pixels from the exact verified local original. No live texture, picker or provider. */

@@ -109,7 +109,11 @@ class StudioPushInstrumentationTest(unittest.TestCase):
 
     def test_two_device_proof_is_branch_scoped_and_cannot_pass_one_case(self):
         expected = SUITES["two-device-stage"]
-        self.assertEqual(2, len(verify_instrumentation(record(expected), expected)))
+        self.assertEqual(4, sum(map(len, expected.values())))
+        self.assertEqual(4, len(verify_instrumentation(record(expected), expected)))
+        removed_trio = {**expected, "FixedStageNativeTest": expected["FixedStageNativeTest"][:1]}
+        with self.assertRaises(ValueError):
+            verify_instrumentation(record(removed_trio), expected)
         for key in expected:
             with self.assertRaises(ValueError):
                 verify_instrumentation(record({key: expected[key]}), expected)
@@ -117,13 +121,30 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         fast = (workflows / "studio-fast.yml").read_text()
         native = (workflows / "android.yml").read_text()
         branch = "refs/heads/feat/posekit-two-device"
-        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device]", fast)
+        fast_push = next(line for line in fast.splitlines() if "branches:" in line)
+        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks, feat/stage-cinema-panorama]", fast_push)
         self.assertIn(branch, fast.split("candidate-native:", 1)[1])
         mode = next(line for line in native.splitlines() if "MOCKS_EMULATOR_SUITE:" in line)
-        self.assertIn(branch + "' && 'two-device-proof'", mode)
+        self.assertIn(branch, mode)
+        stack = "refs/heads/feat/posekit-stage-looks"
+        self.assertIn(stack, fast.split("candidate-native:", 1)[1])
+        self.assertIn(stack, mode)
+        self.assertIn(stack + "|", native)
+        cinema = "refs/heads/feat/stage-cinema-panorama"
+        self.assertIn(cinema, fast.split("candidate-native:", 1)[1])
+        self.assertIn(cinema + "') && 'two-device-proof'", mode)
+        self.assertIn(cinema + ") branch=", native)
         self.assertIn("studio-min-sdk", mode)
         shell = Path("scripts/studio_push_acceptance.sh").read_text()
         self.assertIn('if [[ "$mode" == two-device-proof ]]; then\n  run_suite two-device-stage', shell)
+
+    def test_cinema_stage_requires_editing_optical_and_panorama_cases_after_stage(self):
+        expected = SUITES["stage-cinema"]
+        self.assertEqual(3, len(verify_instrumentation(record(expected), expected)))
+        with self.assertRaises(ValueError):
+            verify_instrumentation(record({"FixedStageCinemaTest": expected["FixedStageCinemaTest"][:1]}), expected)
+        shell = Path("scripts/studio_push_acceptance.sh").read_text()
+        self.assertIn("run_suite two-device-stage\n  run_suite stage-cinema", shell)
 
     def test_min_sdk_retains_supported_contracts_without_claiming_gated_apis(self):
         expected = SUITES["persistence-min-sdk"]

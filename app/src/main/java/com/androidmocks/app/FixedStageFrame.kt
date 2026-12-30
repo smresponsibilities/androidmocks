@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 
 /** One ready image belongs to one loaded revision and one editor render generation. */
-internal data class FixedStageFrame(val generation:Long,val revision:FixedStageRevision,val bitmap:Bitmap)
+internal data class FixedStageFrame(val generation:Long,val revision:FixedStageRevision,val bitmap:Bitmap,val cinemaPercent:Int=0)
 
 internal class FixedStagePresentation<T:Any> {
     private var current:T?=null

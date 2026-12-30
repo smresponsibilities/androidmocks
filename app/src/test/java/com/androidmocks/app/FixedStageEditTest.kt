@@ -57,6 +57,42 @@ class FixedStageEditTest {
         assertSame(framed,FixedStageEdit.Framing(StillAspect.STORY).apply(framed))
     }
 
+    @Test fun aReusableAppearanceCommitsOnceWithoutCopyingSourceContent() {
+        val destination=stage()
+        val source=destination.copy(projectId="template",screenMedia=photo('c')).edit(
+            scene=destination.scene.copy(background=StudioBackground.CHARCOAL,customBackgroundRgb=0x334455,
+                lighting=StudioLighting.REAR),stillExport=destination.stillExport.copy(aspect=StillAspect.CLASSIC))
+        val result=FixedStageEdit.Appearance(FixedStageAppearance.of(source)).apply(destination)
+        assertEquals(destination.projectId,result.projectId)
+        assertEquals(destination.revision+1,result.revision)
+        assertEquals(destination.scene.camera,result.scene.camera)
+        assertEquals(destination.scene.motion,result.scene.motion)
+        assertEquals(destination.stageCompanion,result.stageCompanion)
+        assertEquals(destination.mediaHashes,result.mediaHashes)
+        assertEquals(StudioLighting.REAR,result.scene.lighting)
+        assertEquals(0x334455,result.scene.customBackgroundRgb)
+        assertEquals(StillAspect.CLASSIC,result.stillExport.aspect)
+        assertSame(result,FixedStageEdit.Appearance(FixedStageAppearance.of(source)).apply(result))
+    }
+
+    @Test fun thirdScreenAndSettingsAreIsolatedAndLayoutForkDropsAllThreeImages() {
+        val before=stage().copy(stageThird=StageCompanion(StudioDevice.SLAB,StudioFinish.TITANIUM,ScreenFit.CONTAIN,photo('c')))
+        val third=FixedStageEdit.Screen(FixedStageSlot.THIRD,photo('d')).apply(before)
+        val fit=FixedStageEdit.Fit(FixedStageSlot.THIRD,ScreenFit.COVER).apply(third)
+        assertEquals(before.scene,fit.scene)
+        assertEquals(before.screenMedia,fit.screenMedia)
+        assertEquals(before.stageCompanion,fit.stageCompanion)
+        assertEquals(photo('d'),fit.stageThird?.screenMedia)
+        assertEquals(ScreenFit.COVER,fit.stageThird?.screenFit)
+        assertEquals(setOf(photo('a').sha256,photo('b').sha256,photo('d').sha256),fit.mediaHashes)
+        assertTrue(fit.fork("layout-only",includeImage=false).mediaHashes.isEmpty())
+        assertEquals(fit.stageThird?.copy(screenMedia=null),fit.fork("layout-only",includeImage=false).stageThird)
+        assertThrows(IllegalArgumentException::class.java) { fit.copy(stageCompanion=null) }
+        assertThrows(IllegalArgumentException::class.java) {
+            fit.copy(stageThird=fit.stageThird?.copy(screenMedia=checkNotNull(fit.screenMedia).copy(width=49)))
+        }
+    }
+
     @Test fun v7IsNotAnEditableStage() {
         val single=ProjectDocument.empty("single")
         assertThrows(IllegalStateException::class.java) {

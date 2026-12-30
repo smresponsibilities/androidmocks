@@ -1,7 +1,7 @@
 name: Studio fast build
 on:
   push:
-    branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device]
+    branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks, feat/stage-cinema-panorama]
 permissions:
   contents: read
 concurrency:
@@ -167,7 +167,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   candidate-native:
-    if: github.ref == 'refs/heads/feat/studio-integration' || github.ref == 'refs/heads/feat/studio-s4-validation' || github.ref == 'refs/heads/feat/posekit-two-device'
+    if: github.ref == 'refs/heads/feat/studio-integration' || github.ref == 'refs/heads/feat/studio-s4-validation' || github.ref == 'refs/heads/feat/posekit-two-device' || github.ref == 'refs/heads/feat/posekit-stage-looks' || github.ref == 'refs/heads/feat/stage-cinema-panorama'
     needs: build
     permissions:
       contents: read

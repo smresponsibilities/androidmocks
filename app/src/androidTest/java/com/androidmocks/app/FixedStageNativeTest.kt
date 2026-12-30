@@ -178,6 +178,101 @@ class FixedStageNativeTest {
         }
     }
 
+    @Test fun v9ThreeDeviceCopyRendersAndRetainsEveryIndependentScreen() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val root=File(context.cacheDir,"trio-stage-"+UUID.randomUUID()).also { assertTrue(it.mkdir()) }
+        val io=ScheduledThreadPoolExecutor(1)
+        val storage=ProjectStorage(root,ProjectJson)
+        val store=ProjectStore({storage},{null},io,root)
+        fun manifest(id:String)=File(root,"projects/$id/project.json")
+        fun photo(color:Int):ProjectStore.ImportedPhoto {
+            val image=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888)
+            val bytes=try {
+                image.eraseColor(color)
+                ByteArrayOutputStream().use { out ->
+                    assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out))
+                    out.toByteArray()
+                }
+            } finally { image.recycle() }
+            return store.importPhotoStream { ByteArrayInputStream(bytes) }.get(15,TimeUnit.SECONDS)
+        }
+        fun attach(prior:ProjectDocument,slot:FixedStageSlot,color:Int):ProjectDocument =
+            store.attachFixedStagePhoto(FixedStageRevision.of(prior),slot,photo(color)).get(15,TimeUnit.SECONDS)
+        fun assertPixels(snapshot:FixedStageSnapshot,thirdColor:Int) {
+            val count=previewMarkers(snapshot)
+            assertTrue("Three real Window pixels and stable slot ownership: ${count.toList()}",
+                count[0]>110 && count[5]>110 && count[8+thirdColor]>110)
+            for(region in 0..2) {
+                val expected=if(region<2) region else thirdColor
+                for(color in 0..3) if(color!=expected)
+                    assertTrue("Wrong slot color at region $region: ${count.toList()}",count[region*4+color]<28)
+            }
+        }
+        try {
+            val blank=store.createFixedStage("pair").get(10,TimeUnit.SECONDS)
+            val left=attach(blank,FixedStageSlot.PRIMARY,Color.MAGENTA)
+            val pair=attach(left,FixedStageSlot.COMPANION,Color.CYAN)
+            val v8=manifest("pair").readBytes()
+            val pairBackup=File(manifest("pair").parentFile,"project.json.bak").readBytes()
+            assertEquals(8,JSONObject(v8.decodeToString()).getInt("schemaVersion"))
+            assertTrue(runCatching { store.createThreeDeviceCopy(FixedStageRevision.of(left),"stale")
+                .get(8,TimeUnit.SECONDS) }.isFailure)
+            assertFalse(manifest("stale").parentFile?.exists()==true)
+            assertTrue(runCatching { store.createThreeDeviceCopy(FixedStageRevision.of(pair),"pair")
+                .get(8,TimeUnit.SECONDS) }.isFailure)
+
+            val trio=store.createThreeDeviceCopy(FixedStageRevision.of(pair),"trio").get(10,TimeUnit.SECONDS)
+            assertEquals(pair.screenMedia,trio.screenMedia)
+            assertEquals(pair.stageCompanion,trio.stageCompanion)
+            assertNull(trio.stageThird?.screenMedia)
+            val full=attach(trio,FixedStageSlot.THIRD,Color.GREEN)
+            val raw=manifest("trio").readBytes()
+            assertEquals(9,JSONObject(raw.decodeToString()).getInt("schemaVersion"))
+            assertEquals(full,ProjectJson.decode(raw))
+            assertArrayEquals(raw,ProjectJson.encode(full))
+            assertArrayEquals(v8,manifest("pair").readBytes())
+            assertArrayEquals(pairBackup,File(manifest("pair").parentFile,"project.json.bak").readBytes())
+            assertThrows(ProjectStorage.FutureSchema::class.java) {
+                ProjectJson.decode(JSONObject(raw.decodeToString()).put("schemaVersion",ProjectJson.VERSION+1).toString().encodeToByteArray())
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                val corrupted=JSONObject(raw.decodeToString()).apply { remove("stageThird") }.toString()
+                ProjectJson.decode(corrupted.encodeToByteArray())
+            }
+            assertTrue(runCatching { storage.save(full.copy(revision=full.revision+1,stageThird=null),existingOnly=true) }.isFailure)
+            assertArrayEquals(raw,manifest("trio").readBytes())
+            val reopened=ProjectStore({ProjectStorage(root,ProjectJson)},{null},io,root)
+            assertPixels(reopened.loadFixedStageSnapshot("trio").get(10,TimeUnit.SECONDS),2)
+            val swapped=attach(full,FixedStageSlot.THIRD,Color.YELLOW)
+            assertEquals(full.screenMedia,swapped.screenMedia)
+            assertEquals(full.stageCompanion,swapped.stageCompanion)
+            assertNotEquals(full.stageThird?.screenMedia,swapped.stageThird?.screenMedia)
+            assertPixels(reopened.loadFixedStageSnapshot("trio").get(10,TimeUnit.SECONDS),3)
+            val orphan=photo(Color.BLUE)
+            val orphanId=orphan.media.sha256
+            store.release(orphan)
+            io.submit {}.get(10,TimeUnit.SECONDS)
+            val stamps=(swapped.mediaHashes+full.mediaHashes).associateWith { checkNotNull(storage.resolve(it)).readBytes() }
+            val cleanup=storage.previewCleanup(now=System.currentTimeMillis()+60_000L,graceMs=0)
+            assertFalse(cleanup.blocked)
+            assertTrue(storage.applyCleanup(cleanup,now=System.currentTimeMillis()+60_000L,graceMs=0).removed>=1)
+            assertNull(storage.resolve(orphanId))
+            for((key,bytes) in stamps) assertArrayEquals(bytes,checkNotNull(storage.resolve(key)).readBytes())
+            assertArrayEquals(v8,manifest("pair").readBytes())
+
+            // Direct creation is independently possible and cannot claim the already-used destination.
+            val fresh=store.createFixedStage("fresh",threeDevices=true).get(10,TimeUnit.SECONDS)
+            assertNotNull(fresh.stageThird)
+            assertTrue(fresh.mediaHashes.isEmpty())
+            assertTrue(runCatching { store.createThreeDeviceCopy(FixedStageRevision.of(pair),"fresh")
+                .get(8,TimeUnit.SECONDS) }.isFailure)
+            assertEquals(fresh,ProjectJson.decode(manifest("fresh").readBytes()))
+        } finally {
+            io.shutdownNow()
+            root.deleteRecursively()
+        }
+    }
+
     /** No Canvas producer or fallback bitmap. The same immutable storage
      * snapshot is rendered onto a real SurfaceView and sampled by PixelCopy. */
     private fun previewMarkers(snapshot:FixedStageSnapshot):IntArray {
@@ -217,7 +312,7 @@ class FixedStageNativeTest {
                                         SystemClock.elapsedRealtime()<deadline) {
                                         next() // Source has not published a buffer, not a pixel mismatch.
                                     } else if(status==PixelCopy.SUCCESS) {
-                                        result.set(markerCounts(bitmap))
+                                        result.set(if(snapshot.thirdModel==null) markerCounts(bitmap) else trioCounts(bitmap))
                                         done.countDown()
                                     } else finishError(AssertionError("Stage PixelCopy=$status"))
                                 } finally { bitmap.recycle() }
@@ -297,5 +392,26 @@ class FixedStageNativeTest {
             if(g>=105 && maxOf(r,b)+30<g) counts[side+2]++
         }
         return counts
+    }
+    private fun trioCounts(bitmap:Bitmap):IntArray {
+        val width=bitmap.width
+        val height=bitmap.height
+        val columns=IntArray(12)
+        for(y in 0 until height) for(x in 0 until width) {
+            val px=bitmap.getPixel(x,y)
+            val r=Color.red(px)
+            val g=Color.green(px)
+            val b=Color.blue(px)
+            val region=if(y>=height/2) 2 else if(x<width/2) 0 else 1
+            val k=when {
+                r>=105 && b>=105 && g+30<minOf(r,b) -> 0
+                g>=105 && b>=105 && r+30<minOf(g,b) -> 1
+                g>=105 && maxOf(r,b)+30<g -> 2
+                r>=105 && g>=105 && b+30<minOf(r,g) -> 3
+                else -> continue
+            }
+            columns[region*4+k]++
+        }
+        return columns
     }
 }

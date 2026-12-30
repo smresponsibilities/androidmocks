@@ -418,69 +418,79 @@ class FixedStageActivity:ComponentActivity() {
             focus.clearFocus(force=true)
         }
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(scroll).padding(16.dp),
-                verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.stage_library),style=MaterialTheme.typography.headlineMedium)
-                if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if(reading!=null) TextButton(::cancelRead,Modifier.heightIn(min=48.dp)) {
-                    Text(stringResource(android.R.string.cancel))
+            Column(Modifier.safeDrawingPadding().imePadding()) {
+                val cinemaSource=document
+                val cinemaTrack=cinemaSource?.stageCinema
+                if(id!=null && cinemaSource!=null && cinemaTrack!=null) {
+                    // Keep the actual seek controls visible when the preview scrolls
+                    // into view, including after reopening on a compact display.
+                    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)) {
+                        CinemaSeek(cinemaSource,cinemaTrack,active())
+                    }
                 }
-                if(issue!=0) Text(stringResource(issue),
-                    modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
-                val source=document
-                if(id==null) {
-                    var name by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-                    OutlinedTextField(name,{ if(it.length<=64) name=it },Modifier.fillMaxWidth(),
-                        label={Text(stringResource(R.string.project_name))},singleLine=true,enabled=active())
-                    val canCreate=active() && listingLoaded && stageNamePattern.matches(name)
-                    Button(enabled=canCreate,onClick={finishName(); createNewStage(name,false)},
-                        modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.stage_create)) }
-                    OutlinedButton(enabled=canCreate,onClick={finishName(); createNewStage(name,true)},
-                        modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.stage_create_trio)) }
-                    if(listingLoaded && listing.isEmpty()) Text(stringResource(R.string.stage_no_projects))
-                    for(row in listing) OutlinedButton({open(row)},Modifier.fillMaxWidth().heightIn(min=48.dp),
-                        enabled=active()) { Text(row) }
-                    if(!listingLoaded && !busy) TextButton(::showLibrary) { Text(stringResource(R.string.stage_reopen)) }
-                } else {
-                    TextButton(::showLibrary,Modifier.heightIn(min=48.dp),enabled=active()) {
-                        Text(stringResource(R.string.stage_back_projects))
+                Column(Modifier.weight(1f).verticalScroll(scroll).padding(16.dp),
+                    verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.stage_library),style=MaterialTheme.typography.headlineMedium)
+                    if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(reading!=null) TextButton(::cancelRead,Modifier.heightIn(min=48.dp)) {
+                        Text(stringResource(android.R.string.cancel))
                     }
-                    Text(id,style=MaterialTheme.typography.titleLarge)
-                    Text(stringResource(if(source?.stageThird==null) R.string.stage_devices else R.string.stage_trio_preview))
-                    val companion=source?.stageCompanion
-                    if(source!=null && companion!=null) {
-                        // Photo input belongs at the top of the editor. A tall
-                        // crop should not push either picker behind the fold.
-                        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            PickScreen(source,FixedStageSlot.PRIMARY,active() && issue!=R.string.stage_not_saved)
-                            PickScreen(source,FixedStageSlot.COMPANION,active() && issue!=R.string.stage_not_saved)
-                            if(source.stageThird!=null) PickScreen(source,FixedStageSlot.THIRD,
-                                active() && issue!=R.string.stage_not_saved)
+                    if(issue!=0) Text(stringResource(issue),
+                        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                    val source=document
+                    if(id==null) {
+                        var name by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+                        OutlinedTextField(name,{ if(it.length<=64) name=it },Modifier.fillMaxWidth(),
+                            label={Text(stringResource(R.string.project_name))},singleLine=true,enabled=active())
+                        val canCreate=active() && listingLoaded && stageNamePattern.matches(name)
+                        Button(enabled=canCreate,onClick={finishName(); createNewStage(name,false)},
+                            modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.stage_create)) }
+                        OutlinedButton(enabled=canCreate,onClick={finishName(); createNewStage(name,true)},
+                            modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.stage_create_trio)) }
+                        if(listingLoaded && listing.isEmpty()) Text(stringResource(R.string.stage_no_projects))
+                        for(row in listing) OutlinedButton({open(row)},Modifier.fillMaxWidth().heightIn(min=48.dp),
+                            enabled=active()) { Text(row) }
+                        if(!listingLoaded && !busy) TextButton(::showLibrary) { Text(stringResource(R.string.stage_reopen)) }
+                    } else {
+                        TextButton(::showLibrary,Modifier.heightIn(min=48.dp),enabled=active()) {
+                            Text(stringResource(R.string.stage_back_projects))
                         }
-                    }
-                    if(source!=null && source.stageCinema!=null) CinemaSeek(source,source.stageCinema,active())
-                    if(previewAspect>0f) StagePreviewImage(preview,previewAspect)
-                    if(issue!=0 || galleryReceipt?.stopped==FixedStageBatchProgress.Stop.FAILED)
-                        TextButton({open(id)},enabled=active()) { Text(stringResource(R.string.stage_reopen)) }
-                    if(source!=null && companion!=null) {
-                        val ready=active() && issue!=R.string.stage_not_saved
-                        // The primary scene controls sit next to their preview; device
-                        // replacement and project reuse are secondary tasks.
-                        StageLook(source,ready)
-                        HorizontalDivider()
-                        Slot(source,FixedStageSlot.PRIMARY,source.scene.screenFit,source.screenMedia!=null,ready)
-                        HorizontalDivider()
-                        DeviceSlot(source,FixedStageSlot.COMPANION,companion,ready)
-                        source.stageThird?.let { third ->
+                        Text(id,style=MaterialTheme.typography.titleLarge)
+                        Text(stringResource(if(source?.stageThird==null) R.string.stage_devices else R.string.stage_trio_preview))
+                        val companion=source?.stageCompanion
+                        if(source!=null && companion!=null) {
+                            // Photo input belongs at the top of the editor. A tall
+                            // crop should not push either picker behind the fold.
+                            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                PickScreen(source,FixedStageSlot.PRIMARY,active() && issue!=R.string.stage_not_saved)
+                                PickScreen(source,FixedStageSlot.COMPANION,active() && issue!=R.string.stage_not_saved)
+                                if(source.stageThird!=null) PickScreen(source,FixedStageSlot.THIRD,
+                                    active() && issue!=R.string.stage_not_saved)
+                            }
+                        }
+                        if(previewAspect>0f) StagePreviewImage(preview,previewAspect)
+                        if(issue!=0 || galleryReceipt?.stopped==FixedStageBatchProgress.Stop.FAILED)
+                            TextButton({open(id)},enabled=active()) { Text(stringResource(R.string.stage_reopen)) }
+                        if(source!=null && companion!=null) {
+                            val ready=active() && issue!=R.string.stage_not_saved
+                            // The primary scene controls sit next to their preview; device
+                            // replacement and project reuse are secondary tasks.
+                            StageLook(source,ready)
                             HorizontalDivider()
-                            DeviceSlot(source,FixedStageSlot.THIRD,third,ready)
-                        } ?: TrioCopy(source,ready)
-                        HorizontalDivider()
-                        source.stageCinema?.let { CinemaEditor(source,it,ready) } ?: NamedStageCopy(
-                            source,ready,R.string.stage_cinema_copy,R.string.stage_cinema_copy_help,
-                            R.string.stage_cinema_copy_name,R.string.stage_cinema_copy_save,::duplicateAsCinema)
-                        HorizontalDivider()
-                        StageGallery(source,ready)
+                            Slot(source,FixedStageSlot.PRIMARY,source.scene.screenFit,source.screenMedia!=null,ready)
+                            HorizontalDivider()
+                            DeviceSlot(source,FixedStageSlot.COMPANION,companion,ready)
+                            source.stageThird?.let { third ->
+                                HorizontalDivider()
+                                DeviceSlot(source,FixedStageSlot.THIRD,third,ready)
+                            } ?: TrioCopy(source,ready)
+                            HorizontalDivider()
+                            source.stageCinema?.let { CinemaEditor(source,it,ready) } ?: NamedStageCopy(
+                                source,ready,R.string.stage_cinema_copy,R.string.stage_cinema_copy_help,
+                                R.string.stage_cinema_copy_name,R.string.stage_cinema_copy_save,::duplicateAsCinema)
+                            HorizontalDivider()
+                            StageGallery(source,ready)
+                        }
                     }
                 }
             }

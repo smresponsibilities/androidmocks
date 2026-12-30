@@ -171,26 +171,30 @@ class FixedStageEditorUiTest {
         }
         var lastPresented:Pair<FixedStageActivity,Long>?=null
         fun preview(wanted:Int,ratio:Double?=null,scrollToPreview:Boolean=true):StageFrame {
-            if(scrollToPreview) actions.scrollToTop()
             val label=context.getString(R.string.stage_preview_description)
             val owner=checkNotNull(active.get()) { "No resumed stage Activity" }
             val revision=FixedStageRevision.of(loadStage())
             val idleAction=context.getString(R.string.stage_back_projects)
             val receipt=AtomicReference<FixedStageDraw?>()
             var proof="waiting-for-image"
+            var acceptedReveals=0
+            var nextReveal=0L
             actions.waitFor("a committed preview for the exact saved stage revision and its real visible bounds",
-                detail={ proof }) {
+                detail={ "$proof backwardScrolls=$acceptedReveals" }) {
                 val image=actions.label(label)
                 val idle=actions.label(idleAction)?.isEnabled==true
                 val screen=image?.let { Rect().also(it::getBoundsInScreen) }
+                var needsReveal=false
                 instrument.runOnMainSync {
                     val shown=owner.currentPreviewDraw()
                     when {
                         active.get()!==owner || !owner.hasWindowFocus() -> proof="owned-window-not-focused"
                         shown==null -> proof="draw-not-committed imageVisible=${image!=null} editorIdle=$idle"
                         shown.frame.revision!=revision -> proof="different-saved-revision"
-                        screen==null || !idle ->
+                        screen==null || !idle -> {
                             proof="committed-draw-awaiting-visible-image imageVisible=${screen!=null} backVisibleEnabled=$idle"
+                            needsReveal=true
+                        }
                         else -> {
                             val decor=owner.window.decorView
                             val screenOrigin=IntArray(2)
@@ -202,8 +206,16 @@ class FixedStageEditorUiTest {
                             val largeEnough=native.width()>=100 && native.height()>=72
                             proof="drawn-window fullyVisible=$fullyVisible boundsMatch=$boundsMatch sizeOK=$largeEnough"
                             if(fullyVisible && boundsMatch && largeEnough) receipt.set(shown)
+                            else if(!fullyVisible) needsReveal=true
                         }
                     }
+                }
+                val now=SystemClock.elapsedRealtime()
+                if(scrollToPreview && needsReveal && acceptedReveals<5 && now>=nextReveal) {
+                    // Observe the newly committed focused editor before scrolling.
+                    // Persisted storage alone can race the Compose re-layout.
+                    if(actions.scrollBackward()) acceptedReveals++
+                    nextReveal=now+500L
                 }
                 receipt.get()!=null
             }
@@ -334,7 +346,7 @@ class FixedStageEditorUiTest {
                 assertEquals("Lighting updates within the same measured Stage height",beforePixels.viewHeight,litPixels.viewHeight)
                 assertTrue("A different lighting preset must change actual Studio pixels",
                     beforePixels.changed(litPixels,outer=false)>=48)
-                click(R.string.gradient_slate)
+                actions.click(context.getString(R.string.gradient_slate),revealExactTarget=true)
                 actions.waitFor("Stage gradient persisted") {
                     loadStage().scene.background==com.androidmocks.model.StudioBackground.GRADIENT_SLATE
                 }
@@ -611,9 +623,14 @@ class FixedStageEditorUiTest {
             return out
         }
 
-        fun label(text:String):AccessibilityNodeInfo? = root()?.let(::nodes)?.filter {
-            it.isVisibleToUser && (it.text?.toString()==text || it.contentDescription?.toString()==text)
-        }?.singleOrNull()
+        private fun AccessibilityNodeInfo.matchesLabel(text:String):Boolean =
+            this.text?.toString()==text || contentDescription?.toString()==text
+
+        fun label(text:String):AccessibilityNodeInfo? =
+            root()?.let { visibleLabel(it,text) }
+
+        private fun visibleLabel(active:AccessibilityNodeInfo,text:String):AccessibilityNodeInfo? =
+            nodes(active).singleOrNull { it.isVisibleToUser && it.matchesLabel(text) }
 
         fun waitFor(reason:String,detail:(()->String)?=null,ready:()->Boolean) {
             val until=SystemClock.elapsedRealtime()+22_000L
@@ -648,13 +665,15 @@ class FixedStageEditorUiTest {
             }
         }
 
-        fun click(text:String) {
+        fun click(text:String,revealExactTarget:Boolean=false) {
             var accepted=false
             var scrolled=0
+            var requestedExactReveal=false
             var nextScroll=SystemClock.elapsedRealtime()+600L
-            waitFor("fresh visible action '$text'") {
-                val l=label(text)
+            var revealResult="none"
+            waitFor("fresh visible action '$text'",detail={ "scrollActions=$scrolled reveal=$revealResult" }) {
                 val active=root()
+                val l=active?.let { visibleLabel(it,text) }
                 if(l!=null && active!=null && active.windowId==l.windowId) {
                     val candidate=generateSequence(l) { it.parent }.take(4).firstOrNull {
                         it.windowId==active.windowId && it.packageName?.toString()==pkg &&
@@ -668,9 +687,18 @@ class FixedStageEditorUiTest {
                     }
                 }
                 val now=SystemClock.elapsedRealtime()
-                if(l==null && active!=null && scrolled<5 && now>=nextScroll &&
-                    scroll(active,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
-                    scrolled++
+                if(l==null && active!=null && scrolled<5 && now>=nextScroll) {
+                    // Prefer Android's targeted reveal when the actual node can
+                    // be seen in the owned hierarchy, but never click it hidden.
+                    val targeted=revealExactTarget && !requestedExactReveal && revealHiddenLabel(active,text)
+                    if(targeted) requestedExactReveal=true
+                    val moved=targeted || scroll(active,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    revealResult=when {
+                        targeted -> "exact-node"
+                        moved -> "forward-page"
+                        else -> "unavailable"
+                    }
+                    if(moved) scrolled++
                     nextScroll=now+500L
                 }
                 false
@@ -678,9 +706,22 @@ class FixedStageEditorUiTest {
             assertTrue(accepted)
         }
 
+        private fun revealHiddenLabel(active:AccessibilityNodeInfo,text:String):Boolean {
+            val hidden=nodes(active).singleOrNull { !it.isVisibleToUser && it.matchesLabel(text) } ?: return false
+            val action=AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id
+            return generateSequence(hidden) { it.parent }.take(4).firstOrNull { node ->
+                node.windowId==active.windowId && node.packageName?.toString()==pkg &&
+                    node.actionList.any { it.id==action }
+            }?.let { it.refresh() && it.performAction(action) } ?: false
+        }
+
         private fun scroll(active:AccessibilityNodeInfo,action:Int):Boolean = nodes(active).firstOrNull {
             it.isVisibleToUser && it.isScrollable && it.actionList.any { available -> available.id==action }
         }?.performAction(action) ?: false
+
+        fun scrollBackward():Boolean = root()?.let {
+            scroll(it,AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+        } ?: false
 
         fun scrollToTop() {
             repeat(5) {

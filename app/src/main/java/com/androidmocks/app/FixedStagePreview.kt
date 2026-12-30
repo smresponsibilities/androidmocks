@@ -67,7 +67,7 @@ internal object FixedStagePreview {
         require(cinemaPercent in 0..100)
         val track=snapshot.document.stageCinema
         check(track!=null || cinemaPercent==0)
-        val sample=track?.sampleAt(track.durationMs*cinemaPercent/100)
+        val sample=track?.sampleAtPercent(cinemaPercent)
         Filament.init()
         Gltfio.init()
         fun asset(name:String)=context.assets.open(name).use { it.readBytes() }
@@ -96,6 +96,16 @@ internal object FixedStagePreview {
         require(size.width in 128..1024 && size.height in 128..1024)
         val rig=snapshot.placement.frontRig(size.width.toDouble()/size.height)
         session.captureStill(rig,size.width,size.height,size,false,rig,done)
+    }
+
+    /** One bounded GPU target. The gradient and optical camera see the full strip dimensions. */
+    fun capturePanoramaTile(session:RenderSession,snapshot:FixedStageSnapshot,
+        slide:StillSize,index:Int,count:Int,done:(ByteBuffer)->Unit) {
+        require(count in 2..5 && index in 0 until count)
+        require(slide.width in 128..1080 && slide.height in 128..1920)
+        val fullWidth=slide.width*count
+        val rig=snapshot.placement.frontRig(fullWidth.toDouble()/slide.height)
+        session.captureStill(rig,fullWidth,slide.height,slide,false,rig,index to count,done)
     }
 
     fun render(context:Context,snapshot:FixedStageSnapshot,size:StillSize,cinemaPercent:Int=0,done:(ByteBuffer)->Unit) {

@@ -7,6 +7,14 @@ enum class StageCinemaEasing(val curve:MotionEase) {
     EASE_IN(MotionEase.EASE_IN), EASE_OUT(MotionEase.EASE_OUT),
 }
 
+/** Tempo presets only: authored lighting and blur endpoints remain intact. */
+enum class StageCinemaMotionPreset(val durationMs:Int,val easing:StageCinemaEasing) {
+    QUICK_RISE(1_000,StageCinemaEasing.EASE_OUT),
+    SOFT_BLEND(2_000,StageCinemaEasing.SMOOTH),
+    SLOW_ARRIVAL(4_000,StageCinemaEasing.EASE_IN),
+    HARD_CUT(0,StageCinemaEasing.LINEAR),
+}
+
 data class StageCinemaKeyframe(val light:StudioLighting,val blurPercent:Int) {
     init { require(blurPercent in 0..100) }
 }
@@ -24,11 +32,34 @@ data class StageCinemaTrack(
     val durationMs:Int=2_000,
     val easing:StageCinemaEasing=StageCinemaEasing.SMOOTH,
 ) {
-    init { require(durationMs in MIN_DURATION_MS..MAX_DURATION_MS) }
+    init {
+        require(durationMs in MIN_DURATION_MS..MAX_DURATION_MS ||
+            (durationMs==0 && easing==StageCinemaEasing.LINEAR))
+    }
 
+    val hardCut get()=durationMs==0
+
+    fun withPreset(preset:StageCinemaMotionPreset)=copy(durationMs=preset.durationMs,easing=preset.easing)
+
+    /** The old time-based sampler stays exact; a cut is right-continuous at t=0. */
     fun sampleAt(elapsedMs:Int):StageCinemaSample {
         require(elapsedMs in 0..durationMs)
-        val t=easing.curve.value(elapsedMs.toDouble()/durationMs)
+        return interpolate(if(hardCut) 1.0 else easing.curve.value(elapsedMs.toDouble()/durationMs))
+    }
+
+    /** Preserve the user's chosen side of a cut without inventing an elapsed time. */
+    fun previewMark(percent:Int):Int {
+        require(percent in 0..100)
+        return if(!hardCut) percent else if(percent<CUT_BOUNDARY_PERCENT) 0 else 100
+    }
+
+    /** Shared by the on-screen render and Gallery capture for the exact same mark. */
+    fun sampleAtPercent(percent:Int):StageCinemaSample {
+        val mark=previewMark(percent)
+        return if(hardCut) interpolate(mark/100.0) else sampleAt(durationMs*mark/100)
+    }
+
+    private fun interpolate(t:Double):StageCinemaSample {
         val a=start.light
         val b=end.light
         fun mix(first:Float,last:Float)=(first+(last-first)*t).toFloat()
@@ -47,6 +78,7 @@ data class StageCinemaTrack(
     }
 
     companion object {
+        const val CUT_BOUNDARY_PERCENT=50
         const val MIN_DURATION_MS=250
         const val MAX_DURATION_MS=30_000
         fun from(light:StudioLighting)=StageCinemaTrack(StageCinemaKeyframe(light,0),StageCinemaKeyframe(light,0))

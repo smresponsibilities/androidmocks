@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.core.graphics.createBitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -557,6 +559,10 @@ class FixedStageActivity:ComponentActivity() {
                 enabled=enabled,label={Text(stringResource(choice.label()))},
                 modifier=Modifier.heightIn(min=48.dp))
         }
+        val readyLabels=selection.map { stringResource(it.label()) }
+        Text(if(readyLabels.isEmpty()) stringResource(R.string.stage_gallery_no_selection)
+            else stringResource(R.string.stage_gallery_selection,readyLabels.joinToString()),
+            Modifier.semantics { liveRegion=LiveRegionMode.Polite })
         val ready=enabled && preview!=null && !previewAborted
         Button({saveStills(source,selection)},enabled=ready && selection.isNotEmpty(),
             modifier=Modifier.heightIn(min=48.dp)) { Text(stringResource(R.string.stage_gallery_save)) }
@@ -568,8 +574,15 @@ class FixedStageActivity:ComponentActivity() {
             }
         }
         galleryReceipt?.let { receipt ->
+            val receiptTarget=remember { BringIntoViewRequester() }
             Text(stringResource(R.string.stage_gallery_saved,receipt.verified.size),
-                Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                Modifier.bringIntoViewRequester(receiptTarget).semantics { liveRegion=LiveRegionMode.Polite })
+            LaunchedEffect(receipt) {
+                // Keep the completed result in the Gallery viewport even when
+                // the temporary progress controls disappear above it.
+                withFrameNanos { }
+                receiptTarget.bringIntoView()
+            }
             val result=when(receipt.stopped) {
                 null -> null
                 FixedStageBatchProgress.Stop.CANCELLED -> R.string.stage_gallery_cancelled

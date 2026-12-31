@@ -32,6 +32,53 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
 class FixedStageCinemaTest {
+
+    @Test fun nativeTenStillBatchPublishesUniqueVerifiedImages() {
+        org.junit.Assume.assumeTrue("MediaStore pending-row proof requires API 29",
+            android.os.Build.VERSION.SDK_INT>=29)
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val root=File(context.cacheDir,"ten-stills-"+UUID.randomUUID()).also { assertTrue(it.mkdir()) }
+        val io=ScheduledThreadPoolExecutor(1)
+        val storage=ProjectStorage(root,ProjectJson)
+        val store=ProjectStore({storage},{null},io,root)
+        val receipts=mutableListOf<GalleryStillIdentity>()
+        try {
+            val source=store.createFixedStage("ten-stills",threeDevices=true).get(10,TimeUnit.SECONDS)
+            val revision=FixedStageRevision.of(source)
+            val snapshot=store.loadFixedStageSnapshot(source.projectId,revision).get(10,TimeUnit.SECONDS)
+            val frames=FixedStageStillFrame.stillChoices+FixedStageStillFrame.slideChoices+
+                FixedStageStillFrame.tileChoices
+            assertEquals(10,frames.size)
+            val batch=FixedStageStillBatch(revision,frames)
+            val done=CountDownLatch(1)
+            val result=AtomicReference<FixedStageBatchProgress.State<GalleryStillIdentity>>()
+            val poisoned=java.util.concurrent.atomic.AtomicBoolean()
+            val fdSamples=mutableListOf<Int?>()
+            val run=FixedStageGalleryRun(context,batch,{snapshot},
+                { fdSamples.add(File("/proc/self/fd").list()?.size) },
+                { state,bad -> result.set(state); poisoned.set(bad); done.countDown() })
+            run.start()
+            assertTrue("Ten native stills completed",done.await(100,TimeUnit.SECONDS))
+            val state=checkNotNull(result.get())
+            receipts.addAll(state.verified.map { it.output })
+            assertFalse("Native renderer cleanup must complete; FD samples=$fdSamples",poisoned.get())
+            assertNull("Batch must not stop early; FD samples=$fdSamples",state.stopped)
+            assertEquals(frames,state.verified.map { it.frame })
+            assertEquals(10,receipts.map { it.uri }.toSet().size)
+            for(written in state.verified) {
+                val bytes=checkNotNull(StillPng.readPublishedGallery(context.contentResolver,written.output))
+                val bounds=BitmapFactory.Options().also { it.inJustDecodeBounds=true }
+                BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+                assertEquals(written.frame.size.width,bounds.outWidth)
+                assertEquals(written.frame.size.height,bounds.outHeight)
+            }
+            android.util.Log.i("FixedStageStress","Verified ten stills; process FD samples=$fdSamples")
+        } finally {
+            receipts.forEach { context.contentResolver.delete(it.uri,null,null) }
+            io.shutdownNow()
+            root.deleteRecursively()
+        }
+    }
     @Test fun nativePanoramaRetryKeepsTheFirstSlideAndReusesItsExactSeams() {
         val instrument=InstrumentationRegistry.getInstrumentation()
         val context=instrument.targetContext

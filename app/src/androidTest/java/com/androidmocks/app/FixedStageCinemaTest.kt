@@ -44,6 +44,40 @@ class FixedStageCinemaTest {
             val source=store.createFixedStage("panorama",threeDevices=true).get(10,TimeUnit.SECONDS)
             val revision=FixedStageRevision.of(source)
             val image=store.loadFixedStageSnapshot(source.projectId,revision).get(10,TimeUnit.SECONDS)
+            // Each native 128px tile must reproduce its exact window of one small
+            // reference framebuffer, including the columns beside both seams.
+            val edge=128
+            val tileSize=StillSize(edge,edge)
+            fun nativeTile(index:Int?):ByteBuffer {
+                val frame=AtomicReference<ByteBuffer>()
+                val done=CountDownLatch(1)
+                instrument.runOnMainSync {
+                    val session=FixedStagePreview.open(context,image)
+                    try {
+                        val ready:(ByteBuffer)->Unit={ frame.set(it); done.countDown() }
+                        if(index==null) FixedStagePreview.capture(session,image,StillSize(3*edge,edge),ready)
+                        else FixedStagePreview.capturePanoramaTile(session,image,tileSize,index,3,ready)
+                    } finally { session.close() }
+                }
+                assertTrue("Native panorama readback completed",done.await(15,TimeUnit.SECONDS))
+                return checkNotNull(frame.get())
+            }
+            val wide=nativeTile(null)
+            for(part in 0..2) {
+                val narrow=nativeTile(part)
+                var sum=0L
+                var samples=0
+                for(y in 4 until edge-4 step 4) for(x in listOf(0,1,16,64,112,126,127)) {
+                    for(channel in 0..2) {
+                        val a=wide.get((y*3*edge+part*edge+x)*4+channel).toInt() and 255
+                        val b=narrow.get((y*edge+x)*4+channel).toInt() and 255
+                        sum+=kotlin.math.abs(a-b)
+                        samples++
+                    }
+                }
+                assertTrue("Native panorama tile ${part+1} must match its reference window (delta=${sum.toDouble()/samples})",
+                    sum.toDouble()/samples < 8.0)
+            }
             if(Build.VERSION.SDK_INT<29) {
                 // Verify native panel capture at minimum SDK without claiming Gallery.
                 val captured=AtomicReference<ByteBuffer>()
@@ -91,6 +125,31 @@ class FixedStageCinemaTest {
                 val expected=StillPng.encode(written.frame.size,original.image.slide(checkNotNull(written.frame.slideIndex)))
                 assertArrayEquals("Gallery bytes must match its exact panel from the original native canvas",expected,png)
             }
+            // The portrait strip exercises the real tiled publication path at export resolution.
+            val tiles=FixedStageStillFrame.tileChoices
+            val tileCancelled=launch(FixedStageStillBatch(revision,tiles),true)
+            assertEquals(FixedStageBatchProgress.Stop.CANCELLED,tileCancelled.stopped)
+            assertEquals(tiles.drop(1),tileCancelled.retry)
+            val tileReceipt=tileCancelled.verified.single().output
+            val tileBefore=read(tileReceipt)
+            val saved=(context.applicationContext as StudioApplication).galleryStillCheckpoint
+            assertEquals(tileReceipt.uri.toString(),saved.forProject(revision.id)?.uri)
+            val tileRetry=launch(FixedStageStillBatch(revision,tileCancelled.retry,
+                retainedTiles=checkNotNull(tileCancelled.retainedTiles)),false)
+            assertNull(tileRetry.stopped)
+            assertEquals(tiles.drop(1),tileRetry.verified.map { it.frame })
+            assertArrayEquals(tileBefore,read(tileReceipt))
+            val allTiles=listOf(tileReceipt)+tileRetry.verified.map { it.output }
+            assertEquals(3, allTiles.map { it.uri }.distinct().size)
+            assertEquals(allTiles.last().uri.toString(),saved.forProject(revision.id)?.uri)
+            for(tile in allTiles) {
+                val opts=BitmapFactory.Options().also { it.inJustDecodeBounds=true }
+                val bytes=read(tile)
+                BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+                assertEquals(1080,opts.outWidth)
+                assertEquals(1920,opts.outHeight)
+            }
+
         } finally {
             receipts.forEach { context.contentResolver.delete(it.uri,null,null) }
             io.shutdownNow()

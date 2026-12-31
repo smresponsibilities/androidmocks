@@ -6,7 +6,7 @@ import com.androidmocks.model.StagePanoramaSlides
 import java.util.UUID
 
 /** Gallery output sizes, not persisted Stage authoring aspects. */
-internal enum class FixedStageStillFrame(val size:StillSize,val slideIndex:Int?=null) {
+internal enum class FixedStageStillFrame(val size:StillSize,val slideIndex:Int?=null,val tileIndex:Int?=null) {
     SQUARE(checkNotNull(StillAspect.SQUARE.size(1024))),
     STORY(checkNotNull(StillAspect.STORY.size(1024))),
     LANDSCAPE(checkNotNull(StillAspect.LANDSCAPE.size(1024))),
@@ -14,11 +14,15 @@ internal enum class FixedStageStillFrame(val size:StillSize,val slideIndex:Int?=
     PANORAMA(StillSize(21*48,9*48)),
     PANORAMA_SLIDE_1(StagePanoramaSlides.SLIDE_SIZE,0),
     PANORAMA_SLIDE_2(StagePanoramaSlides.SLIDE_SIZE,1),
-    PANORAMA_SLIDE_3(StagePanoramaSlides.SLIDE_SIZE,2);
+    PANORAMA_SLIDE_3(StagePanoramaSlides.SLIDE_SIZE,2),
+    STORE_TILE_1(StillSize(1080,1920),tileIndex=0),
+    STORE_TILE_2(StillSize(1080,1920),tileIndex=1),
+    STORE_TILE_3(StillSize(1080,1920),tileIndex=2);
 
     companion object {
         val defaultSelection:List<FixedStageStillFrame> = listOf(SQUARE,STORY,LANDSCAPE)
-        val stillChoices:List<FixedStageStillFrame> = entries.filter { it.slideIndex==null }
+        val stillChoices:List<FixedStageStillFrame> = entries.filter { it.slideIndex==null && it.tileIndex==null }
+        val tileChoices = entries.filter { it.tileIndex!=null }
         val slideChoices:List<FixedStageStillFrame> = entries.filter { it.slideIndex!=null }
     }
 }
@@ -29,16 +33,23 @@ internal data class FixedStageSlideSource(
 )
 
 /** One reviewed revision, independently published PNGs with no target reuse. */
+internal data class FixedStageTileReview(val revision:FixedStageRevision,val cinemaPercent:Int)
+
 internal class FixedStageStillBatch(
     val revision:FixedStageRevision,
     requested:List<FixedStageStillFrame>,
     private val token:UUID=UUID.randomUUID(),
     val cinemaPercent:Int=0,
     val retainedSlides:FixedStageSlideSource?=null,
+    val retainedTiles:FixedStageTileReview?=null,
 ) {
     val frames=requested.toList()
     init {
         require(frames.isNotEmpty() && frames.distinct()==frames && cinemaPercent in 0..100)
+        val tiles=frames.mapNotNull { it.tileIndex }
+        require(tiles.isEmpty() || tiles==(tiles.first() until FixedStageStillFrame.tileChoices.size).toList())
+        require(tiles.isEmpty() || tiles.first()==0 || retainedTiles!=null)
+        require(retainedTiles==null || (tiles.isNotEmpty() && retainedTiles==FixedStageTileReview(revision,cinemaPercent)))
         val slides=frames.mapNotNull { it.slideIndex }
         require(slides.isEmpty() || slides==(slides.first() until StagePanoramaSlides.COUNT).toList())
         require(slides.isEmpty() || slides.first()==0 || retainedSlides!=null)
@@ -57,7 +68,7 @@ internal class FixedStageStillBatch(
 internal class FixedStageBatchProgress<T:Any>(private val batch:FixedStageStillBatch) {
     data class Written<T>(val frame:FixedStageStillFrame,val output:T)
     data class State<T>(val verified:List<Written<T>>,val stopped:Stop?,val retry:List<FixedStageStillFrame>,
-        val retainedSlides:FixedStageSlideSource?=null)
+        val retainedSlides:FixedStageSlideSource?=null,val retainedTiles:FixedStageTileReview?=null)
     enum class Stop { CANCELLED, FAILED, UNCONFIRMED }
 
     private val verified=mutableListOf<Written<T>>()

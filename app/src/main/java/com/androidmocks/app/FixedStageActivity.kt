@@ -276,7 +276,7 @@ class FixedStageActivity:ComponentActivity() {
         if(frame.revision!=revision || frame.cinemaPercent!=cinemaPercent) return
         val resumed=galleryReceipt?.takeIf { retry && it.retry==frames }
         if(retry && resumed==null) return
-        val batch=FixedStageStillBatch(revision,frames,cinemaPercent=frame.cinemaPercent,retainedSlides=resumed?.retainedSlides)
+        val batch=FixedStageStillBatch(revision,frames,cinemaPercent=frame.cinemaPercent,retainedSlides=resumed?.retainedSlides,retainedTiles=resumed?.retainedTiles)
         val preserve=resumed?.verified.orEmpty()
         galleryReceipt=null
         galleryOpenFailed=false
@@ -621,8 +621,10 @@ class FixedStageActivity:ComponentActivity() {
             mutableIntStateOf(FixedStageStillFrame.defaultSelection.sumOf { 1 shl it.ordinal })
         }
         var slides by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) { mutableStateOf(false) }
+        var tiles by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) { mutableStateOf(false) }
         val selection=FixedStageStillFrame.stillChoices.filter { selected and (1 shl it.ordinal)!=0 }+
-            FixedStageStillFrame.slideChoices.takeIf { slides }.orEmpty()
+            FixedStageStillFrame.slideChoices.takeIf { slides }.orEmpty()+
+            FixedStageStillFrame.tileChoices.takeIf { tiles }.orEmpty()
         Text(stringResource(R.string.stage_gallery_help))
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             for(choice in FixedStageStillFrame.stillChoices) FilterChip(
@@ -631,6 +633,8 @@ class FixedStageActivity:ComponentActivity() {
                 modifier=Modifier.heightIn(min=48.dp))
             FilterChip(selected=slides,onClick={slides=!slides},enabled=enabled,
                 label={Text(stringResource(R.string.stage_png_slides))},modifier=Modifier.heightIn(min=48.dp))
+            FilterChip(selected=tiles,onClick={tiles=!tiles},enabled=enabled,
+                label={Text(stringResource(R.string.stage_png_store_tiles))},modifier=Modifier.heightIn(min=48.dp))
         }
         val readyLabels=selection.map { stringResource(it.label()) }
         Text(if(readyLabels.isEmpty()) stringResource(R.string.stage_gallery_no_selection)
@@ -683,6 +687,9 @@ class FixedStageActivity:ComponentActivity() {
         FixedStageStillFrame.PANORAMA_SLIDE_1 -> R.string.stage_png_slide_1
         FixedStageStillFrame.PANORAMA_SLIDE_2 -> R.string.stage_png_slide_2
         FixedStageStillFrame.PANORAMA_SLIDE_3 -> R.string.stage_png_slide_3
+        FixedStageStillFrame.STORE_TILE_1 -> R.string.stage_png_store_tile_1
+        FixedStageStillFrame.STORE_TILE_2 -> R.string.stage_png_store_tile_2
+        FixedStageStillFrame.STORE_TILE_3 -> R.string.stage_png_store_tile_3
     }
 
     @OptIn(ExperimentalLayoutApi::class)

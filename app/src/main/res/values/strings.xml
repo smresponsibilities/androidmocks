@@ -475,4 +475,8 @@
     <string name="stage_cinema_soft_blend">Soft blend</string>
     <string name="stage_cinema_slow_arrival">Slow arrival</string>
     <string name="stage_cinema_hard_cut">Hard cut</string>
+    <string name="stage_png_store_tiles">Three portrait store slides</string>
+    <string name="stage_png_store_tile_1">Store slide 1</string>
+    <string name="stage_png_store_tile_2">Store slide 2</string>
+    <string name="stage_png_store_tile_3">Store slide 3</string>
 </resources>

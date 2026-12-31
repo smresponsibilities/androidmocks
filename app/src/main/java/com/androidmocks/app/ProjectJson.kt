@@ -50,9 +50,9 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
     private fun writeSlot(slot:StageCompanion)=JSONObject().put("device",slot.device.name)
         .put("finish",slot.finish.name).put("screenFit",slot.screenFit.name).put("screenMedia",writeMedia(slot.screenMedia))
 
-    private fun writeCinema(track:StageCinemaTrack):JSONObject {
+    private fun writeCinema(track:StageCinemaTrack,version:Int):JSONObject {
         fun key(frame:StageCinemaKeyframe)=JSONObject().put("light",frame.light.name).put("blur",frame.blurPercent).apply {
-            if(track.start.direction!=null || track.end.direction!=null) put("direction",
+            if(version==VERSION) put("direction",
                 frame.direction?.let { doubles(doubleArrayOf(it.azimuthDeg.toDouble(),it.elevationDeg.toDouble())) }
                     ?: JSONObject.NULL)
         }
@@ -65,8 +65,9 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
         val output = JSONObject().put("aspect",recipe.aspect.name).put("longEdge",recipe.longEdge)
             .put("format",recipe.format.name).put("transparent",recipe.transparent)
         val companion = value.stageCompanion
+        require(s.lightDirection==null || companion!=null)
         val version = when {
-            value.stageCinema?.let { it.start.direction!=null || it.end.direction!=null }==true -> VERSION
+            s.lightDirection!=null || value.stageCinema?.let { it.start.direction!=null || it.end.direction!=null }==true -> VERSION
             value.stageCinema?.hardCut==true -> CINEMA_CUT_VERSION
             value.stageCinema!=null -> CINEMA_BLEND_VERSION
             value.stageThird!=null -> THREE_DEVICE_VERSION
@@ -90,9 +91,15 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             manifest.put("stageCompanion",writeSlot(it))
         }
         value.stageThird?.let { manifest.put("stageThird",writeSlot(it)) }
+        if(version==VERSION) {
+            manifest.put("lightDirection",s.lightDirection?.let { doubles(doubleArrayOf(it.azimuthDeg.toDouble(),
+                it.elevationDeg.toDouble())) } ?: JSONObject.NULL)
+            if(value.stageThird==null) manifest.put("stageThird",JSONObject.NULL)
+            if(value.stageCinema==null) manifest.put("stageCinema",JSONObject.NULL)
+        }
         value.stageCinema?.let {
             if(value.stageThird==null) manifest.put("stageThird",JSONObject.NULL)
-            manifest.put("stageCinema",writeCinema(it))
+            manifest.put("stageCinema",writeCinema(it,version))
         }
         return manifest.toString().toByteArray(Charsets.UTF_8)
     }
@@ -142,20 +149,22 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             StudioFinish.valueOf(string(companion,"finish")),ScreenFit.valueOf(string(companion,"screenFit")),
             readMedia(companion))
     }
+    private fun readDirection(obj:JSONObject,key:String):SceneLightDirection? {
+        if(obj.isNull(key)) return null
+        val raw=obj.getJSONArray(key)
+        require(raw.length()==2)
+        val az=(raw.get(0) as Number).toDouble()
+        val el=(raw.get(1) as Number).toDouble()
+        require(az in -180.0..180.0 && el in 5.0..85.0)
+        return SceneLightDirection(az.toFloat(),el.toFloat())
+    }
     private fun readCinema(obj:JSONObject,version:Int):StageCinemaTrack {
         val track=obj.get("stageCinema") as? JSONObject ?: error("Expected Cinema track object")
         keys(track,"durationMs","easing","start","end")
         fun key(name:String):StageCinemaKeyframe {
             val frame=track.get(name) as? JSONObject ?: error("Expected Cinema keyframe")
             if(version==VERSION) keys(frame,"light","blur","direction") else keys(frame,"light","blur")
-            val direction = if(version!=VERSION || frame.isNull("direction")) null else {
-                val raw=frame.getJSONArray("direction")
-                require(raw.length()==2)
-                val az=(raw.get(0) as Number).toDouble()
-                val el=(raw.get(1) as Number).toDouble()
-                require(az in -180.0..180.0 && el in 5.0..85.0)
-                SceneLightDirection(az.toFloat(),el.toFloat())
-            }
+            val direction=if(version==VERSION) readDirection(frame,"direction") else null
             return StageCinemaKeyframe(StudioLighting.valueOf(string(frame,"light")),integer(frame,"blur",0,100).toInt(),direction)
         }
         val duration=if(version==CINEMA_CUT_VERSION) integer(track,"durationMs",0,0)
@@ -188,7 +197,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             6,7 -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport")
             TWO_DEVICE_VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion")
             THREE_DEVICE_VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird")
-            CINEMA_BLEND_VERSION,CINEMA_CUT_VERSION,VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird","stageCinema")
+            VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird","stageCinema","lightDirection")
+            CINEMA_BLEND_VERSION,CINEMA_CUT_VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird","stageCinema")
             else -> error("Unsupported project version")
         }))
         val r = readRig(o)
@@ -196,7 +206,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
         val s = Scene(canvas=CanvasSize(integer(o,"canvasWidth",1,8192).toInt(),integer(o,"canvasHeight",1,8192).toInt()),
             durationUs=integer(o,"durationUs",0,MotionTimeline.MAX_DURATION_US),
             device=StudioDevice.valueOf(string(o,"device")),background=StudioBackground.valueOf(string(o,"background")),
-            lighting=StudioLighting.valueOf(string(o,"lighting")),contactShadows=o.get("contactShadows") as? Boolean ?: error("Expected shadows boolean"),
+            lighting=StudioLighting.valueOf(string(o,"lighting")),
+            lightDirection=if(version==VERSION) readDirection(o,"lightDirection") else null,contactShadows=o.get("contactShadows") as? Boolean ?: error("Expected shadows boolean"),
             focus=StudioFocus.valueOf(string(o,"focus")),motion=timeline,
             finish=if(version == 1) StudioFinish.TITANIUM else StudioFinish.valueOf(string(o,"finish")),
             customBackgroundRgb=if(version<3 || o.isNull("customBackgroundRgb")) null else integer(o,"customBackgroundRgb",0,0xffffff).toInt(),
@@ -217,6 +228,6 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             if(version>=TWO_DEVICE_VERSION) readSlot(o,"stageCompanion") else null,
             if(version==THREE_DEVICE_VERSION || (version>=CINEMA_BLEND_VERSION && !o.isNull("stageThird")))
                 readSlot(o,"stageThird") else null,
-            if(version>=CINEMA_BLEND_VERSION) readCinema(o,version) else null)
+            if(version>=CINEMA_BLEND_VERSION && !(version==VERSION && o.isNull("stageCinema"))) readCinema(o,version) else null)
     }
 }

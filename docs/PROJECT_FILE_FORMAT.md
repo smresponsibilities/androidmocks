@@ -90,3 +90,5 @@ The editor can review five points along the transition. The actual Filament ligh
 ## Directional Cinema lighting (v12)
 
 When a Cinema keyframe has a custom light direction, v12 writes `direction` on both keyframes: null keeps the selected preset direction, or a two-number array stores azimuth (-180 to 180 degrees) and elevation (5 to 85 degrees). Preset color and intensity are unchanged. Custom directions interpolate along the shortest azimuth arc. Projects without custom directions still write the original schema for their feature set.
+
+The same schema stores a top-level `lightDirection` for Stage. `stageCinema` is null for ordinary Stage projects. Selecting a Stage lighting preset clears the custom direction. Cinema copies preserve the Stage direction in both initial keyframes.

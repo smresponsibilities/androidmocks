@@ -577,6 +577,20 @@ class FixedStageActivity:ComponentActivity() {
         StageChoices(R.string.studio_lighting,source.scene.lighting,lights,enabled) {
             update(source,FixedStageEdit.Light(it))
         }
+        var directionDialog by remember(source.revision) { mutableStateOf(false) }
+        TextButton({directionDialog=true},enabled=enabled) { Text(stringResource(R.string.stage_edit_light_direction)) }
+        if(directionDialog) {
+            val initial=source.scene.lightDirection ?: SceneLightDirection.from(source.scene.lighting)
+            var direction by remember { mutableStateOf(initial) }
+            AlertDialog(onDismissRequest={directionDialog=false},
+                title={Text(stringResource(R.string.stage_edit_light_direction))},
+                text={ Column { CinemaLightPad(direction,enabled) { direction=it } } },
+                confirmButton={ TextButton({
+                    directionDialog=false
+                    update(source,FixedStageEdit.Direction(direction),revealAfterSave=true)
+                },enabled=enabled && direction!=initial) { Text(stringResource(android.R.string.ok)) } },
+                dismissButton={ TextButton({directionDialog=false}) { Text(stringResource(android.R.string.cancel)) } })
+        }
         StageChoices(R.string.studio_background,source.scene.background,backdrops,enabled) {
             update(source,FixedStageEdit.Backdrop(it))
         }

@@ -1,5 +1,6 @@
 package com.androidmocks.app
 
+import com.androidmocks.model.SceneLightDirection
 import com.androidmocks.model.ScreenFit
 import com.androidmocks.model.StageCinemaTrack
 import com.androidmocks.model.StillAspect
@@ -26,12 +27,13 @@ internal data class FixedStageAppearance(
     val background:StudioBackground,
     val customRgb:Int?,
     val aspect:StillAspect,
+    val direction:SceneLightDirection?=null,
 ) {
     companion object {
         fun of(project:ProjectDocument):FixedStageAppearance {
             checkNotNull(project.stageCompanion)
             return FixedStageAppearance(project.scene.lighting,project.scene.background,
-                project.scene.customBackgroundRgb,project.stillExport.aspect)
+                project.scene.customBackgroundRgb,project.stillExport.aspect,project.scene.lightDirection)
         }
     }
 }
@@ -45,7 +47,7 @@ internal sealed interface FixedStageEdit {
         override fun apply(document:ProjectDocument):ProjectDocument {
             checkNotNull(document.stageCompanion)
             return document.edit(scene=document.scene.copy(lighting=value.lighting,
-                background=value.background,customBackgroundRgb=value.customRgb),
+                background=value.background,customBackgroundRgb=value.customRgb,lightDirection=value.direction),
                 stillExport=document.stillExport.copy(aspect=value.aspect))
         }
     }
@@ -68,7 +70,14 @@ internal sealed interface FixedStageEdit {
     data class Light(val lighting:StudioLighting):FixedStageEdit {
         override fun apply(document:ProjectDocument):ProjectDocument {
             checkNotNull(document.stageCompanion)
-            return document.edit(scene=document.scene.copy(lighting=lighting))
+            return document.edit(scene=document.scene.copy(lighting=lighting,lightDirection=null))
+        }
+    }
+
+    data class Direction(val direction:SceneLightDirection):FixedStageEdit {
+        override fun apply(document:ProjectDocument):ProjectDocument {
+            checkNotNull(document.stageCompanion)
+            return document.edit(scene=document.scene.copy(lightDirection=direction))
         }
     }
 

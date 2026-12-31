@@ -42,6 +42,7 @@ import kotlin.math.sin
 import com.androidmocks.model.CameraRig
 import com.androidmocks.model.Scene as EditorScene
 import com.androidmocks.model.StudioBackground
+import com.androidmocks.model.SceneLightDirection
 import com.androidmocks.model.StageCinemaSample
 import com.androidmocks.model.StageCinemaTrack
 import com.androidmocks.model.StudioLighting
@@ -163,7 +164,8 @@ internal class FixtureViewport(
             if (previous?.device != value.device || previous?.glare != value.glare) current?.glare(value.glare)
             if (previous?.background != value.background || previous?.customBackgroundRgb != value.customBackgroundRgb)
                 current?.background(value.background,value.customBackgroundRgb)
-            if (previous?.lighting != value.lighting) current?.lighting(value.lighting)
+            if (previous?.lighting != value.lighting || previous?.lightDirection != value.lightDirection)
+                current?.lighting(value.lighting,value.lightDirection)
             if (previous?.contactShadows != value.contactShadows) current?.contactShadows(value.contactShadows)
             if (previous?.focus != value.focus) current?.focus(value.focus)
             requestRender()
@@ -365,7 +367,7 @@ internal class FixtureViewport(
                 editing?.let { scene ->
                     it.studioDevice=scene.device
                     it.background(scene.background,scene.customBackgroundRgb)
-                    it.lighting(scene.lighting)
+                    it.lighting(scene.lighting,scene.lightDirection)
                     it.contactShadows(scene.contactShadows)
                     it.focus(scene.focus)
                     it.finish(scene.finish)
@@ -977,8 +979,11 @@ internal class RenderSession private constructor(private val engine: Engine) {
         target.setShadowingEnabled(contactShadowsEnabled)
     }
 
-    fun lighting(preset:StudioLighting)=applyLight(preset.x,preset.y,preset.z,preset.red,preset.green,preset.blue,
-        preset.lux,StageCinemaTrack.reflectionYaw(preset))
+    fun lighting(preset:StudioLighting,direction:SceneLightDirection?=null) {
+        val ray=direction?.vector() ?: floatArrayOf(preset.x,preset.y,preset.z)
+        applyLight(ray[0],ray[1],ray[2],preset.red,preset.green,preset.blue,
+            preset.lux,StageCinemaTrack.reflectionYaw(preset))
+    }
 
     /** A fixed Stage sample drives the native light and optics used by both still paths. */
     fun cinemaLook(sample:StageCinemaSample) {

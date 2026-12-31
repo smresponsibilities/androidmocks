@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StageCinemaTest {
+    @Test fun authoredAzimuthCrossesTheSeamOnTheShortArc() {
+        val source=SceneLightDirection(170f,60f)
+        val target=SceneLightDirection(-170f,20f)
+        val midpoint=source.interpolate(target,0.5)
+        assertEquals(180f,kotlin.math.abs(midpoint.azimuthDeg),1e-5f)
+        assertEquals(40f,midpoint.elevationDeg,1e-5f)
+        val track=StageCinemaTrack(StageCinemaKeyframe(StudioLighting.NEUTRAL,0,source),
+            StageCinemaKeyframe(StudioLighting.NEUTRAL,0,target))
+        val vector=midpoint.vector()
+        val sample=track.sampleAtPercent(50)
+        assertEquals(vector[0],sample.directionX,1e-5f)
+        assertEquals(vector[1],sample.directionY,1e-5f)
+        assertEquals(vector[2],sample.directionZ,1e-5f)
+    }
+
     @Test fun colorLightAndOpticsUseTheSameExistingEasedTime() {
         val track=StageCinemaTrack(StageCinemaKeyframe(StudioLighting.WARM,0),
             StageCinemaKeyframe(StudioLighting.EDGE,100),4_000,StageCinemaEasing.EASE_IN)

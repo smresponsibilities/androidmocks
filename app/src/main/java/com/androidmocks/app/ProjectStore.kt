@@ -427,7 +427,10 @@ internal class ProjectStore(
             saves.pendingValue(expected.id)!=null || FixedStageRevision.of(source)!=expected)
             throw IOException("Review an exact Stage before making its Cinema copy")
         val copy=source.copy(projectId=newId,revision=0,
-            stageCinema=com.androidmocks.model.StageCinemaTrack.from(source.scene.lighting))
+            stageCinema=com.androidmocks.model.StageCinemaTrack.from(source.scene.lighting).let { track ->
+                track.copy(start=track.start.copy(direction=source.scene.lightDirection),
+                    end=track.end.copy(direction=source.scene.lightDirection))
+            })
         storage.createNew(copy)
         copy
     })

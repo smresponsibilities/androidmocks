@@ -80,7 +80,7 @@ internal object FixedStagePreview {
         try {
             session.studioDevice=scene.device
             session.background(scene.background,scene.customBackgroundRgb)
-            session.lighting(scene.lighting)
+            session.lighting(scene.lighting,scene.lightDirection)
             session.finish(scene.finish)
             session.attachFixedStage(snapshot,companionBytes,thirdBytes)
             sample?.let(session::cinemaLook)

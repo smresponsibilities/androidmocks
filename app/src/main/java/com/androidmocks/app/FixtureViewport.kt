@@ -24,6 +24,7 @@ import com.google.android.filament.PixelBufferDescriptor
 import android.os.Handler
 import android.os.Looper
 import com.androidmocks.model.StillSize
+import com.androidmocks.model.TiledPanoramaFrustum
 import com.androidmocks.model.StillCrop
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
@@ -1102,7 +1103,8 @@ internal class RenderSession private constructor(private val engine: Engine) {
         })
     }
 
-    fun studioCamera(rig: CameraRig, width: Int, height: Int, updateBackdrop: Boolean = true) {
+    fun studioCamera(rig: CameraRig, width: Int, height: Int, updateBackdrop: Boolean = true,
+        panoramaTile: Pair<Int,Int>? = null) {
         lifetime.requireReady()
         val lens = camera ?: return
         val eye = rig.position
@@ -1113,7 +1115,14 @@ internal class RenderSession private constructor(private val engine: Engine) {
             val near=(rig.distanceMeters-depth-.02).coerceAtLeast(.001)
             near to maxOf(near+.1,rig.distanceMeters+depth+.02,if(gradientActive) 12.0 else 2.5)
         } ?: (studioDevice?.clipping(rig,gradientActive) ?: (.001 to 100.0))
-        lens.setProjection(rig.verticalFovDegrees, width.toDouble() / height, near, far, Camera.Fov.VERTICAL)
+        if(panoramaTile==null) {
+            lens.setProjection(rig.verticalFovDegrees,width.toDouble()/height,near,far,Camera.Fov.VERTICAL)
+        } else {
+            val slice=TiledPanoramaFrustum.slice(panoramaTile.first,panoramaTile.second,
+                StillSize(width,height),rig.verticalFovDegrees,near,far)
+            lens.setProjection(Camera.Projection.PERSPECTIVE,slice.left,slice.right,
+                slice.bottom,slice.top,slice.near,slice.far)
+        }
         if (focusRig.verticalFovDegrees != rig.verticalFovDegrees) {
             focusRig = rig
             if (focusMode != StudioFocus.OFF) view?.let { configureFocus(it,previewWidth,previewHeight) }
@@ -1182,7 +1191,13 @@ internal class RenderSession private constructor(private val engine: Engine) {
 
     /** Same engine, camera, geometry and lighting; temporary offscreen view and attachments. */
     fun captureStill(rig: CameraRig, previewWidth: Int, previewHeight: Int, size: StillSize,
-        transparent: Boolean, exportRig: CameraRig, callback: (ByteBuffer) -> Unit) {
+        transparent: Boolean, exportRig: CameraRig, callback: (ByteBuffer) -> Unit) =
+        captureStill(rig,previewWidth,previewHeight,size,transparent,exportRig,null,callback)
+
+    /** The tile affects only the offscreen eye; the common preview camera is restored in finally. */
+    fun captureStill(rig: CameraRig, previewWidth: Int, previewHeight: Int, size: StillSize,
+        transparent: Boolean, exportRig: CameraRig, panoramaTile: Pair<Int,Int>?,
+        callback: (ByteBuffer) -> Unit) {
         lifetime.requireReady()
         val draw = requireNotNull(renderer)
         val world = requireNotNull(scene)
@@ -1222,7 +1237,7 @@ internal class RenderSession private constructor(private val engine: Engine) {
             // Anchor the gradient quad to preview geometry so the exported region is a crop,
             // not a newly stretched gradient. Camera changes below preserve that transform.
             studioCamera(rig,previewWidth,previewHeight)
-            studioCamera(exportRig,size.width,size.height,updateBackdrop=false)
+            studioCamera(exportRig,size.width,size.height,updateBackdrop=false,panoramaTile=panoramaTile)
             if (studioSession) configureFocus(offscreen,size.width,size.height,transparent)
             draw.renderStandaloneView(offscreen)
             val descriptor = PixelBufferDescriptor(rgba,Texture.Format.RGBA,Texture.Type.UBYTE)

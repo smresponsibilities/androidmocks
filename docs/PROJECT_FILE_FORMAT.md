@@ -77,9 +77,11 @@ Create a new v9 Stage or explicitly copy a reviewed v8 Stage to a new project ID
 
 The third device uses a separate lower stage position, owns its model and texture, and uses the same verified local photo and PNG render path. No motion format, public video support, or new media permission was introduced.
 
-## Stage Cinema (v10)
+## Stage Cinema (v10/v11)
 
 A Cinema copy writes v10: the Stage fields plus a required `stageCinema` object with `start` and `end` light/blur keyframes, a named easing curve shared with Studio motion, and a positive bounded `durationMs`. The `stageThird` field is explicitly null for a two-device Cinema copy and otherwise retains its full v9 slot identity. Blur values are integer percentages. A Stage timeline is independent of the camera timeline; it never edits camera duration, poses or motion.
+
+Continuous transitions still write byte-compatible v10, including the motion tempo presets that use a positive duration. An explicit Hard cut writes v11 with the same fields, exactly integer `durationMs: 0` and `easing: "LINEAR"`. A v10 manifest cannot use a zero duration, and v11 never accepts a blend or an ignored nonlinear curve. Opening with a reader that supports only v10 refuses v11 instead of silently approximating the cut. Cinema offers separate Before cut and After cut previews, rather than showing an invented elapsed time. Both preview and export sample the same endpoint: normalized marks 0–49 show Before, and 50–100 show After. Choosing another tempo explicitly returns to an interpolated v10 track without changing either look or any device/media reference.
 
 Create Cinema as a new project ID from the exact reviewed v8/v9 Stage. The original, backup and archives remain untouched. A saved Cinema project cannot replace its manifest with one that omits the Cinema track, and an older app must refuse the future schema. Earlier versions keep their existing encodings.
 

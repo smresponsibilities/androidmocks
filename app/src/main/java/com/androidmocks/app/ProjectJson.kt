@@ -7,11 +7,12 @@ import org.json.JSONTokener
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-/** Strict schemas v1–v10. Android's built-in JSON reader; no external dependencies.
+/** Strict schemas v1–v11. Android's built-in JSON reader; no external dependencies.
  * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
  */
 internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
-    const val VERSION = 10
+    const val VERSION = 11
+    private const val CINEMA_BLEND_VERSION = 10
     private const val THREE_DEVICE_VERSION = 9
     private const val TWO_DEVICE_VERSION = 8
     private const val LAST_SINGLE_DEVICE_VERSION = 7
@@ -60,7 +61,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             .put("format",recipe.format.name).put("transparent",recipe.transparent)
         val companion = value.stageCompanion
         val version = when {
-            value.stageCinema!=null -> VERSION
+            value.stageCinema?.hardCut==true -> VERSION
+            value.stageCinema!=null -> CINEMA_BLEND_VERSION
             value.stageThird!=null -> THREE_DEVICE_VERSION
             companion!=null -> TWO_DEVICE_VERSION
             else -> LAST_SINGLE_DEVICE_VERSION
@@ -134,7 +136,7 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             StudioFinish.valueOf(string(companion,"finish")),ScreenFit.valueOf(string(companion,"screenFit")),
             readMedia(companion))
     }
-    private fun readCinema(obj:JSONObject):StageCinemaTrack {
+    private fun readCinema(obj:JSONObject,version:Int):StageCinemaTrack {
         val track=obj.get("stageCinema") as? JSONObject ?: error("Expected Cinema track object")
         keys(track,"durationMs","easing","start","end")
         fun key(name:String):StageCinemaKeyframe {
@@ -142,8 +144,9 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             keys(frame,"light","blur")
             return StageCinemaKeyframe(StudioLighting.valueOf(string(frame,"light")),integer(frame,"blur",0,100).toInt())
         }
-        return StageCinemaTrack(key("start"),key("end"),integer(track,"durationMs",
-            StageCinemaTrack.MIN_DURATION_MS.toLong(),StageCinemaTrack.MAX_DURATION_MS.toLong()).toInt(),
+        val duration=if(version==VERSION) integer(track,"durationMs",0,0)
+            else integer(track,"durationMs",StageCinemaTrack.MIN_DURATION_MS.toLong(),StageCinemaTrack.MAX_DURATION_MS.toLong())
+        return StageCinemaTrack(key("start"),key("end"),duration.toInt(),
             StageCinemaEasing.valueOf(string(track,"easing")))
     }
     override fun decode(bytes: ByteArray): ProjectDocument {
@@ -170,7 +173,7 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             6,7 -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport")
             TWO_DEVICE_VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion")
             THREE_DEVICE_VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird")
-            VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird","stageCinema")
+            CINEMA_BLEND_VERSION,VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird","stageCinema")
             else -> error("Unsupported project version")
         }))
         val r = readRig(o)
@@ -197,8 +200,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             s.copy(screenFit=fit,stillExport=recipe),m,
             integer(o,"motionIndex",0,MotionTimeline.MAX_KEYFRAMES.toLong()-1).toInt(),
             if(version>=TWO_DEVICE_VERSION) readSlot(o,"stageCompanion") else null,
-            if(version==THREE_DEVICE_VERSION || (version==VERSION && !o.isNull("stageThird")))
+            if(version==THREE_DEVICE_VERSION || (version>=CINEMA_BLEND_VERSION && !o.isNull("stageThird")))
                 readSlot(o,"stageThird") else null,
-            if(version==VERSION) readCinema(o) else null)
+            if(version>=CINEMA_BLEND_VERSION) readCinema(o,version) else null)
     }
 }

@@ -466,4 +466,17 @@
     <string name="stage_gallery_retry">Retry unfinished PNGs</string>
     <string name="stage_gallery_open">Open %1$s</string>
     <string name="stage_gallery_open_failed">Could not open the verified image. It may have been moved, changed or deleted.</string>
+    <string name="stage_cinema_cut_preview">Instant cut · compare both sides</string>
+    <string name="stage_cinema_before_cut">Before cut</string>
+    <string name="stage_cinema_after_cut">After cut</string>
+    <string name="stage_cinema_tempo_presets">Tempo presets</string>
+    <string name="stage_cinema_tempo_presets_help">Change how the two looks switch without changing either keyframe.</string>
+    <string name="stage_cinema_quick_rise">Quick rise</string>
+    <string name="stage_cinema_soft_blend">Soft blend</string>
+    <string name="stage_cinema_slow_arrival">Slow arrival</string>
+    <string name="stage_cinema_hard_cut">Hard cut</string>
+    <string name="stage_png_store_tiles">Three portrait store slides</string>
+    <string name="stage_png_store_tile_1">Store slide 1</string>
+    <string name="stage_png_store_tile_2">Store slide 2</string>
+    <string name="stage_png_store_tile_3">Store slide 3</string>
 </resources>

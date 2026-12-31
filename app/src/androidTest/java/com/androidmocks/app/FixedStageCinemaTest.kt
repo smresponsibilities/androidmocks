@@ -3,11 +3,16 @@ package com.androidmocks.app
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.androidmocks.model.StageCinemaEasing
 import com.androidmocks.model.StageCinemaKeyframe
+import com.androidmocks.model.StageCinemaMotionPreset
 import com.androidmocks.model.StagePanoramaSlides
 import com.androidmocks.model.StillSize
 import com.androidmocks.model.StudioLighting
@@ -22,6 +27,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
@@ -38,6 +44,40 @@ class FixedStageCinemaTest {
             val source=store.createFixedStage("panorama",threeDevices=true).get(10,TimeUnit.SECONDS)
             val revision=FixedStageRevision.of(source)
             val image=store.loadFixedStageSnapshot(source.projectId,revision).get(10,TimeUnit.SECONDS)
+            // Each native 128px tile must reproduce its exact window of one small
+            // reference framebuffer, including the columns beside both seams.
+            val edge=128
+            val tileSize=StillSize(edge,edge)
+            fun nativeTile(index:Int?):ByteBuffer {
+                val frame=AtomicReference<ByteBuffer>()
+                val done=CountDownLatch(1)
+                instrument.runOnMainSync {
+                    val session=FixedStagePreview.open(context,image)
+                    try {
+                        val ready:(ByteBuffer)->Unit={ frame.set(it); done.countDown() }
+                        if(index==null) FixedStagePreview.capture(session,image,StillSize(3*edge,edge),ready)
+                        else FixedStagePreview.capturePanoramaTile(session,image,tileSize,index,3,ready)
+                    } finally { session.close() }
+                }
+                assertTrue("Native panorama readback completed",done.await(15,TimeUnit.SECONDS))
+                return checkNotNull(frame.get())
+            }
+            val wide=nativeTile(null)
+            for(part in 0..2) {
+                val narrow=nativeTile(part)
+                var sum=0L
+                var samples=0
+                for(y in 4 until edge-4 step 4) for(x in listOf(0,1,16,64,112,126,127)) {
+                    for(channel in 0..2) {
+                        val a=wide.get((y*3*edge+part*edge+x)*4+channel).toInt() and 255
+                        val b=narrow.get((y*edge+x)*4+channel).toInt() and 255
+                        sum+=kotlin.math.abs(a-b)
+                        samples++
+                    }
+                }
+                assertTrue("Native panorama tile ${part+1} must match its reference window (delta=${sum.toDouble()/samples})",
+                    sum.toDouble()/samples < 8.0)
+            }
             if(Build.VERSION.SDK_INT<29) {
                 // Verify native panel capture at minimum SDK without claiming Gallery.
                 val captured=AtomicReference<ByteBuffer>()
@@ -85,6 +125,31 @@ class FixedStageCinemaTest {
                 val expected=StillPng.encode(written.frame.size,original.image.slide(checkNotNull(written.frame.slideIndex)))
                 assertArrayEquals("Gallery bytes must match its exact panel from the original native canvas",expected,png)
             }
+            // The portrait strip exercises the real tiled publication path at export resolution.
+            val tiles=FixedStageStillFrame.tileChoices
+            val tileCancelled=launch(FixedStageStillBatch(revision,tiles),true)
+            assertEquals(FixedStageBatchProgress.Stop.CANCELLED,tileCancelled.stopped)
+            assertEquals(tiles.drop(1),tileCancelled.retry)
+            val tileReceipt=tileCancelled.verified.single().output
+            val tileBefore=read(tileReceipt)
+            val saved=(context.applicationContext as StudioApplication).galleryStillCheckpoint
+            assertEquals(tileReceipt.uri.toString(),saved.forProject(revision.id)?.uri)
+            val tileRetry=launch(FixedStageStillBatch(revision,tileCancelled.retry,
+                retainedTiles=checkNotNull(tileCancelled.retainedTiles)),false)
+            assertNull(tileRetry.stopped)
+            assertEquals(tiles.drop(1),tileRetry.verified.map { it.frame })
+            assertArrayEquals(tileBefore,read(tileReceipt))
+            val allTiles=listOf(tileReceipt)+tileRetry.verified.map { it.output }
+            assertEquals(3, allTiles.map { it.uri }.distinct().size)
+            assertEquals(allTiles.last().uri.toString(),saved.forProject(revision.id)?.uri)
+            for(tile in allTiles) {
+                val opts=BitmapFactory.Options().also { it.inJustDecodeBounds=true }
+                val bytes=read(tile)
+                BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+                assertEquals(1080,opts.outWidth)
+                assertEquals(1920,opts.outHeight)
+            }
+
         } finally {
             receipts.forEach { context.contentResolver.delete(it.uri,null,null) }
             io.shutdownNow()
@@ -162,10 +227,126 @@ class FixedStageCinemaTest {
                 actions.waitForVisible(context.getString(R.string.stage_cinema_seek,0))
                 assertEquals(authored,load(cinemaId))
                 assertArrayEquals(original,manifest(sourceId).readBytes())
+
+                // Exercise the actual visible tempo controls rather than the
+                // native offscreen optics probe used in the separate test.
+                val track=checkNotNull(authored.stageCinema)
+                val cutTrack=track.withPreset(StageCinemaMotionPreset.HARD_CUT)
+                click(R.string.stage_cinema_hard_cut)
+                actions.waitFor("the saved Hard cut tempo") { load(cinemaId).stageCinema==cutTrack }
+                val cut=load(cinemaId)
+                assertEquals(authored.scene,cut.scene)
+                assertEquals(authored.copy(revision=cut.revision,stageCinema=cutTrack),cut)
+                assertEquals(11,JSONObject(manifest(cinemaId).readText()).getInt("schemaVersion"))
+
+                val endLabel=context.getString(R.string.stage_cinema_after_cut)
+                actions.click(endLabel,allowScroll=false)
+                val end=copyOwnedCinemaMoment(activity,actions,FixedStageRevision.of(cut),100)
+                try {
+                    val startLabel=context.getString(R.string.stage_cinema_before_cut)
+                    actions.waitForVisible(startLabel,backward=true)
+                    actions.click(startLabel,allowScroll=false)
+                    val start=copyOwnedCinemaMoment(activity,actions,FixedStageRevision.of(cut),0,end.generation)
+                    try {
+                        assertTrue("The focused window must show different pixels on the two sides of the cut",
+                            cinemaPixelDelta(start.bitmap,end.bitmap)>4_000L)
+                        val back=context.getString(R.string.stage_back_projects)
+                        actions.waitForVisible(back,backward=true)
+                        actions.click(back,allowScroll=false)
+                        actions.click(cinemaId)
+                        actions.waitForVisible(startLabel)
+                        assertEquals(cut,load(cinemaId))
+
+                        val softTrack=track.withPreset(StageCinemaMotionPreset.SOFT_BLEND)
+                        click(R.string.stage_cinema_soft_blend)
+                        actions.waitFor("the saved Soft blend tempo") { load(cinemaId).stageCinema==softTrack }
+                        val soft=load(cinemaId)
+                        assertEquals(cut.copy(revision=soft.revision,stageCinema=softTrack),soft)
+                        assertEquals(10,JSONObject(manifest(cinemaId).readText()).getInt("schemaVersion"))
+                        actions.click(context.getString(R.string.stage_cinema_seek,50),allowScroll=false)
+                        val middle=copyOwnedCinemaMoment(activity,actions,FixedStageRevision.of(soft),50,start.generation)
+                        try {
+                            assertTrue("Soft blend must show a distinct midpoint, not either cut side",
+                                cinemaPixelDelta(middle.bitmap,start.bitmap)>1_600L &&
+                                    cinemaPixelDelta(middle.bitmap,end.bitmap)>1_600L)
+                        } finally { middle.bitmap.recycle() }
+                    } finally { start.bitmap.recycle() }
+                } finally { end.bitmap.recycle() }
+                assertArrayEquals(original,manifest(sourceId).readBytes())
             }
         } finally {
             for(id in listOf(cinemaId,sourceId)) if(manifest(id).exists()) store.delete(id).get(15,TimeUnit.SECONDS)
         }
+    }
+
+    private data class WindowCinemaMoment(val generation:Long,val bitmap:Bitmap)
+
+    private fun copyOwnedCinemaMoment(
+        scenario:ActivityScenario<FixedStageActivity>,
+        actions:FixedStageEditorUiTest.OwnedStageActions,
+        revision:FixedStageRevision,
+        percent:Int,
+        newerThan:Long = 0L,
+    ):WindowCinemaMoment {
+        fun owns(owner:FixedStageActivity,draw:FixedStageDraw?):Boolean {
+            if(draw==null || !owner.hasWindowFocus() || draw.frame.revision!=revision ||
+                draw.frame.cinemaPercent!=percent || draw.frame.generation<=newerThan) return false
+            val r=draw.boundsInWindow
+            return !r.isEmpty && r.left>=0 && r.top>=0 &&
+                r.right<=owner.window.decorView.width && r.bottom<=owner.window.decorView.height
+        }
+        val witnessed=AtomicReference<FixedStageDraw>()
+        var detail="not sampled"
+        actions.waitFor("owned Cinema draw before Window PixelCopy at $percent%",detail={detail}) {
+            scenario.onActivity { owner ->
+                val draw=owner.currentPreviewDraw()
+                if(owns(owner,draw)) witnessed.set(draw)
+                else detail=owner.describeCinemaPresentation()
+            }
+            witnessed.get()!=null
+        }
+        val exact=checkNotNull(witnessed.get())
+        val bounds=Rect(exact.boundsInWindow)
+        val output=Bitmap.createBitmap(bounds.width(),bounds.height(),Bitmap.Config.ARGB_8888)
+        val done=CountDownLatch(1)
+        val result=AtomicInteger(-1)
+        try {
+            scenario.onActivity { owner ->
+                assertTrue(owns(owner,owner.currentPreviewDraw()))
+                assertSame("The verified draw must still own the submitted copy crop",exact,owner.currentPreviewDraw())
+                PixelCopy.request(owner.window,bounds,output,{ value -> result.set(value); done.countDown() },
+                    Handler(Looper.getMainLooper()))
+            }
+            assertTrue("Cinema Window PixelCopy did not complete",done.await(12,TimeUnit.SECONDS))
+            assertEquals(PixelCopy.SUCCESS,result.get())
+            scenario.onActivity { owner ->
+                assertTrue(owns(owner,owner.currentPreviewDraw()))
+                assertSame("No later placement or draw may impersonate the captured pixels",exact,owner.currentPreviewDraw())
+            }
+            return WindowCinemaMoment(exact.frame.generation,output)
+        } catch(failure:Throwable) {
+            output.recycle()
+            throw failure
+        }
+    }
+
+    private fun cinemaPixelDelta(first:Bitmap,second:Bitmap):Long {
+        assertEquals("Same on-screen preview width",first.width,second.width)
+        assertEquals("Same on-screen preview height",first.height,second.height)
+        var delta=0L
+        val rowA=IntArray(first.width)
+        val rowB=IntArray(second.width)
+        for(y in 0 until first.height) {
+            first.getPixels(rowA,0,rowA.size,0,y,rowA.size,1)
+            second.getPixels(rowB,0,rowB.size,0,y,rowB.size,1)
+            for(x in rowA.indices) {
+                val a=rowA[x]
+                val b=rowB[x]
+                delta+=abs(Color.red(a)-Color.red(b))+abs(Color.green(a)-Color.green(b))+
+                    abs(Color.blue(a)-Color.blue(b))
+            }
+        }
+        return delta
     }
 
     @Test fun samplesRealFilamentLightAndLensBlurAndExportsTheSameSelectedMoment() {
@@ -254,12 +435,39 @@ class FixedStageCinemaTest {
             assertTrue(runCatching { storage.save(optical.copy(revision=optical.revision+1,stageCinema=null),existingOnly=true) }.isFailure)
             assertArrayEquals(bytes,stored.readBytes())
 
+            val cutTrack=checkNotNull(optical.stageCinema).withPreset(StageCinemaMotionPreset.HARD_CUT)
+            val cut=save(optical,cutTrack)
+            val revision=FixedStageRevision.of(cut)
+            val cutSnap=store.loadFixedStageSnapshot("cinema",revision).get(10,TimeUnit.SECONDS)
+            val cutBytes=stored.readBytes()
+            val cutManifest=JSONObject(cutBytes.decodeToString())
+            assertEquals(11,cutManifest.getInt("schemaVersion"))
+            assertEquals(cut,ProjectJson.decode(cutBytes))
+            assertEquals(cutTrack,cutSnap.document.stageCinema)
+            assertEquals(optical.scene,cutSnap.document.scene)
+            assertArrayEquals(original,File(root,"projects/stock/project.json").readBytes())
+            fun rejectsCutManifest(edit:(JSONObject)->Unit) {
+                val invalid=JSONObject(cutBytes.decodeToString())
+                edit(invalid)
+                assertThrows(IllegalArgumentException::class.java) {
+                    ProjectJson.decode(invalid.toString().encodeToByteArray())
+                }
+                assertArrayEquals(cutBytes,stored.readBytes())
+            }
+            rejectsCutManifest { it.put("schemaVersion",10) }
+            rejectsCutManifest { it.getJSONObject("stageCinema").put("durationMs",2_000) }
+            rejectsCutManifest { it.getJSONObject("stageCinema").put("easing","SMOOTH") }
+            val justBefore=render(cutSnap,49)
+            val justAfter=render(cutSnap,50)
+            assertTrue("A native hard cut always selects its exact endpoint, not a blended frame",
+                delta(justBefore,sharp)<delta(justBefore,soft) && delta(justAfter,soft)<delta(justAfter,sharp))
+            assertTrue("Pixel receipts on opposite sides of the native cut are distinct",delta(justBefore,justAfter)>4_000L)
+
             if(Build.VERSION.SDK_INT>=29) {
-                val revision=FixedStageRevision.of(optical)
-                val batch=FixedStageStillBatch(revision,listOf(FixedStageStillFrame.SQUARE),cinemaPercent=100)
+                val batch=FixedStageStillBatch(revision,listOf(FixedStageStillFrame.SQUARE),cinemaPercent=50)
                 val done=CountDownLatch(1)
                 val result=AtomicReference<FixedStageBatchProgress.State<GalleryStillIdentity>>()
-                val run=FixedStageGalleryRun(context,batch,{exact},{}) { state,poisoned ->
+                val run=FixedStageGalleryRun(context,batch,{cutSnap},{}) { state,poisoned ->
                     if(!poisoned) result.set(state)
                     done.countDown()
                 }
@@ -273,8 +481,8 @@ class FixedStageCinemaTest {
                 assertEquals(1024,output.width)
                 val scaled=Bitmap.createScaledBitmap(output,size.width,size.height,true)
                 try {
-                    assertTrue("The published PNG should match the reviewed soft frame more closely than the sharp frame",
-                        delta(scaled,soft)<delta(scaled,sharp))
+                    assertTrue("The published PNG should match the reviewed after-cut frame more closely than the before-cut frame",
+                        delta(scaled,justAfter)<delta(scaled,justBefore))
                 } finally { if(scaled!==output) scaled.recycle() }
             }
         } finally {

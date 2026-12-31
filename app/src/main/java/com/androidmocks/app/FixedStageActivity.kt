@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.androidmocks.model.ScreenFit
 import com.androidmocks.model.StageCinemaEasing
+import com.androidmocks.model.StageCinemaMotionPreset
 import com.androidmocks.model.StageCinemaTrack
 import com.androidmocks.model.StillAspect
 import com.androidmocks.model.StudioBackground
@@ -176,7 +177,7 @@ class FixedStageActivity:ComponentActivity() {
         await(store.loadFixedStageSnapshot(id)) { snapshot ->
             if(openedId!=id) return@await
             document=snapshot.document
-            val sample=requestedPercent.takeIf { snapshot.document.stageCinema!=null } ?: 0
+            val sample=snapshot.document.stageCinema?.previewMark(requestedPercent) ?: 0
             cinemaPercent=sample
             if(previewAborted) {
                 busy=false
@@ -275,7 +276,7 @@ class FixedStageActivity:ComponentActivity() {
         if(frame.revision!=revision || frame.cinemaPercent!=cinemaPercent) return
         val resumed=galleryReceipt?.takeIf { retry && it.retry==frames }
         if(retry && resumed==null) return
-        val batch=FixedStageStillBatch(revision,frames,cinemaPercent=frame.cinemaPercent,retainedSlides=resumed?.retainedSlides)
+        val batch=FixedStageStillBatch(revision,frames,cinemaPercent=frame.cinemaPercent,retainedSlides=resumed?.retainedSlides,retainedTiles=resumed?.retainedTiles)
         val preserve=resumed?.verified.orEmpty()
         galleryReceipt=null
         galleryOpenFailed=false
@@ -620,8 +621,10 @@ class FixedStageActivity:ComponentActivity() {
             mutableIntStateOf(FixedStageStillFrame.defaultSelection.sumOf { 1 shl it.ordinal })
         }
         var slides by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) { mutableStateOf(false) }
+        var tiles by androidx.compose.runtime.saveable.rememberSaveable(source.projectId) { mutableStateOf(false) }
         val selection=FixedStageStillFrame.stillChoices.filter { selected and (1 shl it.ordinal)!=0 }+
-            FixedStageStillFrame.slideChoices.takeIf { slides }.orEmpty()
+            FixedStageStillFrame.slideChoices.takeIf { slides }.orEmpty()+
+            FixedStageStillFrame.tileChoices.takeIf { tiles }.orEmpty()
         Text(stringResource(R.string.stage_gallery_help))
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             for(choice in FixedStageStillFrame.stillChoices) FilterChip(
@@ -630,6 +633,8 @@ class FixedStageActivity:ComponentActivity() {
                 modifier=Modifier.heightIn(min=48.dp))
             FilterChip(selected=slides,onClick={slides=!slides},enabled=enabled,
                 label={Text(stringResource(R.string.stage_png_slides))},modifier=Modifier.heightIn(min=48.dp))
+            FilterChip(selected=tiles,onClick={tiles=!tiles},enabled=enabled,
+                label={Text(stringResource(R.string.stage_png_store_tiles))},modifier=Modifier.heightIn(min=48.dp))
         }
         val readyLabels=selection.map { stringResource(it.label()) }
         Text(if(readyLabels.isEmpty()) stringResource(R.string.stage_gallery_no_selection)
@@ -682,6 +687,9 @@ class FixedStageActivity:ComponentActivity() {
         FixedStageStillFrame.PANORAMA_SLIDE_1 -> R.string.stage_png_slide_1
         FixedStageStillFrame.PANORAMA_SLIDE_2 -> R.string.stage_png_slide_2
         FixedStageStillFrame.PANORAMA_SLIDE_3 -> R.string.stage_png_slide_3
+        FixedStageStillFrame.STORE_TILE_1 -> R.string.stage_png_store_tile_1
+        FixedStageStillFrame.STORE_TILE_2 -> R.string.stage_png_store_tile_2
+        FixedStageStillFrame.STORE_TILE_3 -> R.string.stage_png_store_tile_3
     }
 
     @OptIn(ExperimentalLayoutApi::class)
@@ -715,13 +723,16 @@ class FixedStageActivity:ComponentActivity() {
     @OptIn(ExperimentalLayoutApi::class)
     @Composable private fun CinemaSeek(source:ProjectDocument,track:StageCinemaTrack,enabled:Boolean) {
         val elapsed=track.durationMs*cinemaPercent/100
-        Text(stringResource(R.string.stage_cinema_preview,elapsed/1_000.0,track.durationMs/1_000.0))
+        Text(if(track.hardCut) stringResource(R.string.stage_cinema_cut_preview)
+            else stringResource(R.string.stage_cinema_preview,elapsed/1_000.0,track.durationMs/1_000.0))
+        val marks=if(track.hardCut) listOf(0,100) else listOf(0,25,50,75,100)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            for(mark in listOf(0,25,50,75,100)) FilterChip(
+            for(mark in marks) FilterChip(
                 selected=mark==cinemaPercent,onClick={
                     if(active() && document==source && cinemaPercent!=mark) open(source.projectId,mark,revealCinemaFrame=true)
                 },
-                enabled=enabled,label={Text(stringResource(R.string.stage_cinema_seek,mark))},
+                enabled=enabled,label={Text(if(!track.hardCut) stringResource(R.string.stage_cinema_seek,mark)
+                    else stringResource(if(mark==0) R.string.stage_cinema_before_cut else R.string.stage_cinema_after_cut))},
                 modifier=Modifier.heightIn(min=48.dp))
         }
     }
@@ -738,11 +749,19 @@ class FixedStageActivity:ComponentActivity() {
             }
             Text(stringResource(R.string.stage_cinema_frame_details,stringResource(cinemaLightLabel(frame.light)),frame.blurPercent))
         }
-        StageChoices(R.string.stage_cinema_duration,track.durationMs,cinemaDurations,enabled) {
-            update(source,FixedStageEdit.Cinema(track.copy(durationMs=it)))
+        Text(stringResource(R.string.stage_cinema_tempo_presets_help))
+        StageChoices(R.string.stage_cinema_tempo_presets,
+            StageCinemaMotionPreset.entries.firstOrNull { track.durationMs==it.durationMs && track.easing==it.easing },
+            cinemaMotionPresets,enabled) { preset ->
+            update(source,FixedStageEdit.Cinema(track.withPreset(checkNotNull(preset))),revealAfterSave=true)
         }
-        StageChoices(R.string.stage_cinema_easing,track.easing,cinemaEasings,enabled) {
-            update(source,FixedStageEdit.Cinema(track.copy(easing=it)))
+        if(!track.hardCut) {
+            StageChoices(R.string.stage_cinema_duration,track.durationMs,cinemaDurations,enabled) {
+                update(source,FixedStageEdit.Cinema(track.copy(durationMs=it)))
+            }
+            StageChoices(R.string.stage_cinema_easing,track.easing,cinemaEasings,enabled) {
+                update(source,FixedStageEdit.Cinema(track.copy(easing=it)))
+            }
         }
         editing?.let { start ->
             val prior=if(start) track.start else track.end
@@ -853,3 +872,10 @@ private val cinemaDurations=listOf(1_000 to R.string.stage_cinema_second,2_000 t
 private val cinemaEasings=listOf(StageCinemaEasing.LINEAR to R.string.stage_cinema_linear,
     StageCinemaEasing.SMOOTH to R.string.stage_cinema_smooth,StageCinemaEasing.EASE_IN to R.string.stage_cinema_ease_in,
     StageCinemaEasing.EASE_OUT to R.string.stage_cinema_ease_out)
+
+private val cinemaMotionPresets=listOf(
+    StageCinemaMotionPreset.QUICK_RISE to R.string.stage_cinema_quick_rise,
+    StageCinemaMotionPreset.SOFT_BLEND to R.string.stage_cinema_soft_blend,
+    StageCinemaMotionPreset.SLOW_ARRIVAL to R.string.stage_cinema_slow_arrival,
+    StageCinemaMotionPreset.HARD_CUT to R.string.stage_cinema_hard_cut,
+)

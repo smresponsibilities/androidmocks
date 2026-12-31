@@ -437,7 +437,14 @@ class FixedStageCinemaTest {
                         .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))))
                 tapAt((0.5+center.first/(aspect*halfHeight)*0.5).toFloat(),
                     (0.5-center.second/halfHeight*0.5).toFloat())
-                actions.waitFor("screen ${slot+1} touch routes its actual picker result only to that slot") {
+                actions.waitFor("screen ${slot+1} touch routes its actual picker result only to that slot",detail={
+                    val current=load(id)
+                    val observed=media(current)
+                    "target=$center expectedSlot=${slot+1} pickerLaunches=${count.get()} "+
+                        "resultPending=${result.get()!=null} revision=${FixedStageRevision.of(current)} "+
+                        "changedSlots=${before.indices.filter { before[it]!=observed[it] }.map { it+1 }} "+
+                        "digestMatches=${observed[slot]==digest}"
+                }) {
                     media(load(id))==before.toMutableList().apply { this[slot]=digest }
                 }
                 assertEquals(slot+1,count.get())

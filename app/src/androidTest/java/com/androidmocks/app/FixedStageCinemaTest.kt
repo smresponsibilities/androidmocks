@@ -336,11 +336,120 @@ class FixedStageCinemaTest {
                     actions.click(cinemaId)
                     actions.waitForVisible(context.getString(R.string.stage_cinema_seek,0))
                     assertEquals(changed,load(cinemaId))
+                    verifyCinemaScreenTaps(activity,actions,store,cinemaId,::load)
                 } finally { beforeGesture.bitmap.recycle() }
                 assertArrayEquals(original,manifest(sourceId).readBytes())
             }
         } finally {
             for(id in listOf(cinemaId,sourceId)) if(manifest(id).exists()) store.delete(id).get(15,TimeUnit.SECONDS)
+        }
+    }
+
+    // Use the real Android input and OpenDocument launch; only the external app's
+    // document selection is replaced with controlled synthetic PNGs.
+    private fun verifyCinemaScreenTaps(
+        activity:ActivityScenario<FixedStageActivity>,
+        actions:FixedStageEditorUiTest.OwnedStageActions,
+        store:ProjectStore,
+        id:String,
+        load:(String)->ProjectDocument,
+    ) {
+        val instrument=InstrumentationRegistry.getInstrumentation()
+        val context=instrument.targetContext
+        val mime=arrayOf("image/png","image/jpeg","image/webp")
+        val expected=androidx.activity.result.contract.ActivityResultContracts.OpenDocument().createIntent(context,mime)
+        val result=AtomicReference<android.app.Instrumentation.ActivityResult?>()
+        val count=AtomicInteger()
+        val monitor=object:android.app.Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent:android.content.Intent):android.app.Instrumentation.ActivityResult? {
+                if(intent.action!=expected.action || intent.type!=expected.type ||
+                    intent.getStringArrayExtra(android.content.Intent.EXTRA_MIME_TYPES)?.contentEquals(mime)!=true) return null
+                count.incrementAndGet()
+                return checkNotNull(result.getAndSet(null)) { "Unexpected picker launch from the preview" }
+            }
+        }
+        val files=mutableListOf<File>()
+        fun tapAt(x:Float,y:Float) {
+            val revision=FixedStageRevision.of(load(id))
+            val rect=AtomicReference<Rect>()
+            actions.waitFor("a complete owned Cinema preview for touch") {
+                activity.onActivity { owner ->
+                    val draw=owner.currentPreviewDraw()
+                    if(owner.hasWindowFocus() && draw!=null && draw.frame.revision==revision) {
+                        val r=draw.boundsInWindow
+                        val decor=owner.window.decorView
+                        if(!r.isEmpty && r.left>=0 && r.top>=0 && r.right<=decor.width && r.bottom<=decor.height) {
+                            val origin=IntArray(2)
+                            decor.getLocationOnScreen(origin)
+                            rect.set(Rect(r).apply { offset(origin[0],origin[1]) })
+                        }
+                    }
+                }
+                rect.get()!=null
+            }
+            val r=checkNotNull(rect.get())
+            val down=SystemClock.uptimeMillis()
+            for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)) {
+                val event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,
+                    r.left+r.width()*x,r.top+r.height()*y,0)
+                try {
+                    event.source=InputDevice.SOURCE_TOUCHSCREEN
+                    assertTrue(instrument.uiAutomation.injectInputEvent(event,true))
+                } finally { event.recycle() }
+                SystemClock.sleep(50)
+            }
+            instrument.waitForIdleSync()
+        }
+        fun media(doc:ProjectDocument)=listOf(doc.screenMedia?.sha256,
+            doc.stageCompanion?.screenMedia?.sha256,doc.stageThird?.screenMedia?.sha256)
+        instrument.addMonitor(monitor)
+        try {
+            val seek=context.getString(R.string.stage_cinema_seek,100)
+            actions.click(seek,allowScroll=false)
+            val initial=load(id)
+            tapAt(0.03f,0.03f)
+            assertEquals("Empty margin must not open a picker",0,count.get())
+            assertEquals(initial,load(id))
+            val snapshot=store.loadFixedStageSnapshot(id,FixedStageRevision.of(initial)).get(10,TimeUnit.SECONDS)
+            val size=FixedStagePreview.frameSize(initial.stillExport.aspect)
+            val aspect=size.width.toDouble()/size.height
+            val rig=snapshot.placement.frontRig(aspect)
+            val halfHeight=rig.distanceMeters*kotlin.math.tan(Math.toRadians(rig.verticalFovDegrees/2))
+            val p=snapshot.placement
+            val centers=listOf(-p.offset to p.upperY,p.offset to p.upperY,0f to p.thirdY)
+            for((slot,center) in centers.withIndex()) {
+                val before=media(load(id))
+                val image=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888)
+                val bytes=try {
+                    image.eraseColor(listOf(Color.MAGENTA,Color.CYAN,Color.GREEN)[slot])
+                    ByteArrayOutputStream().use { output ->
+                        assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,output))
+                        output.toByteArray()
+                    }
+                } finally { image.recycle() }
+                val file=StillShareCache(context.cacheDir)
+                    .stage(StillFormat.PNG,bytes,System.currentTimeMillis()).also(files::add)
+                val uri=androidx.core.content.FileProvider.getUriForFile(context,"${context.packageName}.still-shares",file)
+                val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it) }
+                check(result.compareAndSet(null,android.app.Instrumentation.ActivityResult(
+                    android.app.Activity.RESULT_OK,android.content.Intent().setData(uri)
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))))
+                tapAt((0.5+center.first/(aspect*halfHeight)*0.5).toFloat(),
+                    (0.5-center.second/halfHeight*0.5).toFloat())
+                actions.waitFor("screen ${slot+1} touch routes its actual picker result only to that slot") {
+                    media(load(id))==before.toMutableList().apply { this[slot]=digest }
+                }
+                assertEquals(slot+1,count.get())
+                assertNull(result.get())
+                actions.waitFor("the chosen Cinema moment can be revealed again") {
+                    actions.label(seek)?.isEnabled==true
+                }
+                actions.click(seek,allowScroll=false)
+            }
+        } finally {
+            instrument.removeMonitor(monitor)
+            files.forEach(File::delete)
         }
     }
 

@@ -122,7 +122,7 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         native = (workflows / "android.yml").read_text()
         branch = "refs/heads/feat/posekit-two-device"
         fast_push = next(line for line in fast.splitlines() if "branches:" in line)
-        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks, feat/stage-cinema-panorama]", fast_push)
+        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks, feat/stage-cinema-panorama, feat/cinema-hard-cut-tiled-stills]", fast_push)
         self.assertIn(branch, fast.split("candidate-native:", 1)[1])
         mode = next(line for line in native.splitlines() if "MOCKS_EMULATOR_SUITE:" in line)
         self.assertIn(branch, mode)
@@ -132,8 +132,14 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         self.assertIn(stack + "|", native)
         cinema = "refs/heads/feat/stage-cinema-panorama"
         self.assertIn(cinema, fast.split("candidate-native:", 1)[1])
-        self.assertIn(cinema + "') && 'two-device-proof'", mode)
-        self.assertIn(cinema + ") branch=", native)
+        tiled = "refs/heads/feat/cinema-hard-cut-tiled-stills"
+        candidate = fast.split("candidate-native:", 1)[1]
+        self.assertIn("github.ref == '" + tiled + "'", candidate)
+        self.assertIn("github.ref == '" + cinema + "' || github.ref == '" + tiled + "') && 'two-device-proof'", mode)
+        self.assertIn(cinema + "|" + tiled + ") branch=", native)
+        # The named branch is not a prefix glob or a default route for unrelated pushes.
+        self.assertNotIn(tiled + "*", fast + native)
+        self.assertNotIn("github.ref == 'refs/heads/main'", mode)
         self.assertIn("studio-min-sdk", mode)
         shell = Path("scripts/studio_push_acceptance.sh").read_text()
         self.assertIn('if [[ "$mode" == two-device-proof ]]; then\n  run_suite two-device-stage', shell)

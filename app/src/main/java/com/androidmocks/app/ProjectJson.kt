@@ -7,11 +7,12 @@ import org.json.JSONTokener
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-/** Strict schemas v1–v11. Android's built-in JSON reader; no external dependencies.
+/** Strict schemas v1–v12. Android's built-in JSON reader; no external dependencies.
  * Unknown keys are refused, including nested media fields, so GC cannot ignore references.
  */
 internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
-    const val VERSION = 11
+    const val VERSION = 12
+    private const val CINEMA_CUT_VERSION = 11
     private const val CINEMA_BLEND_VERSION = 10
     private const val THREE_DEVICE_VERSION = 9
     private const val TWO_DEVICE_VERSION = 8
@@ -50,7 +51,11 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
         .put("finish",slot.finish.name).put("screenFit",slot.screenFit.name).put("screenMedia",writeMedia(slot.screenMedia))
 
     private fun writeCinema(track:StageCinemaTrack):JSONObject {
-        fun key(frame:StageCinemaKeyframe)=JSONObject().put("light",frame.light.name).put("blur",frame.blurPercent)
+        fun key(frame:StageCinemaKeyframe)=JSONObject().put("light",frame.light.name).put("blur",frame.blurPercent).apply {
+            if(track.start.direction!=null || track.end.direction!=null) put("direction",
+                frame.direction?.let { doubles(doubleArrayOf(it.azimuthDeg.toDouble(),it.elevationDeg.toDouble())) }
+                    ?: JSONObject.NULL)
+        }
         return JSONObject().put("durationMs",track.durationMs).put("easing",track.easing.name)
             .put("start",key(track.start)).put("end",key(track.end))
     }
@@ -61,7 +66,8 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             .put("format",recipe.format.name).put("transparent",recipe.transparent)
         val companion = value.stageCompanion
         val version = when {
-            value.stageCinema?.hardCut==true -> VERSION
+            value.stageCinema?.let { it.start.direction!=null || it.end.direction!=null }==true -> VERSION
+            value.stageCinema?.hardCut==true -> CINEMA_CUT_VERSION
             value.stageCinema!=null -> CINEMA_BLEND_VERSION
             value.stageThird!=null -> THREE_DEVICE_VERSION
             companion!=null -> TWO_DEVICE_VERSION
@@ -141,10 +147,19 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
         keys(track,"durationMs","easing","start","end")
         fun key(name:String):StageCinemaKeyframe {
             val frame=track.get(name) as? JSONObject ?: error("Expected Cinema keyframe")
-            keys(frame,"light","blur")
-            return StageCinemaKeyframe(StudioLighting.valueOf(string(frame,"light")),integer(frame,"blur",0,100).toInt())
+            if(version==VERSION) keys(frame,"light","blur","direction") else keys(frame,"light","blur")
+            val direction = if(version!=VERSION || frame.isNull("direction")) null else {
+                val raw=frame.getJSONArray("direction")
+                require(raw.length()==2)
+                val az=(raw.get(0) as Number).toDouble()
+                val el=(raw.get(1) as Number).toDouble()
+                require(az in -180.0..180.0 && el in 5.0..85.0)
+                SceneLightDirection(az.toFloat(),el.toFloat())
+            }
+            return StageCinemaKeyframe(StudioLighting.valueOf(string(frame,"light")),integer(frame,"blur",0,100).toInt(),direction)
         }
-        val duration=if(version==VERSION) integer(track,"durationMs",0,0)
+        val duration=if(version==CINEMA_CUT_VERSION) integer(track,"durationMs",0,0)
+            else if(version==VERSION) integer(track,"durationMs",0,StageCinemaTrack.MAX_DURATION_MS.toLong())
             else integer(track,"durationMs",StageCinemaTrack.MIN_DURATION_MS.toLong(),StageCinemaTrack.MAX_DURATION_MS.toLong())
         return StageCinemaTrack(key("start"),key("end"),duration.toInt(),
             StageCinemaEasing.valueOf(string(track,"easing")))
@@ -173,7 +188,7 @@ internal object ProjectJson : ProjectStorage.Codec<ProjectDocument> {
             6,7 -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport")
             TWO_DEVICE_VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion")
             THREE_DEVICE_VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird")
-            CINEMA_BLEND_VERSION,VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird","stageCinema")
+            CINEMA_BLEND_VERSION,CINEMA_CUT_VERSION,VERSION -> fields + arrayOf("finish","customBackgroundRgb","glare","savedPoses","stillExport","stageCompanion","stageThird","stageCinema")
             else -> error("Unsupported project version")
         }))
         val r = readRig(o)

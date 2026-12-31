@@ -14,6 +14,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.core.graphics.createBitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.androidmocks.model.SceneLightDirection
+import kotlin.math.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
@@ -771,7 +778,10 @@ class FixedStageActivity:ComponentActivity() {
                 text={
                     Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
                         StageChoices(R.string.studio_lighting,draft.light,cinemaLights,enabled) {
-                            draft=draft.copy(light=it)
+                            draft=draft.copy(light=it,direction=null)
+                        }
+                        CinemaLightPad(draft.direction ?: SceneLightDirection.from(draft.light),enabled) {
+                            draft=draft.copy(direction=it)
                         }
                         StageChoices(R.string.stage_cinema_blur,draft.blurPercent,cinemaBlurLevels,enabled) {
                             draft=draft.copy(blurPercent=it)
@@ -788,6 +798,34 @@ class FixedStageActivity:ComponentActivity() {
                     },enabled=enabled && draft!=prior) { Text(stringResource(R.string.stage_cinema_save_keyframe)) }
                 },
                 dismissButton={TextButton({editing=null}) { Text(stringResource(android.R.string.cancel)) }})
+        }
+    }
+
+    @Composable private fun CinemaLightPad(direction:SceneLightDirection,enabled:Boolean,
+        onChange:(SceneLightDirection)->Unit) {
+        val changeDirection by rememberUpdatedState(onChange)
+        val color=MaterialTheme.colorScheme.primary
+        Text(stringResource(R.string.stage_cinema_light_direction,
+            direction.azimuthDeg.roundToInt(),direction.elevationDeg.roundToInt()))
+        Canvas(Modifier.size(112.dp).pointerInput(enabled) {
+            if(enabled) detectDragGestures { change,_ ->
+                change.consume()
+                val radius=(minOf(size.width,size.height)*0.45f).coerceAtLeast(1f)
+                val x=(change.position.x-size.width/2f)/radius
+                val y=(change.position.y-size.height/2f)/radius
+                changeDirection(SceneLightDirection(
+                    Math.toDegrees(atan2(y.toDouble(),x.toDouble())).toFloat(),
+                    85f-hypot(x,y).coerceIn(0f,1f)*80f))
+            }
+        }) {
+            val radius=size.minDimension*0.45f
+            val az=Math.toRadians(direction.azimuthDeg.toDouble())
+            val r=radius*(85f-direction.elevationDeg)/80f
+            val dot=center+Offset((cos(az)*r).toFloat(),(sin(az)*r).toFloat())
+            drawCircle(color.copy(alpha=0.6f),radius=radius,style=Stroke(2.dp.toPx()))
+            drawCircle(color.copy(alpha=0.3f),radius=radius/2,style=Stroke(1.dp.toPx()))
+            drawLine(color,center,dot,strokeWidth=2.dp.toPx())
+            drawCircle(color, radius=5.dp.toPx(),center=dot)
         }
     }
 

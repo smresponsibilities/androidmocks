@@ -485,6 +485,17 @@ class FixedStageCinemaTest {
                         delta(scaled,justAfter)<delta(scaled,justBefore))
                 } finally { if(scaled!==output) scaled.recycle() }
             }
+            val left=com.androidmocks.model.SceneLightDirection(-60f,60f)
+            val right=com.androidmocks.model.SceneLightDirection(70f,20f)
+            val directed=cutTrack.copy(start=cutTrack.start.copy(direction=left),end=cutTrack.end.copy(direction=right))
+            val edited=save(cut,directed)
+            val reopened=store.loadFixedStageSnapshot("cinema",FixedStageRevision.of(edited)).get(10,TimeUnit.SECONDS)
+            assertEquals(directed,reopened.document.stageCinema)
+            assertEquals(12,JSONObject(stored.readText()).getInt("schemaVersion"))
+            assertEquals(edited,ProjectJson.decode(stored.readBytes()))
+            assertTrue("Native key-light direction must change the rendered frame",
+                delta(render(reopened,0),justBefore)>4_000L)
+
         } finally {
             gallery?.let { context.contentResolver.delete(it.uri,null,null) }
             probes.forEach(Bitmap::recycle)

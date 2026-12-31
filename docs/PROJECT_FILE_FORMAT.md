@@ -86,3 +86,7 @@ Continuous transitions still write byte-compatible v10, including the motion tem
 Create Cinema as a new project ID from the exact reviewed v8/v9 Stage. The original, backup and archives remain untouched. A saved Cinema project cannot replace its manifest with one that omits the Cinema track, and an older app must refuse the future schema. Earlier versions keep their existing encodings.
 
 The editor can review five points along the transition. The actual Filament light, reflections and opaque lens pass use the same eased sample for the visible preview and the chosen PNG frame. Gallery export remains a still; there is no public video export or new network permission.
+
+## Directional Cinema lighting (v12)
+
+When a Cinema keyframe has a custom light direction, v12 writes `direction` on both keyframes: null keeps the selected preset direction, or a two-number array stores azimuth (-180 to 180 degrees) and elevation (5 to 85 degrees). Preset color and intensity are unchanged. Custom directions interpolate along the shortest azimuth arc. Projects without custom directions still write the original schema for their feature set.

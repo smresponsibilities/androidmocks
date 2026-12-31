@@ -767,7 +767,9 @@ class FixedStageActivity:ComponentActivity() {
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             for(mark in marks) FilterChip(
                 selected=mark==cinemaPercent,onClick={
-                    if(active() && document==source && cinemaPercent!=mark) open(source.projectId,mark,revealCinemaFrame=true)
+                    // A keyframe save can keep this mark selected while resetting the scroll.
+                    // Reselecting it must reveal a fresh owned preview, not do nothing.
+                    if(active() && document==source) open(source.projectId,mark,revealCinemaFrame=true)
                 },
                 enabled=enabled,label={Text(if(!track.hardCut) stringResource(R.string.stage_cinema_seek,mark)
                     else stringResource(if(mark==0) R.string.stage_cinema_before_cut else R.string.stage_cinema_after_cut))},

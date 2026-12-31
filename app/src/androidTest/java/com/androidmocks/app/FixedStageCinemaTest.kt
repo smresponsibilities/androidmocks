@@ -7,6 +7,9 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -283,6 +286,57 @@ class FixedStageCinemaTest {
                         } finally { middle.bitmap.recycle() }
                     } finally { start.bitmap.recycle() }
                 } finally { end.bitmap.recycle() }
+
+                // Reopen the real keyframe dialog and drag within the owned visible canvas.
+                val beforeLight=load(cinemaId)
+                actions.click(context.getString(R.string.stage_cinema_seek,100),allowScroll=false)
+                val beforeGesture=copyOwnedCinemaMoment(activity,actions,FixedStageRevision.of(beforeLight),100)
+                try {
+                    actions.scrollToTop()
+                    click(R.string.stage_cinema_edit_end)
+                    val padLabel=context.getString(R.string.stage_light_direction_pad)
+                    actions.waitForVisible(padLabel)
+                    val pad=checkNotNull(actions.label(padLabel))
+                    val rect=Rect().also(pad::getBoundsInScreen)
+                    assertTrue("A complete pad must be visible, not a clipped hit area",
+                        rect.width()>20 && abs(rect.width()-rect.height())<=2)
+                    val down=SystemClock.uptimeMillis()
+                    fun inject(action:Int,fraction:Float) {
+                        val event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,
+                            rect.left+rect.width()*fraction,rect.top+rect.height()*0.60f,0)
+                        try {
+                            event.source=InputDevice.SOURCE_TOUCHSCREEN
+                            assertTrue(instrument.uiAutomation.injectInputEvent(event,true))
+                        } finally { event.recycle() }
+                    }
+                    inject(MotionEvent.ACTION_DOWN,0.25f)
+                    for(step in 1..10) {
+                        SystemClock.sleep(16)
+                        inject(MotionEvent.ACTION_MOVE,0.25f+0.057f*step)
+                    }
+                    inject(MotionEvent.ACTION_UP,0.82f)
+                    click(R.string.stage_cinema_save_keyframe)
+                    actions.waitFor("direction saved from the visible gesture") {
+                        load(cinemaId).stageCinema?.end?.direction!=null
+                    }
+                    val changed=load(cinemaId)
+                    val direction=checkNotNull(changed.stageCinema?.end?.direction)
+                    assertTrue(direction.azimuthDeg in 10f..25f && direction.elevationDeg in 20f..30f)
+                    assertEquals(12,JSONObject(manifest(cinemaId).readText()).getInt("schemaVersion"))
+                    actions.click(context.getString(R.string.stage_cinema_seek,100),allowScroll=false)
+                    val afterGesture=copyOwnedCinemaMoment(activity,actions,
+                        FixedStageRevision.of(changed),100,beforeGesture.generation)
+                    try {
+                        assertTrue("The same camera and timeline moment must show real light-direction shading",
+                            cinemaPixelDelta(beforeGesture.bitmap,afterGesture.bitmap)>4_000L)
+                    } finally { afterGesture.bitmap.recycle() }
+                    val back=context.getString(R.string.stage_back_projects)
+                    actions.waitForVisible(back,backward=true)
+                    actions.click(back,allowScroll=false)
+                    actions.click(cinemaId)
+                    actions.waitForVisible(context.getString(R.string.stage_cinema_seek,0))
+                    assertEquals(changed,load(cinemaId))
+                } finally { beforeGesture.bitmap.recycle() }
                 assertArrayEquals(original,manifest(sourceId).readBytes())
             }
         } finally {

@@ -481,4 +481,5 @@
     <string name="stage_png_store_tile_3">Store slide 3</string>
     <string name="stage_cinema_light_direction">Light direction: %1$d° azimuth, %2$d° elevation</string>
     <string name="stage_edit_light_direction">Edit light direction</string>
+    <string name="stage_light_direction_pad">Light direction pad</string>
 </resources>

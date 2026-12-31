@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -837,7 +838,8 @@ class FixedStageActivity:ComponentActivity() {
         val color=MaterialTheme.colorScheme.primary
         Text(stringResource(R.string.stage_cinema_light_direction,
             direction.azimuthDeg.roundToInt(),direction.elevationDeg.roundToInt()))
-        Canvas(Modifier.size(112.dp).pointerInput(enabled) {
+        val padLabel=stringResource(R.string.stage_light_direction_pad)
+        Canvas(Modifier.size(112.dp).semantics { contentDescription=padLabel }.pointerInput(enabled) {
             if(enabled) detectDragGestures { change,_ ->
                 change.consume()
                 val radius=(minOf(size.width,size.height)*0.45f).coerceAtLeast(1f)

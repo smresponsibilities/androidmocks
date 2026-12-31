@@ -110,6 +110,10 @@ jobs:
           command -v readelf
           python3 -m unittest discover -s tests -p test_16kb_alignment.py -v
           ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:assembleRelease
+          if [[ "$GITHUB_REF" == "refs/heads/feat/cinema-light-direction" ]]; then
+            ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:bundleRelease
+            python3 scripts/check_16kb_alignment.py app/build/outputs/bundle/release/app-release.aab | tee evidence/16kb-bundle-release.txt
+          fi
           RELEASE=app/build/outputs/apk/release/app-release-unsigned.apk
           python3 scripts/verify_packaged_fixture.py "$RELEASE" | tee evidence/fixture-release.txt
           python3 -m scripts.check_studio_assets "$RELEASE"

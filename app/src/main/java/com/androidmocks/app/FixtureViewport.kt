@@ -979,6 +979,26 @@ internal class RenderSession private constructor(private val engine: Engine) {
         target.setShadowingEnabled(contactShadowsEnabled)
     }
 
+    internal fun stageScreenPicker(rig:CameraRig,aspect:Double):FixedStageScreenPicker {
+        lifetime.requireReady()
+        val manager=engine.renderableManager
+        val transforms=engine.transformManager
+        val slots=listOf(FixedStageSlot.PRIMARY to model,FixedStageSlot.COMPANION to companionAsset,
+            FixedStageSlot.THIRD to thirdAsset)
+        val screens=slots.mapNotNull { (slot,asset) ->
+            val entity=asset?.getEntitiesByName("screen")?.singleOrNull() ?: return@mapNotNull null
+            val renderable=manager.getInstance(entity)
+            val transform=transforms.getInstance(entity)
+            if(renderable==0 || transform==0) return@mapNotNull null
+            val bounds=manager.getAxisAlignedBoundingBox(renderable,null)
+            val inverse=FloatArray(16)
+            if(!android.opengl.Matrix.invertM(inverse,0,transforms.getWorldTransform(transform,null),0))
+                return@mapNotNull null
+            FixedStageScreenPicker.Screen(slot,inverse,bounds.center,bounds.halfExtent)
+        }
+        return FixedStageScreenPicker(rig,aspect,screens)
+    }
+
     fun lighting(preset:StudioLighting,direction:SceneLightDirection?=null) {
         val ray=direction?.vector() ?: floatArrayOf(preset.x,preset.y,preset.z)
         applyLight(ray[0],ray[1],ray[2],preset.red,preset.green,preset.blue,

@@ -16,6 +16,7 @@ import androidx.core.graphics.createBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -60,6 +61,7 @@ class FixedStageActivity:ComponentActivity() {
     private var listingLoaded by mutableStateOf(false)
     private var document by mutableStateOf<ProjectDocument?>(null)
     private var preview by mutableStateOf<FixedStageFrame?>(null)
+    private var pickGeometry:Pair<Long,FixedStageScreenPicker>?=null
     private var previewAspect by mutableFloatStateOf(0f)
     private var cinemaPercent by mutableIntStateOf(0)
     private var cinemaRevealGeneration by mutableStateOf<Long?>(null)
@@ -87,6 +89,7 @@ class FixedStageActivity:ComponentActivity() {
         cinemaRevealGeneration=null
         presentation.target(null)
         preview=null
+        pickGeometry=null
         if(resetAspect) {
             previewAspect=0f
             previewBounds=null
@@ -204,7 +207,7 @@ class FixedStageActivity:ComponentActivity() {
             }
             handler.postDelayed(timedOut,15_000L)
             try {
-                FixedStagePreview.render(this,snapshot,frame,sample) { rgba ->
+                FixedStagePreview.renderPickable(this,snapshot,frame,sample) { rgba,picker ->
                     handler.removeCallbacks(timedOut)
                     if(available() && epoch==expected && document==snapshot.document && openedId==id) {
                         try {
@@ -219,6 +222,7 @@ class FixedStageActivity:ComponentActivity() {
                             cinemaRevealGeneration=expected.takeIf {
                                 revealCinemaFrame && snapshot.document.stageCinema!=null
                             }
+                            pickGeometry=expected to picker
                             preview=FixedStageFrame(expected,revision,bitmap,sample)
                         } catch (_:RuntimeException) { issue=R.string.stage_preview_error }
                         busy=false
@@ -522,6 +526,18 @@ class FixedStageActivity:ComponentActivity() {
             }
         }
         Box(Modifier.fillMaxWidth().aspectRatio(aspect).bringIntoViewRequester(reveal)
+            .pointerInput(frame) {
+                if(frame!=null) detectTapGestures { tap ->
+                    val draw=currentPreviewDraw()
+                    val geometry=pickGeometry ?: return@detectTapGestures
+                    val source=document ?: return@detectTapGestures
+                    if(draw?.frame!==frame || geometry.first!=frame.generation ||
+                        FixedStageRevision.of(source)!=frame.revision || !active() ||
+                        size.width<=0 || size.height<=0) return@detectTapGestures
+                    val picked=geometry.second.pick(tap.x/size.width,tap.y/size.height)
+                    if(picked!=null) launchPicker(source,picked)
+                }
+            }
             .onGloballyPositioned { coordinates ->
                 val origin=coordinates.positionInWindow()
                 val x=origin.x.roundToInt()

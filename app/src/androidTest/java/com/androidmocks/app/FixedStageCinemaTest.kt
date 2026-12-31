@@ -44,6 +44,17 @@ class FixedStageCinemaTest {
             val source=store.createFixedStage("panorama",threeDevices=true).get(10,TimeUnit.SECONDS)
             val revision=FixedStageRevision.of(source)
             val image=store.loadFixedStageSnapshot(source.projectId,revision).get(10,TimeUnit.SECONDS)
+            val pickSession=FixedStagePreview.open(context,image)
+            try {
+                val rig=image.placement.frontRig(1.0)
+                val picker=pickSession.stageScreenPicker(rig,1.0)
+                val scale=rig.distanceMeters*kotlin.math.tan(Math.toRadians(rig.verticalFovDegrees/2))
+                fun at(x:Float,y:Float)=picker.pick((0.5+x/scale*0.5).toFloat(),(0.5-y/scale*0.5).toFloat())
+                assertEquals(FixedStageSlot.PRIMARY,at(-image.placement.offset,image.placement.upperY))
+                assertEquals(FixedStageSlot.COMPANION,at(image.placement.offset,image.placement.upperY))
+                assertEquals(FixedStageSlot.THIRD,at(0f,image.placement.thirdY))
+                assertNull(picker.pick(0f,0f))
+            } finally { pickSession.close() }
             // Each native 128px tile must reproduce its exact window of one small
             // reference framebuffer, including the columns beside both seams.
             val edge=128

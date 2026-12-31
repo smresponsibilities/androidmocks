@@ -120,6 +120,21 @@ internal object FixedStagePreview {
         session.close()
     }
 
+    fun renderPickable(context:Context,snapshot:FixedStageSnapshot,size:StillSize,cinemaPercent:Int,
+        done:(ByteBuffer,FixedStageScreenPicker)->Unit) {
+        val session=open(context,snapshot,cinemaPercent)
+        try {
+            val aspect=size.width.toDouble()/size.height
+            val picker=session.stageScreenPicker(snapshot.placement.frontRig(aspect),aspect)
+            capture(session,snapshot,size) { done(it,picker) }
+        } catch(fatal:NativeCleanupFailure) {
+            throw fatal
+        } catch(failure:RuntimeException) {
+            closeAfterFailure(session,failure)
+        }
+        session.close()
+    }
+
     private fun closeAfterFailure(session:RenderSession,failure:RuntimeException):Nothing {
         try { session.close() } catch(cleanup:NativeCleanupFailure) {
             cleanup.addSuppressed(failure)

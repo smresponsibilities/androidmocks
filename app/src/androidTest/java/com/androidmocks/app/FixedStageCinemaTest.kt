@@ -369,29 +369,44 @@ class FixedStageCinemaTest {
             }
         }
         val files=mutableListOf<File>()
+        var tapReceipt="no physical tap"
         fun tapAt(x:Float,y:Float) {
             val revision=FixedStageRevision.of(load(id))
-            val rect=AtomicReference<Rect>()
-            actions.waitFor("a complete owned Cinema preview for touch") {
+            val point=AtomicReference<Pair<Float,Float>>()
+            val imageLabel=context.getString(R.string.stage_preview_description)
+            actions.waitFor("exact 100% Cinema frame, revealed and ready for physical touch",detail={tapReceipt}) {
+                val visible=Rect()
+                actions.label(imageLabel)?.getBoundsInScreen(visible)
                 activity.onActivity { owner ->
                     val draw=owner.currentPreviewDraw()
-                    if(owner.hasWindowFocus() && draw!=null && draw.frame.revision==revision) {
-                        val r=draw.boundsInWindow
+                    val frame=draw?.frame
+                    tapReceipt="pickerReady=false layout=${owner.describeCinemaPresentation()} visible=$visible uv=($x,$y)"
+                    if(owner.hasWindowFocus() && draw!=null && frame!=null && frame.cinemaPercent==100 &&
+                        frame.revision==revision && owner.previewAcceptsTouch(frame)) {
                         val decor=owner.window.decorView
-                        if(!r.isEmpty && r.left>=0 && r.top>=0 && r.right<=decor.width && r.bottom<=decor.height) {
-                            val origin=IntArray(2)
-                            decor.getLocationOnScreen(origin)
-                            rect.set(Rect(r).apply { offset(origin[0],origin[1]) })
-                        }
+                        val screen=IntArray(2); val window=IntArray(2)
+                        decor.getLocationOnScreen(screen)
+                        decor.getLocationInWindow(window)
+                        val r=Rect(draw.boundsInWindow).apply { offset(screen[0]-window[0],screen[1]-window[1]) }
+                        val scale=minOf(r.width().toFloat()/frame.bitmap.width,r.height().toFloat()/frame.bitmap.height)
+                        val w=frame.bitmap.width*scale
+                        val h=frame.bitmap.height*scale
+                        val left=r.left+(r.width()-w)/2f; val top=r.top+(r.height()-h)/2f
+                        val px=left+x*w; val py=top+y*h
+                        tapReceipt="pickerReady=true tap=($px,$py) uv=($x,$y) drawn=($left,$top,$w,$h) "+
+                            "visible=$visible generation=${frame.generation} percent=${frame.cinemaPercent}"
+                        // Check the target itself, not just the decor: Cinema's fixed header
+                        // can clip the scrollable image. Never squeeze the ray into that clip.
+                        if(!visible.isEmpty && visible.contains(px.toInt(),py.toInt())) point.set(px to py)
                     }
                 }
-                rect.get()!=null
+                point.get()!=null
             }
-            val r=checkNotNull(rect.get())
+            val (px,py)=checkNotNull(point.get())
             val down=SystemClock.uptimeMillis()
             for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)) {
                 val event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,
-                    r.left+r.width()*x,r.top+r.height()*y,0)
+                    px,py,0)
                 try {
                     event.source=InputDevice.SOURCE_TOUCHSCREEN
                     assertTrue(instrument.uiAutomation.injectInputEvent(event,true))
@@ -440,7 +455,7 @@ class FixedStageCinemaTest {
                 actions.waitFor("screen ${slot+1} touch routes its actual picker result only to that slot",detail={
                     val current=load(id)
                     val observed=media(current)
-                    "target=$center expectedSlot=${slot+1} pickerLaunches=${count.get()} "+
+                    "target=$center $tapReceipt expectedSlot=${slot+1} pickerLaunches=${count.get()} "+
                         "resultPending=${result.get()!=null} revision=${FixedStageRevision.of(current)} "+
                         "changedSlots=${before.indices.filter { before[it]!=observed[it] }.map { it+1 }} "+
                         "digestMatches=${observed[slot]==digest}"

@@ -66,6 +66,12 @@ class FixedStageActivity:ComponentActivity() {
     private var previewAspect by mutableFloatStateOf(0f)
     private var cinemaPercent by mutableIntStateOf(0)
     private var cinemaRevealGeneration by mutableStateOf<Long?>(null)
+    private var finishedRevealGeneration:Long?=null
+    internal fun previewAcceptsTouch(frame:FixedStageFrame):Boolean =
+        currentPreviewDraw()?.frame===frame && pickGeometry?.first==frame.generation &&
+            document?.let { FixedStageRevision.of(it)==frame.revision }==true && active() &&
+            (cinemaRevealGeneration!=frame.generation || finishedRevealGeneration==frame.generation)
+
     private val presentation=FixedStagePresentation<FixedStageDraw>()
     private var previewBounds by mutableStateOf<Rect?>(null)
 
@@ -88,6 +94,7 @@ class FixedStageActivity:ComponentActivity() {
 
     private fun clearPreview(resetAspect:Boolean=false) {
         cinemaRevealGeneration=null
+        finishedRevealGeneration=null
         presentation.target(null)
         preview=null
         pickGeometry=null
@@ -523,19 +530,26 @@ class FixedStageActivity:ComponentActivity() {
                 // action can produce a preview below the viewport. Wait for
                 // layout of the new render, then reveal the actual image.
                 withFrameNanos { }
-                if(preview===frame && cinemaRevealGeneration==seekGeneration) reveal.bringIntoView()
+                if(preview===frame && cinemaRevealGeneration==seekGeneration) {
+                    reveal.bringIntoView()
+                    if(preview===frame && cinemaRevealGeneration==seekGeneration) finishedRevealGeneration=seekGeneration
+                }
             }
         }
         Box(Modifier.fillMaxWidth().aspectRatio(aspect).bringIntoViewRequester(reveal)
             .pointerInput(frame) {
                 if(frame!=null) detectTapGestures { tap ->
-                    val draw=currentPreviewDraw()
                     val geometry=pickGeometry ?: return@detectTapGestures
                     val source=document ?: return@detectTapGestures
-                    if(draw?.frame!==frame || geometry.first!=frame.generation ||
-                        FixedStageRevision.of(source)!=frame.revision || !active() ||
-                        size.width<=0 || size.height<=0) return@detectTapGestures
-                    val picked=geometry.second.pick(tap.x/size.width,tap.y/size.height)
+                    if(!previewAcceptsTouch(frame) || size.width<=0 || size.height<=0) return@detectTapGestures
+                    // Image uses ContentScale.Fit and Alignment.Center. Normalizing against the
+                    // enclosing box instead moves the ray into another slot when letterboxed.
+                    val scale=minOf(size.width.toFloat()/frame.bitmap.width,size.height.toFloat()/frame.bitmap.height)
+                    val w=frame.bitmap.width*scale
+                    val h=frame.bitmap.height*scale
+                    val u=(tap.x-(size.width-w)/2f)/w
+                    val v=(tap.y-(size.height-h)/2f)/h
+                    val picked=geometry.second.pick(u,v)
                     if(picked!=null) launchPicker(source,picked)
                 }
             }

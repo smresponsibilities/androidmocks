@@ -80,7 +80,7 @@ internal object FixedStagePreview {
         try {
             session.studioDevice=scene.device
             session.background(scene.background,scene.customBackgroundRgb)
-            session.lighting(scene.lighting)
+            session.lighting(scene.lighting,scene.lightDirection)
             session.finish(scene.finish)
             session.attachFixedStage(snapshot,companionBytes,thirdBytes)
             sample?.let(session::cinemaLook)
@@ -112,6 +112,21 @@ internal object FixedStagePreview {
         val session=open(context,snapshot,cinemaPercent)
         try {
             capture(session,snapshot,size,done)
+        } catch(fatal:NativeCleanupFailure) {
+            throw fatal
+        } catch(failure:RuntimeException) {
+            closeAfterFailure(session,failure)
+        }
+        session.close()
+    }
+
+    fun renderPickable(context:Context,snapshot:FixedStageSnapshot,size:StillSize,cinemaPercent:Int,
+        done:(ByteBuffer,FixedStageScreenPicker)->Unit) {
+        val session=open(context,snapshot,cinemaPercent)
+        try {
+            val aspect=size.width.toDouble()/size.height
+            val picker=session.stageScreenPicker(snapshot.placement.frontRig(aspect),aspect)
+            capture(session,snapshot,size) { done(it,picker) }
         } catch(fatal:NativeCleanupFailure) {
             throw fatal
         } catch(failure:RuntimeException) {

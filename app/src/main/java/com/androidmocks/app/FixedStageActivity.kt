@@ -14,6 +14,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.core.graphics.createBitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.androidmocks.model.SceneLightDirection
+import kotlin.math.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
@@ -29,6 +37,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -53,9 +62,16 @@ class FixedStageActivity:ComponentActivity() {
     private var listingLoaded by mutableStateOf(false)
     private var document by mutableStateOf<ProjectDocument?>(null)
     private var preview by mutableStateOf<FixedStageFrame?>(null)
+    private var pickGeometry:Pair<Long,FixedStageScreenPicker>?=null
     private var previewAspect by mutableFloatStateOf(0f)
     private var cinemaPercent by mutableIntStateOf(0)
     private var cinemaRevealGeneration by mutableStateOf<Long?>(null)
+    private var finishedRevealGeneration:Long?=null
+    internal fun previewAcceptsTouch(frame:FixedStageFrame):Boolean =
+        currentPreviewDraw()?.frame===frame && pickGeometry?.first==frame.generation &&
+            document?.let { FixedStageRevision.of(it)==frame.revision }==true && active() &&
+            (cinemaRevealGeneration!=frame.generation || finishedRevealGeneration==frame.generation)
+
     private val presentation=FixedStagePresentation<FixedStageDraw>()
     private var previewBounds by mutableStateOf<Rect?>(null)
 
@@ -78,8 +94,10 @@ class FixedStageActivity:ComponentActivity() {
 
     private fun clearPreview(resetAspect:Boolean=false) {
         cinemaRevealGeneration=null
+        finishedRevealGeneration=null
         presentation.target(null)
         preview=null
+        pickGeometry=null
         if(resetAspect) {
             previewAspect=0f
             previewBounds=null
@@ -197,7 +215,7 @@ class FixedStageActivity:ComponentActivity() {
             }
             handler.postDelayed(timedOut,15_000L)
             try {
-                FixedStagePreview.render(this,snapshot,frame,sample) { rgba ->
+                FixedStagePreview.renderPickable(this,snapshot,frame,sample) { rgba,picker ->
                     handler.removeCallbacks(timedOut)
                     if(available() && epoch==expected && document==snapshot.document && openedId==id) {
                         try {
@@ -212,6 +230,7 @@ class FixedStageActivity:ComponentActivity() {
                             cinemaRevealGeneration=expected.takeIf {
                                 revealCinemaFrame && snapshot.document.stageCinema!=null
                             }
+                            pickGeometry=expected to picker
                             preview=FixedStageFrame(expected,revision,bitmap,sample)
                         } catch (_:RuntimeException) { issue=R.string.stage_preview_error }
                         busy=false
@@ -511,10 +530,29 @@ class FixedStageActivity:ComponentActivity() {
                 // action can produce a preview below the viewport. Wait for
                 // layout of the new render, then reveal the actual image.
                 withFrameNanos { }
-                if(preview===frame && cinemaRevealGeneration==seekGeneration) reveal.bringIntoView()
+                if(preview===frame && cinemaRevealGeneration==seekGeneration) {
+                    reveal.bringIntoView()
+                    if(preview===frame && cinemaRevealGeneration==seekGeneration) finishedRevealGeneration=seekGeneration
+                }
             }
         }
         Box(Modifier.fillMaxWidth().aspectRatio(aspect).bringIntoViewRequester(reveal)
+            .pointerInput(frame) {
+                if(frame!=null) detectTapGestures { tap ->
+                    val geometry=pickGeometry ?: return@detectTapGestures
+                    val source=document ?: return@detectTapGestures
+                    if(!previewAcceptsTouch(frame) || size.width<=0 || size.height<=0) return@detectTapGestures
+                    // Image uses ContentScale.Fit and Alignment.Center. Normalizing against the
+                    // enclosing box instead moves the ray into another slot when letterboxed.
+                    val scale=minOf(size.width.toFloat()/frame.bitmap.width,size.height.toFloat()/frame.bitmap.height)
+                    val w=frame.bitmap.width*scale
+                    val h=frame.bitmap.height*scale
+                    val u=(tap.x-(size.width-w)/2f)/w
+                    val v=(tap.y-(size.height-h)/2f)/h
+                    val picked=geometry.second.pick(u,v)
+                    if(picked!=null) launchPicker(source,picked)
+                }
+            }
             .onGloballyPositioned { coordinates ->
                 val origin=coordinates.positionInWindow()
                 val x=origin.x.roundToInt()
@@ -569,6 +607,20 @@ class FixedStageActivity:ComponentActivity() {
         Text(stringResource(R.string.stage_looks),style=MaterialTheme.typography.titleLarge)
         StageChoices(R.string.studio_lighting,source.scene.lighting,lights,enabled) {
             update(source,FixedStageEdit.Light(it))
+        }
+        var directionDialog by remember(source.revision) { mutableStateOf(false) }
+        TextButton({directionDialog=true},enabled=enabled) { Text(stringResource(R.string.stage_edit_light_direction)) }
+        if(directionDialog) {
+            val initial=source.scene.lightDirection ?: SceneLightDirection.from(source.scene.lighting)
+            var direction by remember { mutableStateOf(initial) }
+            AlertDialog(onDismissRequest={directionDialog=false},
+                title={Text(stringResource(R.string.stage_edit_light_direction))},
+                text={ Column { CinemaLightPad(direction,enabled) { direction=it } } },
+                confirmButton={ TextButton({
+                    directionDialog=false
+                    update(source,FixedStageEdit.Direction(direction),revealAfterSave=true)
+                },enabled=enabled && direction!=initial) { Text(stringResource(android.R.string.ok)) } },
+                dismissButton={ TextButton({directionDialog=false}) { Text(stringResource(android.R.string.cancel)) } })
         }
         StageChoices(R.string.studio_background,source.scene.background,backdrops,enabled) {
             update(source,FixedStageEdit.Backdrop(it))
@@ -729,7 +781,9 @@ class FixedStageActivity:ComponentActivity() {
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             for(mark in marks) FilterChip(
                 selected=mark==cinemaPercent,onClick={
-                    if(active() && document==source && cinemaPercent!=mark) open(source.projectId,mark,revealCinemaFrame=true)
+                    // A keyframe save can keep this mark selected while resetting the scroll.
+                    // Reselecting it must reveal a fresh owned preview, not do nothing.
+                    if(active() && document==source) open(source.projectId,mark,revealCinemaFrame=true)
                 },
                 enabled=enabled,label={Text(if(!track.hardCut) stringResource(R.string.stage_cinema_seek,mark)
                     else stringResource(if(mark==0) R.string.stage_cinema_before_cut else R.string.stage_cinema_after_cut))},
@@ -771,7 +825,10 @@ class FixedStageActivity:ComponentActivity() {
                 text={
                     Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
                         StageChoices(R.string.studio_lighting,draft.light,cinemaLights,enabled) {
-                            draft=draft.copy(light=it)
+                            draft=draft.copy(light=it,direction=null)
+                        }
+                        CinemaLightPad(draft.direction ?: SceneLightDirection.from(draft.light),enabled) {
+                            draft=draft.copy(direction=it)
                         }
                         StageChoices(R.string.stage_cinema_blur,draft.blurPercent,cinemaBlurLevels,enabled) {
                             draft=draft.copy(blurPercent=it)
@@ -788,6 +845,35 @@ class FixedStageActivity:ComponentActivity() {
                     },enabled=enabled && draft!=prior) { Text(stringResource(R.string.stage_cinema_save_keyframe)) }
                 },
                 dismissButton={TextButton({editing=null}) { Text(stringResource(android.R.string.cancel)) }})
+        }
+    }
+
+    @Composable private fun CinemaLightPad(direction:SceneLightDirection,enabled:Boolean,
+        onChange:(SceneLightDirection)->Unit) {
+        val changeDirection by rememberUpdatedState(onChange)
+        val color=MaterialTheme.colorScheme.primary
+        Text(stringResource(R.string.stage_cinema_light_direction,
+            direction.azimuthDeg.roundToInt(),direction.elevationDeg.roundToInt()))
+        val padLabel=stringResource(R.string.stage_light_direction_pad)
+        Canvas(Modifier.size(112.dp).semantics { contentDescription=padLabel }.pointerInput(enabled) {
+            if(enabled) detectDragGestures { change,_ ->
+                change.consume()
+                val radius=(minOf(size.width,size.height)*0.45f).coerceAtLeast(1f)
+                val x=(change.position.x-size.width/2f)/radius
+                val y=(change.position.y-size.height/2f)/radius
+                changeDirection(SceneLightDirection(
+                    Math.toDegrees(atan2(y.toDouble(),x.toDouble())).toFloat(),
+                    85f-hypot(x,y).coerceIn(0f,1f)*80f))
+            }
+        }) {
+            val radius=size.minDimension*0.45f
+            val az=Math.toRadians(direction.azimuthDeg.toDouble())
+            val r=radius*(85f-direction.elevationDeg)/80f
+            val dot=center+Offset((cos(az)*r).toFloat(),(sin(az)*r).toFloat())
+            drawCircle(color.copy(alpha=0.6f),radius=radius,style=Stroke(2.dp.toPx()))
+            drawCircle(color.copy(alpha=0.3f),radius=radius/2,style=Stroke(1.dp.toPx()))
+            drawLine(color,center,dot,strokeWidth=2.dp.toPx())
+            drawCircle(color, radius=5.dp.toPx(),center=dot)
         }
     }
 

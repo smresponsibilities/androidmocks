@@ -1,6 +1,6 @@
 package com.androidmocks.model
 
-import kotlin.math.sqrt
+import kotlin.math.*
 
 enum class StageCinemaEasing(val curve:MotionEase) {
     LINEAR(MotionEase.LINEAR), SMOOTH(MotionEase.SMOOTH),
@@ -15,7 +15,32 @@ enum class StageCinemaMotionPreset(val durationMs:Int,val easing:StageCinemaEasi
     HARD_CUT(0,StageCinemaEasing.LINEAR),
 }
 
-data class StageCinemaKeyframe(val light:StudioLighting,val blurPercent:Int) {
+data class SceneLightDirection(val azimuthDeg: Float, val elevationDeg: Float) {
+    init {
+        require(azimuthDeg in -180f..180f && elevationDeg in 5f..85f)
+    }
+
+    fun vector(): FloatArray {
+        val az = Math.toRadians(azimuthDeg.toDouble())
+        val el = Math.toRadians(elevationDeg.toDouble())
+        return floatArrayOf((-cos(el)*sin(az)).toFloat(), (-sin(el)).toFloat(), (-cos(el)*cos(az)).toFloat())
+    }
+
+    fun interpolate(target: SceneLightDirection, t: Double): SceneLightDirection {
+        val arc = (target.azimuthDeg - azimuthDeg + 540f) % 360f - 180f
+        return SceneLightDirection(((azimuthDeg + arc*t + 540) % 360 - 180).toFloat(),
+            (elevationDeg + (target.elevationDeg-elevationDeg)*t).toFloat())
+    }
+
+    companion object {
+        fun from(light: StudioLighting) = SceneLightDirection(
+            Math.toDegrees(atan2(-light.x.toDouble(), -light.z.toDouble())).toFloat(),
+            Math.toDegrees(atan2(-light.y.toDouble(), hypot(light.x.toDouble(), light.z.toDouble())))
+                .toFloat().coerceIn(5f,85f))
+    }
+}
+
+data class StageCinemaKeyframe(val light:StudioLighting,val blurPercent:Int,val direction:SceneLightDirection?=null) {
     init { require(blurPercent in 0..100) }
 }
 
@@ -63,9 +88,17 @@ data class StageCinemaTrack(
         val a=start.light
         val b=end.light
         fun mix(first:Float,last:Float)=(first+(last-first)*t).toFloat()
-        val dx=mix(a.x,b.x)
-        val dy=mix(a.y,b.y)
-        val dz=mix(a.z,b.z)
+        val authored = when (t) {
+            0.0 -> start.direction?.vector()
+            1.0 -> end.direction?.vector()
+            else -> if (start.direction != null || end.direction != null)
+                (start.direction ?: SceneLightDirection.from(a))
+                    .interpolate(end.direction ?: SceneLightDirection.from(b),t).vector()
+            else null
+        }
+        val dx=authored?.get(0) ?: mix(a.x,b.x)
+        val dy=authored?.get(1) ?: mix(a.y,b.y)
+        val dz=authored?.get(2) ?: mix(a.z,b.z)
         // All supported presets keep Y negative; their convex blend cannot be zero.
         val length=sqrt(dx*dx+dy*dy+dz*dz)
         val ay=reflectionYaw(a)

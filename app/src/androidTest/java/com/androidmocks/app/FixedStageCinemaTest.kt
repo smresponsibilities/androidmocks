@@ -7,6 +7,9 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -44,6 +47,17 @@ class FixedStageCinemaTest {
             val source=store.createFixedStage("panorama",threeDevices=true).get(10,TimeUnit.SECONDS)
             val revision=FixedStageRevision.of(source)
             val image=store.loadFixedStageSnapshot(source.projectId,revision).get(10,TimeUnit.SECONDS)
+            val pickSession=FixedStagePreview.open(context,image)
+            try {
+                val rig=image.placement.frontRig(1.0)
+                val picker=pickSession.stageScreenPicker(rig,1.0)
+                val scale=rig.distanceMeters*kotlin.math.tan(Math.toRadians(rig.verticalFovDegrees/2))
+                fun at(x:Float,y:Float)=picker.pick((0.5+x/scale*0.5).toFloat(),(0.5-y/scale*0.5).toFloat())
+                assertEquals(FixedStageSlot.PRIMARY,at(-image.placement.offset,image.placement.upperY))
+                assertEquals(FixedStageSlot.COMPANION,at(image.placement.offset,image.placement.upperY))
+                assertEquals(FixedStageSlot.THIRD,at(0f,image.placement.thirdY))
+                assertNull(picker.pick(0f,0f))
+            } finally { pickSession.close() }
             // Each native 128px tile must reproduce its exact window of one small
             // reference framebuffer, including the columns beside both seams.
             val edge=128
@@ -272,10 +286,192 @@ class FixedStageCinemaTest {
                         } finally { middle.bitmap.recycle() }
                     } finally { start.bitmap.recycle() }
                 } finally { end.bitmap.recycle() }
+
+                // Reopen the real keyframe dialog and drag within the owned visible canvas.
+                val beforeLight=load(cinemaId)
+                actions.click(context.getString(R.string.stage_cinema_seek,100),allowScroll=false)
+                val beforeGesture=copyOwnedCinemaMoment(activity,actions,FixedStageRevision.of(beforeLight),100)
+                try {
+                    actions.scrollToTop()
+                    click(R.string.stage_cinema_edit_end)
+                    val padLabel=context.getString(R.string.stage_light_direction_pad)
+                    actions.waitForVisible(padLabel)
+                    val pad=checkNotNull(actions.label(padLabel))
+                    val rect=Rect().also(pad::getBoundsInScreen)
+                    assertTrue("A complete pad must be visible, not a clipped hit area",
+                        rect.width()>20 && abs(rect.width()-rect.height())<=2)
+                    val down=SystemClock.uptimeMillis()
+                    fun inject(action:Int,fraction:Float) {
+                        val event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,
+                            rect.left+rect.width()*fraction,rect.top+rect.height()*0.60f,0)
+                        try {
+                            event.source=InputDevice.SOURCE_TOUCHSCREEN
+                            assertTrue(instrument.uiAutomation.injectInputEvent(event,true))
+                        } finally { event.recycle() }
+                    }
+                    inject(MotionEvent.ACTION_DOWN,0.25f)
+                    for(step in 1..10) {
+                        SystemClock.sleep(16)
+                        inject(MotionEvent.ACTION_MOVE,0.25f+0.057f*step)
+                    }
+                    inject(MotionEvent.ACTION_UP,0.82f)
+                    click(R.string.stage_cinema_save_keyframe)
+                    actions.waitFor("direction saved from the visible gesture") {
+                        load(cinemaId).stageCinema?.end?.direction!=null
+                    }
+                    val changed=load(cinemaId)
+                    val direction=checkNotNull(changed.stageCinema?.end?.direction)
+                    assertTrue(direction.azimuthDeg in 10f..25f && direction.elevationDeg in 20f..30f)
+                    assertEquals(12,JSONObject(manifest(cinemaId).readText()).getInt("schemaVersion"))
+                    actions.click(context.getString(R.string.stage_cinema_seek,100),allowScroll=false)
+                    val afterGesture=copyOwnedCinemaMoment(activity,actions,
+                        FixedStageRevision.of(changed),100,beforeGesture.generation)
+                    try {
+                        assertTrue("The same camera and timeline moment must show real light-direction shading",
+                            cinemaPixelDelta(beforeGesture.bitmap,afterGesture.bitmap)>4_000L)
+                    } finally { afterGesture.bitmap.recycle() }
+                    val back=context.getString(R.string.stage_back_projects)
+                    actions.waitForVisible(back,backward=true)
+                    actions.click(back,allowScroll=false)
+                    actions.click(cinemaId)
+                    actions.waitForVisible(context.getString(R.string.stage_cinema_seek,0))
+                    assertEquals(changed,load(cinemaId))
+                    verifyCinemaScreenTaps(activity,actions,store,cinemaId,::load)
+                } finally { beforeGesture.bitmap.recycle() }
                 assertArrayEquals(original,manifest(sourceId).readBytes())
             }
         } finally {
             for(id in listOf(cinemaId,sourceId)) if(manifest(id).exists()) store.delete(id).get(15,TimeUnit.SECONDS)
+        }
+    }
+
+    // Use the real Android input and OpenDocument launch; only the external app's
+    // document selection is replaced with controlled synthetic PNGs.
+    private fun verifyCinemaScreenTaps(
+        activity:ActivityScenario<FixedStageActivity>,
+        actions:FixedStageEditorUiTest.OwnedStageActions,
+        store:ProjectStore,
+        id:String,
+        load:(String)->ProjectDocument,
+    ) {
+        val instrument=InstrumentationRegistry.getInstrumentation()
+        val context=instrument.targetContext
+        val mime=arrayOf("image/png","image/jpeg","image/webp")
+        val expected=androidx.activity.result.contract.ActivityResultContracts.OpenDocument().createIntent(context,mime)
+        val result=AtomicReference<android.app.Instrumentation.ActivityResult?>()
+        val count=AtomicInteger()
+        val monitor=object:android.app.Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent:android.content.Intent):android.app.Instrumentation.ActivityResult? {
+                if(intent.action!=expected.action || intent.type!=expected.type ||
+                    intent.getStringArrayExtra(android.content.Intent.EXTRA_MIME_TYPES)?.contentEquals(mime)!=true) return null
+                count.incrementAndGet()
+                return checkNotNull(result.getAndSet(null)) { "Unexpected picker launch from the preview" }
+            }
+        }
+        val files=mutableListOf<File>()
+        var tapReceipt="no physical tap"
+        fun tapAt(x:Float,y:Float) {
+            val revision=FixedStageRevision.of(load(id))
+            val point=AtomicReference<Pair<Float,Float>>()
+            val imageLabel=context.getString(R.string.stage_preview_description)
+            actions.waitFor("exact 100% Cinema frame, revealed and ready for physical touch",detail={tapReceipt}) {
+                val visible=Rect()
+                actions.label(imageLabel)?.getBoundsInScreen(visible)
+                activity.onActivity { owner ->
+                    val draw=owner.currentPreviewDraw()
+                    val frame=draw?.frame
+                    tapReceipt="pickerReady=false layout=${owner.describeCinemaPresentation()} visible=$visible uv=($x,$y)"
+                    if(owner.hasWindowFocus() && draw!=null && frame!=null && frame.cinemaPercent==100 &&
+                        frame.revision==revision && owner.previewAcceptsTouch(frame)) {
+                        val decor=owner.window.decorView
+                        val screen=IntArray(2); val window=IntArray(2)
+                        decor.getLocationOnScreen(screen)
+                        decor.getLocationInWindow(window)
+                        val r=Rect(draw.boundsInWindow).apply { offset(screen[0]-window[0],screen[1]-window[1]) }
+                        val scale=minOf(r.width().toFloat()/frame.bitmap.width,r.height().toFloat()/frame.bitmap.height)
+                        val w=frame.bitmap.width*scale
+                        val h=frame.bitmap.height*scale
+                        val left=r.left+(r.width()-w)/2f; val top=r.top+(r.height()-h)/2f
+                        val px=left+x*w; val py=top+y*h
+                        tapReceipt="pickerReady=true tap=($px,$py) uv=($x,$y) drawn=($left,$top,$w,$h) "+
+                            "visible=$visible generation=${frame.generation} percent=${frame.cinemaPercent}"
+                        // Check the target itself, not just the decor: Cinema's fixed header
+                        // can clip the scrollable image. Never squeeze the ray into that clip.
+                        if(!visible.isEmpty && visible.contains(px.toInt(),py.toInt())) point.set(px to py)
+                    }
+                }
+                point.get()!=null
+            }
+            val (px,py)=checkNotNull(point.get())
+            val down=SystemClock.uptimeMillis()
+            for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)) {
+                val event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,
+                    px,py,0)
+                try {
+                    event.source=InputDevice.SOURCE_TOUCHSCREEN
+                    assertTrue(instrument.uiAutomation.injectInputEvent(event,true))
+                } finally { event.recycle() }
+                SystemClock.sleep(50)
+            }
+            instrument.waitForIdleSync()
+        }
+        fun media(doc:ProjectDocument)=listOf(doc.screenMedia?.sha256,
+            doc.stageCompanion?.screenMedia?.sha256,doc.stageThird?.screenMedia?.sha256)
+        instrument.addMonitor(monitor)
+        try {
+            val seek=context.getString(R.string.stage_cinema_seek,100)
+            actions.click(seek,allowScroll=false)
+            val initial=load(id)
+            tapAt(0.03f,0.03f)
+            assertEquals("Empty margin must not open a picker",0,count.get())
+            assertEquals(initial,load(id))
+            val snapshot=store.loadFixedStageSnapshot(id,FixedStageRevision.of(initial)).get(10,TimeUnit.SECONDS)
+            val size=FixedStagePreview.frameSize(initial.stillExport.aspect)
+            val aspect=size.width.toDouble()/size.height
+            val rig=snapshot.placement.frontRig(aspect)
+            val halfHeight=rig.distanceMeters*kotlin.math.tan(Math.toRadians(rig.verticalFovDegrees/2))
+            val p=snapshot.placement
+            val centers=listOf(-p.offset to p.upperY,p.offset to p.upperY,0f to p.thirdY)
+            for((slot,center) in centers.withIndex()) {
+                val before=media(load(id))
+                val image=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888)
+                val bytes=try {
+                    image.eraseColor(listOf(Color.MAGENTA,Color.CYAN,Color.GREEN)[slot])
+                    ByteArrayOutputStream().use { output ->
+                        assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,output))
+                        output.toByteArray()
+                    }
+                } finally { image.recycle() }
+                val file=StillShareCache(context.cacheDir)
+                    .stage(StillFormat.PNG,bytes,System.currentTimeMillis()).also(files::add)
+                val uri=androidx.core.content.FileProvider.getUriForFile(context,"${context.packageName}.still-shares",file)
+                val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it) }
+                check(result.compareAndSet(null,android.app.Instrumentation.ActivityResult(
+                    android.app.Activity.RESULT_OK,android.content.Intent().setData(uri)
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))))
+                tapAt((0.5+center.first/(aspect*halfHeight)*0.5).toFloat(),
+                    (0.5-center.second/halfHeight*0.5).toFloat())
+                actions.waitFor("screen ${slot+1} touch routes its actual picker result only to that slot",detail={
+                    val current=load(id)
+                    val observed=media(current)
+                    "target=$center $tapReceipt expectedSlot=${slot+1} pickerLaunches=${count.get()} "+
+                        "resultPending=${result.get()!=null} revision=${FixedStageRevision.of(current)} "+
+                        "changedSlots=${before.indices.filter { before[it]!=observed[it] }.map { it+1 }} "+
+                        "digestMatches=${observed[slot]==digest}"
+                }) {
+                    media(load(id))==before.toMutableList().apply { this[slot]=digest }
+                }
+                assertEquals(slot+1,count.get())
+                assertNull(result.get())
+                actions.waitFor("the chosen Cinema moment can be revealed again") {
+                    actions.label(seek)?.isEnabled==true
+                }
+                actions.click(seek,allowScroll=false)
+            }
+        } finally {
+            instrument.removeMonitor(monitor)
+            files.forEach(File::delete)
         }
     }
 
@@ -485,6 +681,17 @@ class FixedStageCinemaTest {
                         delta(scaled,justAfter)<delta(scaled,justBefore))
                 } finally { if(scaled!==output) scaled.recycle() }
             }
+            val left=com.androidmocks.model.SceneLightDirection(-60f,60f)
+            val right=com.androidmocks.model.SceneLightDirection(70f,20f)
+            val directed=cutTrack.copy(start=cutTrack.start.copy(direction=left),end=cutTrack.end.copy(direction=right))
+            val edited=save(cut,directed)
+            val reopened=store.loadFixedStageSnapshot("cinema",FixedStageRevision.of(edited)).get(10,TimeUnit.SECONDS)
+            assertEquals(directed,reopened.document.stageCinema)
+            assertEquals(12,JSONObject(stored.readText()).getInt("schemaVersion"))
+            assertEquals(edited,ProjectJson.decode(stored.readBytes()))
+            assertTrue("Native key-light direction must change the rendered frame",
+                delta(render(reopened,0),justBefore)>4_000L)
+
         } finally {
             gallery?.let { context.contentResolver.delete(it.uri,null,null) }
             probes.forEach(Bitmap::recycle)

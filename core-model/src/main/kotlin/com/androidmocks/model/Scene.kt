@@ -51,6 +51,7 @@ data class Scene(
     val poses: PoseShelf = PoseShelf.Empty,
     val screenFit:ScreenFit = ScreenFit.CONTAIN,
     val stillExport:StillExportRecipe = StillExportRecipe(),
+    val lightDirection:SceneLightDirection? = null,
 ) {
     init {
         require(durationUs >= 0)

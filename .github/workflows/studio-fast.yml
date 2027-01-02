@@ -1,7 +1,7 @@
 name: Studio fast build
 on:
   push:
-    branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks, feat/stage-cinema-panorama, feat/cinema-hard-cut-tiled-stills]
+    branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks, feat/stage-cinema-panorama, feat/cinema-hard-cut-tiled-stills, feat/cinema-light-direction]
 permissions:
   contents: read
 concurrency:
@@ -110,6 +110,10 @@ jobs:
           command -v readelf
           python3 -m unittest discover -s tests -p test_16kb_alignment.py -v
           ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:assembleRelease
+          if [[ "$GITHUB_REF" == "refs/heads/feat/cinema-light-direction" ]]; then
+            ./gradlew --no-daemon -I scripts/build-classpath-remediation.init.gradle -I scripts/utp-candidate.init.gradle -Dandroidmocks.utp.patch=true :app:bundleRelease
+            python3 scripts/check_16kb_alignment.py app/build/outputs/bundle/release/app-release.aab | tee evidence/16kb-bundle-release.txt
+          fi
           RELEASE=app/build/outputs/apk/release/app-release-unsigned.apk
           python3 scripts/verify_packaged_fixture.py "$RELEASE" | tee evidence/fixture-release.txt
           python3 -m scripts.check_studio_assets "$RELEASE"
@@ -167,7 +171,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   candidate-native:
-    if: github.ref == 'refs/heads/feat/studio-integration' || github.ref == 'refs/heads/feat/studio-s4-validation' || github.ref == 'refs/heads/feat/posekit-two-device' || github.ref == 'refs/heads/feat/posekit-stage-looks' || github.ref == 'refs/heads/feat/stage-cinema-panorama' || github.ref == 'refs/heads/feat/cinema-hard-cut-tiled-stills'
+    if: github.ref == 'refs/heads/feat/studio-integration' || github.ref == 'refs/heads/feat/studio-s4-validation' || github.ref == 'refs/heads/feat/posekit-two-device' || github.ref == 'refs/heads/feat/posekit-stage-looks' || github.ref == 'refs/heads/feat/stage-cinema-panorama' || github.ref == 'refs/heads/feat/cinema-hard-cut-tiled-stills' || github.ref == 'refs/heads/feat/cinema-light-direction'
     needs: build
     permissions:
       contents: read

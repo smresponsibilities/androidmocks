@@ -122,7 +122,7 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         native = (workflows / "android.yml").read_text()
         branch = "refs/heads/feat/posekit-two-device"
         fast_push = next(line for line in fast.splitlines() if "branches:" in line)
-        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks, feat/stage-cinema-panorama, feat/cinema-hard-cut-tiled-stills]", fast_push)
+        self.assertIn("branches: [feat/studio-integration, feat/studio-s4-validation, feat/posekit-two-device, feat/posekit-stage-looks, feat/stage-cinema-panorama, feat/cinema-hard-cut-tiled-stills, feat/cinema-light-direction]", fast_push)
         self.assertIn(branch, fast.split("candidate-native:", 1)[1])
         mode = next(line for line in native.splitlines() if "MOCKS_EMULATOR_SUITE:" in line)
         self.assertIn(branch, mode)
@@ -135,8 +135,11 @@ class StudioPushInstrumentationTest(unittest.TestCase):
         tiled = "refs/heads/feat/cinema-hard-cut-tiled-stills"
         candidate = fast.split("candidate-native:", 1)[1]
         self.assertIn("github.ref == '" + tiled + "'", candidate)
-        self.assertIn("github.ref == '" + cinema + "' || github.ref == '" + tiled + "') && 'two-device-proof'", mode)
-        self.assertIn(cinema + "|" + tiled + ") branch=", native)
+        self.assertIn("github.ref == '" + cinema + "' || github.ref == '" + tiled + "' || github.ref == 'refs/heads/feat/cinema-light-direction') && 'two-device-proof'", mode)
+        direction = "refs/heads/feat/cinema-light-direction"
+        self.assertIn(cinema + "|" + tiled + "|" + direction + ") branch=", native)
+        self.assertIn("github.ref == '" + direction + "'", candidate)
+        self.assertNotIn(direction + "*", fast + native)
         # The named branch is not a prefix glob or a default route for unrelated pushes.
         self.assertNotIn(tiled + "*", fast + native)
         self.assertNotIn("github.ref == 'refs/heads/main'", mode)
